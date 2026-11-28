@@ -117,7 +117,8 @@ async function downloadGpFile(song) {
  * @returns {Promise<void>}
  */
 async function printLeadsheetOf(song) {
-    const head = {title: song.title, artist: song.artist};
+    const head = {title: song.title, artist: song.artist, slug: song.slug,
+        cover: song.files.includes('cover') ? coverUrl(song) : ''};
     // Beide Module laden gleichzeitig; erst danach wird gewartet.
     const loadingNotation = import('./js/lib/notation.js');
     const loadingSheetView = import('./js/ui/sheetview.js');
@@ -256,9 +257,22 @@ async function showSong(song) {
     // Tonart, Capo usw. stehen nur in den Noten und kommen deshalb erst nach dem Laden in die Kopfzeile. Das Element
     // wird vorab gemerkt: Ist bis dahin ein anderer Song offen, landet die späte Antwort im alten, entfernten Element.
     const metaEl = document.getElementById('songMeta');
+    // Passt die Zeile nicht (z. B. auf dem Handy), steht sie kurz da, ohne "Tonart", "Taktart" und "Tuning"; beim
+    // Ändern der Fensterbreite wird neu entschieden.
+
+    /** @type {?import('./js/lib/notation.js').ScoreInfo} */
+    let shownInfo = null;
     const showMeta = info => {
+        shownInfo = info;
         metaEl.innerHTML = describeScoreInfo(info).join(' · ');
+        const box = /** @type {?HTMLElement} */ (metaEl.parentElement);
+        if (box && box.scrollWidth > box.clientWidth) metaEl.innerHTML = describeScoreInfo(info, true).join(' · ');
     };
+    const refitMeta = () => {
+        if (!metaEl.isConnected) window.removeEventListener('resize', refitMeta);
+        else if (shownInfo) showMeta(shownInfo);
+    };
+    window.addEventListener('resize', refitMeta);
     const songPlayer = player;
     document.getElementById('songDataBtn').addEventListener('click', () => {
         setMenu(false);

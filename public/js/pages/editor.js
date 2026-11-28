@@ -886,7 +886,7 @@ export class NoteEditor {
          */
         this.viewChanged = false;
 
-        /** Dialog "Leadsheet". */
+        /** Leadsheet-Editor. */
         this.leadsheetTab = new LeadsheetTab(this);
 
         /**
@@ -1277,7 +1277,7 @@ export class NoteEditor {
                     <span>Takte pro Zeile</span>
                     <input type="number" min="1" max="${BARS_PER_ROW_MAX}" placeholder="auto" data-per-row aria-label="Takte pro Zeile">
                 </label>
-                ${todoButton(svgIcon('leadsheet'), 'Leadsheet: Patterns, Tab-Stellen, Links und Vorschau des Blatts', '', 'leadsheet')}
+                ${todoButton(svgIcon('leadsheet'), 'Leadsheet-Editor: Patterns, Tab-Stellen, Links und Vorschau des Blatts', '', 'leadsheet')}
             </div>
             <div class="egroup">
                 <div class="etool-menu">
@@ -1443,19 +1443,23 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Inhalt des Dialogs "Leadsheet": links Patterns, Tab-Stellen und Links (LeadsheetTab.renderList()), rechts die
+     * Inhalt des Leadsheet-Editors: links Patterns, Tab-Stellen und Links (LeadsheetTab.renderList()), rechts die
      * Vorschau des Blatts (renderPreview()).
      * @returns {string} HTML
      */
     leadsheetDialogHtml() {
         return `
-            <div class="els-list"></div>
+            <div class="els-left">
+                <div class="els-list"></div>
+                <div class="els-foot">
+                    <button type="button" class="btn" data-ls-action="print" title="Das Blatt drucken, wie die Vorschau es zeigt (auch als PDF)">Drucken</button>
+                    <button type="button" class="btn btn-primary" data-ls-action="apply" title="Die Änderungen übernehmen (ein Schritt für „Rückgängig“)">Anwenden</button>
+                    <button type="button" class="btn" data-ls-action="cancel">Abbrechen</button>
+                </div>
+            </div>
             <div class="els-side">
                 <div class="els-preview" aria-label="Vorschau Leadsheet"><div class="ls-page"></div></div>
-                <div class="els-foot">
-                    <div class="els-fit efield-hint" aria-live="polite"></div>
-                    <button type="button" class="ebtn ebtn-text" data-ls-action="print" title="Das Blatt drucken, wie die Vorschau es zeigt (auch als PDF)">Drucken</button>
-                </div>
+                <div class="els-cuts" aria-live="polite"></div>
             </div>
         `;
     }
@@ -1485,12 +1489,20 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Dialog "Leadsheet" (LeadsheetTab): Eingaben und Vorschau des Blatts.
+     * Leadsheet-Editor (LeadsheetTab): Eingaben und Vorschau des Blatts, auf einem Entwurf bis "Anwenden".
      * @returns {void}
      */
     openLeadsheetDialog() {
-        const box = this.openEditDialog('Leadsheet', 'etab-leadsheet', this.leadsheetDialogHtml());
+        this.leadsheetTab.begin();
+        const box = this.openEditDialog('Leadsheet-Editor', 'etab-leadsheet', this.leadsheetDialogHtml());
         box.addEventListener('overlayshow', () => this.leadsheetTab.render());
+        // Klicks ins Raster eines Patterns (die Zellen haben kein data-ls-action).
+        box.addEventListener('click', e => this.leadsheetTab.gridClick(/** @type {HTMLElement} */ (e.target)));
+        // Überschrift und Untertitel der Taktfolgen zeigt die Vorschau schon beim Tippen.
+        box.addEventListener('input', e => this.leadsheetTab.typing(/** @type {HTMLElement} */ (e.target)));
+        // Reiter schon beim Drücken merken: Übernimmt ein Feld dabei seine Eingabe, zeichnet das die Liste neu und der
+        // Klick ginge verloren; so zeigt sie gleich den neuen Reiter.
+        box.addEventListener('pointerdown', e => this.leadsheetTab.pickListTab(/** @type {HTMLElement} */ (e.target)));
         this.leadsheetTab.render();
     }
 
@@ -1830,9 +1842,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             brushApply: () => this.applyBrush(),
             anacrusis: () => this.toggleAnacrusis(),
             section: () => this.focusField('[data-bar="section"]'),
-            patternSuggest: () => this.leadsheetTab.suggest(),
-            patternRollOut: () => this.leadsheetTab.rollOut(),
-            patternCatalog: () => this.leadsheetTab.patternCatalogDialog(),
             tripletFeel: () => {
                 const on = this.score.masterBars[0].tripletFeel === at.model.TripletFeel.NoTripletFeel;
                 this.change(() => edit.setTripletFeel(this.score, 0,
@@ -2905,10 +2914,10 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         /** @type {(beat: Beat) => number} Tick eines Schlags ab Songanfang */
         const time = beat => beat.voice.bar.masterBar.start + beat.playbackStart;
         this.change(() => {
-            for (const [j, {at, name, end}] of chords.entries()) {
+            for (const [j, {at: textAt, name, end}] of chords.entries()) {
                 if (!name) continue;
                 const tick = applied.anchors?.ticks[j] ?? null;
-                const k = tick === null && !end ? ranges.findIndex(r => r.to > at) : -1;
+                const k = tick === null && !end ? ranges.findIndex(r => r.to > textAt) : -1;
                 const source = tick !== null ? beatAt(tick) : beats[k] ?? null;
                 if (!source) {
                     result.lost++;
@@ -3186,7 +3195,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         this.setSheet(JSON.stringify({...sheet, wip: findSong(player.slug)?.wip?.tracks ?? []}));
         this.savedSheet = this.sheetJson();
         this.wipAtLoad = [...this.sheet.wip];
-        void this.leadsheetTab.loadPatternCatalog();
+        void this.leadsheetTab.loadCatalog();
         // Das Raster der Schläge (boundsLookup) ist erst nach postRenderFinished vollständig, beim ersten Zeichnen
         // kommt renderFinished davor.
         // Beim Schreiben in einem Feld (z. B. Liedtext) rollt die Seite nicht zum Cursor.
@@ -3824,7 +3833,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const mb = beat.voice.bar.masterBar;
         this.fillField(fields, '[data-bar="section"]', sectionName(mb.section));
         this.fillBarSignature();
-        this.leadsheetTab.cursorMoved();
         this.showLyricsAt(beat);
     }
 
@@ -4686,7 +4694,9 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         this.markLyricsView(beat);
         // Beim Abspielen springt die Wiedergabe mit (Noten, Audiospur), wie ein Klick in "Text & Akkorde" im Player.
         const api = this.player.api;
-        const tick = this.player.isPlaying ? api.tickCache?.getBeatStart(beat) : undefined;
+        /** @type {?import('../../../types/alphatab').midi.MidiTickLookup} */
+        const ticks = this.player.isPlaying ? api.tickCache : null;
+        const tick = ticks ? ticks.getBeatStart(beat) : undefined;
         if (tick !== undefined) {
             this.playedLyric = beat;
             api.tickPosition = tick;

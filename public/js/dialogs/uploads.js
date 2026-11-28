@@ -73,7 +73,8 @@ function uploadHtml(slug, u, pick) {
                 <a class="upl-name" href="${escapeHtml(uploadUrl(slug, u.file))}" target="_blank" rel="noopener">${escapeHtml(u.file)}</a>
                 <span class="upl-meta">${formatSize(u.size)} · ${date}</span>
                 ${pick ? '<button type="button" class="btn btn-primary btn-sm" data-pick>Wählen</button>' : ''}
-                <button type="button" class="ebtn" data-edit title="Quelle und Beschreibung ändern" aria-label="Quelle und Beschreibung ändern">${svgIcon('edit')}</button>
+                <button type="button" class="ebtn" data-edit title="Quelle und Beschreibung ändern"
+ aria-label="Quelle und Beschreibung ändern">${svgIcon('edit')}</button>
                 <button type="button" class="ebtn" data-delete title="Datei löschen" aria-label="Datei löschen">${svgIcon('trash')}</button>
             </div>
             <div class="upl-info">
@@ -93,8 +94,8 @@ function uploadHtml(slug, u, pick) {
  * @returns {void}
  */
 export function openUploads(slug, pick = null) {
-    (isOverlayOpen() ? openStackedOverlay : openOverlay)(`
-        
+    const html = `
+
         <h2>${escapeHtml(pick?.title ?? 'Uploads')}</h2>
         <div id="uplError"></div>
         <ul class="upl-list" id="uplList"><li class="upl-none">Lädt …</li></ul>
@@ -131,7 +132,9 @@ export function openUploads(slug, pick = null) {
                 <div class="btn-row"><button class="btn btn-primary" id="uplFetch" type="button">Laden</button></div>
             </div>
         </div>
-    `);
+    `;
+    if (isOverlayOpen()) openStackedOverlay(html);
+    else openOverlay(html);
 
     const byId = id => document.getElementById(id);
     const list = byId('uplList');

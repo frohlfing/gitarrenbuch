@@ -151,7 +151,6 @@ Die Partitur (Noten und Tabs) wird mit [alphaTab](https://alphatab.net) angezeig
 ```
 gitarrenbuch/                         # Projektroot
  ├── data/                            # Außerhalb des Document Root, kein direkter Browser-Zugriff möglich
- │    ├── patterns.json               # Pattern-Katalog
  │    ├── songs/                      # Ein Unterordner pro Song
  │    │    └── <slug>/                # Slug aus Interpret + Titel, z. B. "bob-marley-three-little-birds"
  │    │         ├── song.json         # Stammdaten (Titel, Interpret, Tags, Notizen, Quellen-URLs)
@@ -184,7 +183,7 @@ gitarrenbuch/                         # Projektroot
  │    │    ├── cover.php              # Cover ausliefern, suchen, übernehmen, hochladen, entfernen
  │    │    ├── import.php             # Neuen Song mit Noten anlegen
  │    │    ├── leadsheet.php          # Angaben für das Leadsheet
- │    │    ├── patterns.php           # Pattern-Katalog lesen und ersetzen
+ │    │    ├── patterns.php           # Patterns aller Leadsheets ausliefern
  │    │    ├── score.php              # score.atex ausliefern und ersetzen
  │    │    ├── songs.php              # Songs lesen, bearbeiten, löschen; Favorit und Einstufung setzen
  │    │    ├── uploads.php            # Hochgeladene Dateien eines Songs mit Quelle und Beschreibung
@@ -223,7 +222,7 @@ gitarrenbuch/                         # Projektroot
  │    │    │    ├── form.js           # Helfer für Formulare in Dialogen
  │    │    │    ├── icons.js          # Symbole (SVG) und Zeichen der Notenschrift
  │    │    │    ├── overlay.js        # Overlay für alle Dialoge: öffnen, stapeln, schließen
- │    │    │    ├── sheetview.js      # Leadsheet-Generator (HTML), Einpassen, Drucken, Tabs von alphaTab
+ │    │    │    ├── sheetview.js      # Blatt des Leadsheet-Editors (HTML), Einpassen, Drucken, Tabs von alphaTab
  │    │    │    └── textview.js       # Ansicht "Text & Akkorde" als HTML
  │    │    ├── pages/                 # Alle Seiten (darf alles importieren)
  │    │    │    ├── editor.js         # Bearbeitungsseite: Toolbar, Panels, Maus, Cursor, Tastenkürzel (nachgeladen)
@@ -239,10 +238,11 @@ gitarrenbuch/                         # Projektroot
  │    │         ├── gripcheck.js      # "Griffe prüfen" (Menü Bereinigen)
  │    │         ├── history.js        # "Verlauf"
  │    │         ├── import.js         # "Song importieren"
- │    │         ├── leadsheet.js      # "Leadsheet" mit Pattern-Katalog und Abschnittsvergleich
+ │    │         ├── leadsheet.js      # Leadsheet-Editor
  │    │         ├── melody.js         # "Melodie ableiten"
  │    │         ├── movecontent.js    # "Akkorde/Liedtext nach …" (Spuren)
  │    │         ├── patterncatalog.js # "Patterns" (Menü ☰ der Übersichtsseite): Pattern-Katalog
+ │    │         ├── patternpick.js    # "Pattern auswählen" (für Leadsheet-Editor)
  │    │         ├── rhythm.js         # "Rhythmus ableiten"
  │    │         ├── save.js           # "Speichern", "Änderungen speichern?", "Speichern nicht möglich"
  │    │         ├── shortcuts.js      # "Tastenkürzel"
@@ -293,31 +293,31 @@ Endpunkte (`GET`) sind ohne eigenes Token offen — Schutz vor öffentlichem Zug
 Auth vor der gesamten `public/`-Domain (siehe Setup, Schritt 5), die auch die statische `index.html` selbst mit
 abdeckt.
 
-| Methode | Endpunkt                              | Beschreibung                                                                                                                                |
-|---------|---------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
-| GET     | `/api/songs.php`                      | Alle Songs, alphabetisch nach Titel (das Frontend sortiert ggf. um)                                                                         |
-| GET     | `/api/songs.php?slug=xyz`             | Einzelner Song                                                                                                                              |
-| PUT     | `/api/songs.php?slug=xyz`             | Song bearbeiten (JSON-Body). Ändert sich der Slug (Interpret/Titel), wird der Ordner umbenannt                                              |
-| DELETE  | `/api/songs.php?slug=xyz`             | Song samt Ordner (Rohmaterial inklusive) löschen                                                                                            |
-| POST    | `/api/import.php`                     | Neuen Song anlegen (`multipart/form-data`: `meta` = JSON wie bei PUT `songs.php`, `score` = alphaTex, `file` = Original-GP-Datei, optional) |
-| GET     | `/api/score.php?slug=xyz`             | Noten `score.atex` ausliefern (für alphaTab)                                                                                                |
-| GET     | `/api/score.php?slug=xyz&history=1`   | Liste der früheren Fassungen der Noten (id, time, size), die neueste zuerst (Knopf "Verlauf" auf der Bearbeitungsseite)                          |
-| GET     | `/api/score.php?slug=xyz&version=ID`  | Ein früherer Stand als alphaTex (id aus der Liste)                                                                                          |
-| DELETE  | `/api/score.php?slug=xyz&version=ID`  | Einen früheren Stand löschen (Noten und Angaben für das Leadsheet); Antwort: die übrigen                                                    |
-| PUT     | `/api/score.php?slug=xyz`             | Noten ersetzen (Body: alphaTex als `text/plain`; Bearbeitungsseite), alte Fassung nach `history/`. Nur für Songs mit Noten                  |
-| GET     | `/api/audio.php?slug=xyz`             | Audiospur `audio.mp3` ausliefern                                                                                                            |
-| PUT     | `/api/audio.php?slug=xyz`             | Audiospur ersetzen (Body: die MP3 als `audio/mpeg`; nutzt `bin/fetchaudio.php`)                                                                  |
-| GET     | `/api/cover.php?slug=xyz`             | Cover `cover.jpg` ausliefern                                                                                                                |
-| GET     | `/api/cover.php?artist=…&title=…`     | Cover bei Deezer und iTunes suchen (`{"results": [...]}`, Deezer zuerst)                                                                    |
-| PUT     | `/api/cover.php?slug=xyz`             | Cover aus der Suche übernehmen (Body: `{"url": "…"}`, nur Bildserver von Deezer und iTunes)                                                 |
-| POST    | `/api/cover.php?slug=xyz`             | Eigenes Cover hochladen (`multipart/form-data`: `file`, JPEG; der Browser verkleinert und wandelt vorher um)                                |
-| DELETE  | `/api/cover.php?slug=xyz`             | Cover entfernen                                                                                                                             |
-| GET     | `/api/youtube.php?url=…`              | Titel und Länge eines YouTube-Videos (`{"id", "title", "seconds"}`, gelesen aus der Videoseite)                                             |
-| GET     | `/api/uploads.php?slug=xyz`           | Uploads des Songs (`{"uploads": [{file, size, source, description, added}]}`)                                                               |
-| GET     | `/api/uploads.php?slug=xyz&file=name` | Eine hochgeladene Datei (PDF und Text im Browser, sonst Download)                                                                           |
-| POST    | `/api/uploads.php?slug=xyz`           | Datei ablegen (`multipart/form-data`: `file` oder `url` für einen Direktlink, dazu `source`, `description`)                                 |
-| PUT     | `/api/uploads.php?slug=xyz&file=name` | Quelle und Beschreibung ändern (Body: `{"source": "…", "description": "…"}`)                                                                |
-| DELETE  | `/api/uploads.php?slug=xyz&file=name` | Datei samt Angaben löschen (Papierkorb im Dialog "Uploads"); Antwort: die übrigen Uploads                                                   |
+| Methode | Endpunkt                              | Beschreibung                                                                                                                                 |
+|---------|---------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------|
+| GET     | `/api/songs.php`                      | Alle Songs, alphabetisch nach Titel (das Frontend sortiert ggf. um)                                                                          |
+| GET     | `/api/songs.php?slug=xyz`             | Einzelner Song                                                                                                                               |
+| PUT     | `/api/songs.php?slug=xyz`             | Song bearbeiten (JSON-Body). Ändert sich der Slug (Interpret/Titel), wird der Ordner umbenannt                                               |
+| DELETE  | `/api/songs.php?slug=xyz`             | Song samt Ordner (Rohmaterial inklusive) löschen                                                                                             |
+| POST    | `/api/import.php`                     | Neuen Song anlegen (`multipart/form-data`: `meta` = JSON wie bei PUT `songs.php`, `score` = alphaTex, `file` = Original-GP-Datei, optional)  |
+| GET     | `/api/score.php?slug=xyz`             | Noten `score.atex` ausliefern (für alphaTab)                                                                                                 |
+| GET     | `/api/score.php?slug=xyz&history=1`   | Liste der früheren Fassungen der Noten (id, time, size), die neueste zuerst (Knopf "Verlauf" auf der Bearbeitungsseite)                      |
+| GET     | `/api/score.php?slug=xyz&version=ID`  | Ein früherer Stand als alphaTex (id aus der Liste)                                                                                           |
+| DELETE  | `/api/score.php?slug=xyz&version=ID`  | Einen früheren Stand löschen (Noten und Angaben für das Leadsheet); Antwort: die übrigen                                                     |
+| PUT     | `/api/score.php?slug=xyz`             | Noten ersetzen (Body: alphaTex als `text/plain`; Bearbeitungsseite), alte Fassung nach `history/`. Nur für Songs mit Noten                   |
+| GET     | `/api/audio.php?slug=xyz`             | Audiospur `audio.mp3` ausliefern                                                                                                             |
+| PUT     | `/api/audio.php?slug=xyz`             | Audiospur ersetzen (Body: die MP3 als `audio/mpeg`; nutzt `bin/fetchaudio.php`)                                                              |
+| GET     | `/api/cover.php?slug=xyz`             | Cover `cover.jpg` ausliefern                                                                                                                 |
+| GET     | `/api/cover.php?artist=…&title=…`     | Cover bei Deezer und iTunes suchen (`{"results": [...]}`, Deezer zuerst)                                                                     |
+| PUT     | `/api/cover.php?slug=xyz`             | Cover aus der Suche übernehmen (Body: `{"url": "…"}`, nur Bildserver von Deezer und iTunes)                                                  |
+| POST    | `/api/cover.php?slug=xyz`             | Eigenes Cover hochladen (`multipart/form-data`: `file`, JPEG; der Browser verkleinert und wandelt vorher um)                                 |
+| DELETE  | `/api/cover.php?slug=xyz`             | Cover entfernen                                                                                                                              |
+| GET     | `/api/youtube.php?url=…`              | Titel und Länge eines YouTube-Videos (`{"id", "title", "seconds"}`, gelesen aus der Videoseite)                                              |
+| GET     | `/api/uploads.php?slug=xyz`           | Uploads des Songs (`{"uploads": [{file, size, source, description, added}]}`)                                                                |
+| GET     | `/api/uploads.php?slug=xyz&file=name` | Eine hochgeladene Datei (PDF und Text im Browser, sonst Download)                                                                            |
+| POST    | `/api/uploads.php?slug=xyz`           | Datei ablegen (`multipart/form-data`: `file` oder `url` für einen Direktlink, dazu `source`, `description`)                                  |
+| PUT     | `/api/uploads.php?slug=xyz&file=name` | Quelle und Beschreibung ändern (Body: `{"source": "…", "description": "…"}`)                                                                 |
+| DELETE  | `/api/uploads.php?slug=xyz&file=name` | Datei samt Angaben löschen (Papierkorb im Dialog "Uploads"); Antwort: die übrigen Uploads                                                    |
 
 ### Datenschema
 
@@ -400,43 +400,61 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
 
 ```json
 {
-  "patterns": [{ "id": "folk", "when": "Strophe und Refrain" }],
+  "patterns": [{
+    "technique": "strumming", 
+    "timeSignature": "4/4", 
+    "grid": 8, 
+    "strokes": "d.du.udu", 
+    "when": "Verse, Chorus",
+    "shown": true, 
+    "chords": [[{ "slot": 0, "name": "G" }, { "slot": 4, "name": "C" }]]
+  }],
   "tabs": [{ "from": 0, "to": 3, "track": "Picking", "label": "Intro" }],
   "cuts": [{ "from": 40, "to": 47, "text": "wiederholen und leiser werden" }],
   "chords": { "G": false, "G*": true },
   "links": [{ "label": "Original", "url": "https://www.youtube.com/watch?v=…", "qr": true }],
   "instructions": "Markdown",
+  "sectionNotes": { "Chorus 3": "…Oh my little sister…" },
   "layout": { 
     "twoPages": true, 
     "columns": false, 
     "font": 12, 
     "compactTabs": false, 
     "smallChords": false,
-    "tabCounts": false, 
+    "tabCounts": false,
     "mergeSections": true
   },
   "barsPerRow": 4
 }
 ```
 
-- `patterns`: Patterns des Songs (`id` aus `data/patterns.json`) mit Freitext `when`, wann sie gespielt werden
-  (Standard: `[]`).
+- `patterns`: Patterns des Leadsheets, frei bearbeitet, ohne Bezug zu Takten oder Spuren (Standard: `[]`):
+  - `technique`: `"strumming"` (Strumming Pattern) oder `"picking"` (Picking Pattern)
+  - `timeSignature`: Taktart, z. B. `"4/4"` oder `"6/8"`; bestimmt zusammen mit `grid` die Zählzeiten
+  - `grid`: Raster, `8` (Achtel) oder `16` (Sechzehntel)
+  - `strokes`: nur Strumming, ein Zeichen je Rasterplatz (`dux.DUX`)
+  - `steps`: nur Picking, ein Schritt je Rasterplatz, durch Leerzeichen getrennt (`p q i m a x . P Q I M A X`)
+  - `when`: Überschrift des Patterns auf dem Blatt, frei (z. B. `"Verse, Chorus"`; Standard: leer)
+  - `shown`: steht auf dem Blatt (Standard: `true`)
+  - `chords`: Akkordzeilen über dem Raster, je Zeile eine Liste; entfällt ohne Akkorde
 - `tabs`: Takte, die als Tab auf das Blatt kommen. `from`/`to` sind Indizes der Takte (0 = erster Takt), `track` ist
-  der Name der Spur, `label` die Beschriftung (Standard: `[]`).
+ der Name der Spur, `label` die Beschriftung, wahlweise `subtitle` der Untertitel unter der Tab (Standard: `[]`).
 - `cuts`: Takte, die in "Text & Akkorde" nicht ausgeschrieben werden; an ihrer Stelle steht `text` (leer: nichts)
   (Standard: `[]`).
 - `chords`: Griffbilder, die von der Regel abweichen (`true` zeigen, `false` ausblenden) (Standard: `{}`).
 - `links`: auf dem Blatt als QR-Code (`qr`, Standard `true`) oder als Text. Links ohne Adresse fallen beim Speichern
   weg (Standard: `[]`).
+- `sectionNotes`: Kommentar je Abschnitt, der wegen "Gleiche Abschnittsnamen nur einmal" nicht ausgeschrieben wird
+  (voller Name → Text, steht hinter "-/-") (Standard: `{}`).
 - `instructions`: Hinweise zur Spielweise für Seite 1 (Markdown, höchstens 5000 Zeichen) (Standard: `""`).
-- `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Reiter "Leadsheet"):
+- `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Leadsheet-Editor):
    - `twoPages`: zwei Seiten (Standard: `false`)
    - `columns`: Text zweispaltig (Standard: `false`)
    - `font`: Schrift in pt, `12`, `11`, `10` oder `9` (Standard: `12`)
    - `compactTabs`: Tabs zusammenfassen (Standard: `false`)
    - `smallChords`: Griffbilder klein (Standard: `false`)
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
-   - `mergeSections`: gleiche Abschnitte nur einmal (Standard: `true`)
+   - `mergeSections`: gleiche Abschnittsnamen nur einmal (-/-) (Standard: `true`)
 - `barsPerRow`: Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (1 bis 12) (Standard: `0`, Umbruch nur an
   den Abschnitten).
 
@@ -592,13 +610,15 @@ Der Katalog zeigt alle vewendeten Pattern des Giarrenbuchs.
 Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz.
 Großbuchstabe = betont.
 
-- **Strumming Patterns:** d Plektrum abwärts, u Plektrum aufwärts, x gedämpft, `.` klingen lassen;
-  `D.duD.du` ist Folk mit Betonung auf 1 und 3.
-- **Picking Patterns** (durch Leerzeichen getrennt) als **Fingersatz**. Die Saite folgt aus dem Finger nach der festen
-  Regel aus den Gitarrenschulen: p = Daumen auf dem tiefen Bass (tiefste gegriffene Saite des Akkords), q = Daumen auf
-  dem zweiten Bass (bei Bass auf der 6. Saite die 4., sonst die nächsthöhere), i = g-Saite, m = b-Saite, a = e-Saite.
-  Ohne Leerzeichen zugleich (`pa`, `ima`), `.` klingen lassen, `x` Pause. `p i q m p i q m` ist Travis-Picking. Mit p
-  und q gilt ein Pattern für jeden Akkord.
+- **Strumming Patterns:**   
+  `d` = Plektrum abwärts, `u` =  Plektrum aufwärts, `x` = gedämpft, `.` = klingen lassen, Großbuchstabe = betont.    
+  Beispiel: `D.duD.du` ist Folk mit Betonung auf 1 und 3.
+
+- **Picking Patterns**:   
+  Fingersatz nach der festen Regel aus den Gitarrenschulen: `p` = Daumen auf dem tiefen Bass (tiefste Saite des 
+  Akkords), `q` = Daumen auf dem zweiten Bass, `i` = g-Saite, `m` = b-Saite, `a` = e-Saite. `x` = gedämpft, 
+  `.` = klingen lassen, Großbuchstabe betont, ohne Leerzeichen = zeitgleich.      
+  Beispiel: `p i q m p i q m` ist Travis-Picking.
 
 #### Griffbrett
 
@@ -650,7 +670,7 @@ der Audiospur samt Sync-Punkten. So lässt sich der Song in Guitar Pro öffnen u
 
 #### Leadsheet drucken
 
-Gedruckt wird das Leadsheet so, wie es im Leadsheet-Dialog der Bearbeitungsseite eingerichtet ist, auch als PDF.
+Gedruckt wird das Leadsheet so, wie es im Leadsheet-Editor der Bearbeitungsseite eingerichtet ist, auch als PDF.
 
 ### Bearbeitungsseite
 
@@ -809,19 +829,40 @@ ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 5. **Lage auf der Gitarre:** Die ganze Melodie wird um Oktaven verschoben, bis ihre Mitte (Median) bei den hohen Saiten
    liegt (H3 bis H4). Jeder Ton kommt auf die Saite mit dem kleinsten Bund.
 
-#### ❌ Leadsheet-Dialog (Toolbar)
+#### Leadsheet-Editor (Toolbar)
 
-❌ Noch nicht vollständig umgesetzt!
+Seitenaufteilung bei zwei Seiten, der Reihe nach:
+1. Passt alles, steht die Spielanleitung auf Seite 1 und der Liedtext auf Seite 2.
+2. Ist Seite 1 zu voll, auf Seite 2 aber Platz, rutscht das letzte Element von Seite 1 (Bild, Taktfolge, Patterns,
+   Akkorde, Anmerkung) auf Seite 2 vor den Liedtext; reicht das nicht, das nächste, bis Seite 1 passt. Von der
+   Tabulatur rutscht jede Taktfolge einzeln, die Überschrift "Tabulatur" mit der ersten. Das Bild kommt zurück auf
+   Seite 1, wenn dort danach Platz ist.
+3. Ist der Liedtext zu lang für Seite 2, dient Seite 1 als Überlauf, sofern dort Platz ist (siehe unten, Schritt 1) –
+   aber nur, wenn nichts gerutscht ist: Der Liedtext beginnt immer nach der Tabulatur.
+4. Danach greifen die Maßnahmen des Einpassens.
 
-Links stehen die Angaben für das Blatt: Patterns mit "wann", Tab-Stellen, Griffbilder, Links, Hinweise zur Spielweise
-und Takte, die auf dem Blatt durch einen Hinweis ersetzt werden ("→ 2 mal spielen"). Rechts steht die Vorschau der
-A4-Seiten. Gespeichert wird alles in `score.json`; Tab-Stellen und ersetzte Takte wandern mit, wenn Takte eingefügt
-oder gelöscht werden. Dazu gehören drei Dialoge:
+Das Bild (Reiter "Info") ist ein Lückenfüller: Wird es eng, wird es kleiner, bis auf 20 % der Seitenbreite; passt es
+auch so nicht, fällt es weg (rote Warnung "Kein Platz für das Bild").
 
-- **Patterns aus Spur vorschlagen:** leitet je Abschnitt das häufigste Pattern einer Begleitspur ab.
-- **Pattern auf Spur ausrollen:** schreibt ein Pattern mit den Akkorden in eine Spur; überschrieben werden nur leere
-  Takte.
-- **Abschnitte vergleichen:** zeigt wie ein Diff-Editor die Takte, in denen sich zwei Abschnitte unterscheiden.
+Einpassen: Passt "Text & Akkorde" nicht auf seine Seite (bei zwei Seiten Seite 2), versucht der Leadsheet-Editor:
+0. Die Abstände zwischen den Teilen von Seite 1 werden knapp (nur so lange es nötig ist).
+1. Nur bei zwei Seiten: Die ersten Abschnitte rücken unten auf Seite 1 (am unteren Rand, so wenige wie nötig).
+2. Die letzten Strophen stehen ohne Akkorde da, von hinten nach vorn; die erste behält sie immer. Hinweis links unten:
+   "Letzte Verse ohne Akkorde".
+3. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos ("Solo", "Instrumental", "Interlude") und
+   Wiederholungen davon ("Chord -/-"). Rote Warnung links unten, z. B. "Solo übersprungen".
+4. Gekürzte Fassung: Strophen fallen weg, von hinten (nie die erste). Rote Warnung "Verse 3 übersprungen", im Kopf des
+   Blatts "(Gekürzte Fassung)".
+
+Danach rücken Abschnitte, die nicht mehr auf Seite 1 müssen, wieder auf Seite 2. Steht der Text ganz auf Seite 2,
+werden die Abstände auf Seite 1 gleichmäßig größer (höchstens doppelt so groß), um ihren freien Platz zu nutzen; mit
+"Manuell setzen" (Reiter "Seite") gilt der eingetragene Abstand fest. Die Maßnahmen stehen unten rechts in einer
+Zeile: rot "Übersprungen: Verse 3, Outro" (je Maßnahme der erste Abschnitt), sonst "Letzte Verse ohne Akkorde".
+
+#### Abschnitte vergleichen (Menü "Bereinigen")
+
+Zeigt wie ein Diff-Editor die Takte, in denen sich zwei Abschnitte unterscheiden; eine Fassung lässt sich für beide
+übernehmen.
 
 #### Verlauf-Dialog (Toolbar)
 

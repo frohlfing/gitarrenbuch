@@ -1,6 +1,7 @@
 /**
- * Strumming und Picking Patterns: Schreibweise, Raster und Zählzeiten, Katalog (data/patterns.json, api/patterns.php),
- * Ableiten aus den Noten, Vorschläge aus einer Begleitspur, Ausrollen auf eine Spur.
+ * Strumming und Picking Patterns: Schreibweise, Raster und Zählzeiten, Ableiten aus den Noten, Schreiben in eine Spur,
+ * Prüfen gegen die Akkordwechsel. Die Patterns stehen im Leadsheet des Songs (score.json, SheetPattern in
+ * sheetmodel.js); api/patterns.php sammelt sie aus allen Songs für den Dialog "Patterns".
  *
  * Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz. Die
  * Zählzeiten werden nicht eingegeben, sondern aus Taktart und Raster berechnet (countLabels()). Betont wird mit
@@ -17,8 +18,7 @@
  *   lassen, x = Pause. Beispiel Travis in 4/4, Achtel: "p i q m p i q m". Mit p und q gilt ein Pattern für jeden
  *   Akkord (pickString()); einen Finger auf einer anderen Saite gibt es deshalb nicht.
  *
- * Eine Änderung an einem Pattern des Katalogs gilt für alle Songs, die es verwenden. Pattern und Spur sind nicht
- * gekoppelt: Die Spur ist die genaue Ausführung, das Pattern die verallgemeinerte Beschreibung für das Blatt.
+ * Pattern und Spur sind nicht gekoppelt: Die Spur ist die genaue Ausführung, das Pattern die verallgemeinerte Beschreibung für das Blatt.
  */
 
 import {chordsTrack, splitTicks, timeline, WHOLE_TICKS} from './notation.js';
@@ -31,10 +31,8 @@ import {chordKey, parseGrip} from './chords.js';
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
 
 /**
- * Ein Pattern im Katalog.
+ * Ein Pattern: ein Takt im Raster.
  * @typedef {Object} Pattern
- * @property {string} id Schlüssel, z. B. "travis" (die Angaben für das Leadsheet in score.json verweisen darauf)
- * @property {string} name Name auf dem Blatt, z. B. "Travis-Picking"
  * @property {'strumming'|'picking'} technique Strumming oder Picking Pattern
  * @property {string} timeSignature Taktart, z. B. "4/4"
  * @property {number} grid Raster: 8 (Achtel) oder 16 (Sechzehntel)
@@ -191,12 +189,11 @@ export function patternAccents(pattern) {
 }
 
 /**
- * Prüft ein Pattern (beim Aufnehmen in den Katalog; der Server prüft nur Felder und Typen).
+ * Prüft ein Pattern (beim Eintippen; der Server prüft nur Felder und Typen).
  * @param {Pattern} pattern Pattern
  * @returns {string} Fehlermeldung, leer, wenn es passt
  */
 export function patternError(pattern) {
-    if (!pattern.name?.trim()) return 'Das Pattern braucht einen Namen.';
     if (!TECHNIQUES[pattern.technique]) return 'Technik fehlt (Strumming oder Picking Pattern).';
     if (!parseTimeSignature(pattern.timeSignature)) return 'Taktart ungültig, z. B. 4/4.';
     const slots = slotCount(pattern.timeSignature, pattern.grid);
@@ -213,21 +210,6 @@ export function patternError(pattern) {
 }
 
 /**
- * Schlüssel für ein Pattern aus seinem Namen ("Travis-Picking" → "travis-picking"), eindeutig im Katalog.
- * @param {string} name Name
- * @param {Pattern[]} patternCatalog Katalog
- * @returns {string}
- */
-export function patternId(name, patternCatalog) {
-    const base = name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/ß/g, 'ss')
-        .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pattern';
-    const taken = new Set(patternCatalog.map(p => p.id));
-    let id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
-    return id;
-}
-
-/**
  * Kurzschreibweise eines Patterns, z. B. "D.DU.UDU" bzw. "B 3 B2 2 …".
  * @param {Pattern|DerivedPattern} pattern Pattern
  * @returns {string}
@@ -238,19 +220,40 @@ export function patternNotation(pattern) {
 }
 
 /**
- * Zeichen auf das Sechzehntelraster gebracht, damit Patterns in Achteln und Sechzehnteln vergleichbar sind.
+ * Zeichen im gröbsten Raster, das sie tragen: Sechzehntel, deren Plätze zwischen den Achteln alle leer sind ("."),
+ * werden Achtel.
  * @param {string[]} tokens Zeichen
  * @param {number} grid Raster
- * @returns {string[]}
+ * @returns {{tokens: string[], grid: number}}
  */
-function toSixteenths(tokens, grid) {
-    const step = 16 / grid;
-    return tokens.flatMap(t => [t, ...Array(step - 1).fill('.')]);
+function coarsest(tokens, grid) {
+    return grid === 16 && tokens.every((t, i) => i % 2 === 0 || t === '.')
+        ? {tokens: tokens.filter((_, i) => i % 2 === 0), grid: 8} : {tokens, grid};
 }
 
 /**
- * Wie gut zwei Patterns übereinstimmen: Anteil der gleichen Rasterplätze (auf Sechzehnteln, ohne Betonung). Andere
- * Technik oder Taktart ergibt 0.
+ * Wie gut zwei Plätze übereinstimmen. Strumming: gleich oder nicht. Picking: Anteil gemeinsamer Finger an allen
+ * Fingern der beiden Schritte ("qim" gegen "qima" ¾); ohne Finger ("." klingen lassen, "x" Pause) zählt nur dasselbe
+ * Zeichen.
+ * @param {string} a Zeichen bzw. Schritt (klein)
+ * @param {string} b Zeichen bzw. Schritt (klein)
+ * @param {boolean} picking Picking Pattern
+ * @returns {number} 0 … 1
+ */
+function slotSimilarity(a, b, picking) {
+    if (a === b) return 1;
+    if (!picking) return 0;
+    const x = new Set((parseStep(a) ?? []).map(n => n.finger));
+    const y = new Set((parseStep(b) ?? []).map(n => n.finger));
+    const both = [...x].filter(f => y.has(f)).length;
+    const all = new Set([...x, ...y]).size;
+    return all ? both / all : 0;
+}
+
+/**
+ * Wie gut zwei Patterns übereinstimmen: Mittel der Plätze (slotSimilarity(), ohne Betonung) im gröbsten gemeinsamen
+ * Raster. So zählen bei zwei Achtel-Patterns nur die acht echten Plätze, nicht die leeren Sechzehntel dazwischen;
+ * nur wenn eins Sechzehntel braucht, wird das andere darauf gebracht. Andere Technik oder Taktart ergibt 0.
  * @param {Pattern|DerivedPattern} a Pattern
  * @param {Pattern|DerivedPattern} b Pattern
  * @returns {number} 0 … 1
@@ -258,11 +261,16 @@ function toSixteenths(tokens, grid) {
 export function similarity(a, b) {
     if (a.technique !== b.technique || a.timeSignature !== b.timeSignature) return 0;
     // Ohne Betonung verglichen: Sie ist Ausdruck, kein anderes Pattern.
-    const plain = p => ('tokens' in p ? p.tokens : patternTokens(p)).map(t => t.toLowerCase());
-    const x = toSixteenths(plain(a), a.grid);
-    const y = toSixteenths(plain(b), b.grid);
+    const plain = p => coarsest(('tokens' in p ? p.tokens : patternTokens(p)).map(t => t.toLowerCase()), p.grid);
+    const pa = plain(a);
+    const pb = plain(b);
+    const grid = Math.max(pa.grid, pb.grid);
+    const spread = p => p.grid === grid ? p.tokens : p.tokens.flatMap(t => [t, '.']);
+    const x = spread(pa);
+    const y = spread(pb);
     if (!x.length || x.length !== y.length) return 0;
-    return x.filter((t, i) => t === y[i]).length / x.length;
+    const picking = a.technique === 'picking';
+    return x.reduce((sum, t, i) => sum + slotSimilarity(t, y[i], picking), 0) / x.length;
 }
 
 /**
@@ -467,98 +475,4 @@ export function fillBar(alphaTab, bar, pattern, gripAt, ringing = null) {
     }
     bar.voices.splice(0);
     bar.addVoice(voice);
-}
-
-/**
- * Rollt Patterns auf eine Spur aus (Patterns × Akkorde). Überschrieben werden nur Takte, die leer sind (nur Pausen)
- * oder selbst einem Katalog-Pattern entsprechen; andere gelten als bewusste Ausnahme (Break, Schluss) und bleiben,
- * außer mit force. Takte mit anderer Taktart als das Pattern bleiben unverändert.
- * @param {AlphaTabModule} alphaTab alphaTab-Modul
- * @param {Score} score Noten (frisch eingelesen), werden geändert
- * @param {number} trackIndex Zielspur (sechs Saiten)
- * @param {Array<?Pattern>} perBar Patterns je Takt, null für Takte, die bleiben sollen
- * @param {Pattern[]} patternCatalog Katalog (für "entspricht einem Pattern")
- * @param {Object<string, string[]>} chordCatalog Akkord-Katalog
- * @param {boolean} force auch abweichende Takte überschreiben
- * @returns {{written: number[], kept: number[], misfit: number[], chordless: number[], gripless: string[]}}
- *   Takt-Indizes; gripless: Akkorde ohne Griff (weder in den Noten noch im Katalog), dort Pausen
- */
-export function rollOut(alphaTab, score, trackIndex, perBar, patternCatalog, chordCatalog, force) {
-    const staff = score.tracks[trackIndex].staves[0];
-    const events = chordTimeline(score);
-    const result = {written: [], kept: [], misfit: [], chordless: [], gripless: []};
-    const gripless = new Set();
-    perBar.forEach((pattern, i) => {
-        if (!pattern) return;
-        const bar = staff.bars[i];
-        const mb = score.masterBars[i];
-        if (`${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}` !== pattern.timeSignature) {
-            result.misfit.push(i);
-            return;
-        }
-        const empty = bar.voices.every(v => v.beats.every(b => b.isRest || !b.notes.length));
-        if (!force && !empty) {
-            const derived = deriveBar(bar, pattern.technique);
-            if (!derived || !patternCatalog.some(p => similarity(p, derived) === 1)) {
-                result.kept.push(i);
-                return;
-            }
-        }
-        let anyChord = false;
-        fillBar(alphaTab, bar, pattern, tick => {
-            const at = mb.start + tick;
-            const event = events.findLast(e => e.tick <= at);
-            if (!event) return null;
-            anyChord = true;
-            const grip = gripFor(event, chordCatalog);
-            if (!grip) gripless.add(event.name);
-            return grip;
-        });
-        (anyChord ? result.written : result.chordless).push(i);
-    });
-    result.gripless = [...gripless];
-    return result;
-}
-
-/**
- * Vorschlag je Abschnitt (Marker; ohne Marker der ganze Song): das häufigste abgeleitete Pattern der Takte, wie viele
- * Takte genau so gespielt werden, und das ähnlichste Katalog-Pattern.
- * @param {Score} score Noten (frisch eingelesen)
- * @param {number} trackIndex Begleitspur
- * @param {Pattern[]} patternCatalog Katalog
- * @returns {{from: number, to: number, section: string, derived: ?DerivedPattern, matching: number, bars: number,
- *   best: ?Pattern, score: number}[]} je Abschnitt; best null, wenn der Katalog nichts mit Technik und Taktart hat
- */
-export function suggestPatterns(score, trackIndex, patternCatalog) {
-    const staff = score.tracks[trackIndex].staves[0];
-    const starts = score.masterBars.map((mb, i) => i === 0 || mb.section ? i : -1).filter(i => i >= 0);
-    return starts.map((from, k) => {
-        const to = (starts[k + 1] ?? score.masterBars.length) - 1;
-
-        /** @type {Map<string, {derived: DerivedPattern, count: number}>} */
-        const counts = new Map();
-        for (let i = from; i <= to; i++) {
-            const derived = deriveBar(staff.bars[i]);
-            if (!derived) continue;
-            const key = `${derived.technique}|${derived.timeSignature}|${toSixteenths(derived.tokens, derived.grid).join(' ')}`;
-            const entry = counts.get(key) ?? {derived, count: 0};
-            entry.count++;
-            counts.set(key, entry);
-        }
-        const top = [...counts.values()].sort((a, b) => b.count - a.count)[0] ?? null;
-        let best = null;
-        let bestScore = 0;
-        for (const pattern of top ? patternCatalog : []) {
-            const s = similarity(pattern, top.derived);
-            if (s > bestScore) {
-                best = pattern;
-                bestScore = s;
-            }
-        }
-        const text = score.masterBars[from].section?.text ?? '';
-        return {
-            from, to, section: text.replace(/^\[(.*)]$/, '$1'), derived: top?.derived ?? null,
-            matching: top?.count ?? 0, bars: to - from + 1, best, score: bestScore
-        };
-    });
 }

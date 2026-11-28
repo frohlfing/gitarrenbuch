@@ -478,11 +478,40 @@
     margin: .1rem 0 .4rem;
 }
 
+/* Strumming Patterns für das Leadsheet (SheetRhythmDialog): Rhythmushinweis als Feld, darüber die Wahl der Spur */
+div.rh-where {
+    display: flex;
+    gap: .5rem;
+    align-items: baseline;
+    margin: .1rem 0 .4rem;
+}
+
+.dialog .rh-when {
+    flex: 1;
+    min-width: 0;
+    padding: .2rem .5rem;
+    font: inherit;
+    font-size: .9rem;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+}
+
+.rh-source {
+    margin-bottom: .6rem;
+}
+
 .rh-edit {
     display: flex;
     flex-wrap: wrap;
     gap: .4rem .8rem;
     align-items: center;
+}
+
+/* Fingersatz eines Picking Patterns ist länger als die Zeichen eines Strumming Patterns */
+.dialog .rh-edit input[type=text].rh-tokens-picking {
+    width: 16rem;
 }
 
 .rh-edit .pgrid td[data-cell] {
@@ -1639,7 +1668,7 @@
     gap: .3rem;
 }
 
-/* Dialoge "Spuren" und "Leadsheet" der Bearbeitungsseite (editor.js) */
+/* Dialog "Spuren" und Leadsheet-Editor der Bearbeitungsseite (editor.js) */
 .dialog:has(.edit-dialog) {
     max-width: 1100px;
 }
@@ -1653,18 +1682,53 @@
     max-width: min(1100px, 100%);
 }
 
-/* Dialog "Leadsheet" (dialogs/leadsheet.js): links Patterns und Tab-Stellen, rechts die Vorschau der Seite */
+/* Leadsheet-Editor (dialogs/leadsheet.js): links Patterns und Tab-Stellen, rechts die Vorschau der Seite */
 .etab-leadsheet {
     display: flex;
     gap: .6rem;
     height: min(72vh, 760px);
 }
 
-.els-list {
+.els-left {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Links: Reiter oben, nur ihr Inhalt rollt */
+.els-list {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.els-tabs {
+    flex: none;
+    margin-bottom: .5rem;
+}
+
+/* Inhalt des Reiters, unten mit einer Linie, damit er beim Rollen nicht mit dem Dialog verschmilzt */
+.els-panel {
+    flex: 1;
+    min-height: 0;
     overflow: auto;
-    padding-right: .3rem;
+    padding: .5rem .6rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+
+/* Was das Einpassen tun musste (fitTextPages()): eine Zeile unter der Liste, abgesetzt durch eine Linie */
+.els-cuts {
+    flex: none;
+    /* So hoch wie die Knöpfe links (40px): Reiterinhalt und Vorschau enden auf einer Höhe. */
+    height: 40px;
+    font-size: .85rem;
+    line-height: 40px;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .els-list h4 {
@@ -1681,39 +1745,63 @@
 
 .els-layout {
     display: flex;
-    flex-wrap: wrap;
-    gap: .25rem 1.1rem;
-    align-items: center;
+    flex-direction: column;
+    gap: .35rem;
+    align-items: flex-start;
     font-size: .85rem;
+}
+
+/* Kontrollkästchen über den Taktfolgen (Reiter "Tabs") */
+.els-layout + .els-tabs-list, .els-layout + .ebar-actions {
+    margin-top: .8rem;
 }
 
 .els-layout select {
     margin-left: .3rem;
 }
 
-.els-item {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: .4rem .7rem;
-    padding: .45rem 0;
-    border-bottom: 1px solid var(--rule);
+/* Zahlenfelder unter "Seite" (Abstand, probeweise Darstellung) und beim Bild: schmal */
+.els-layout input[type=number], .els-image input[type=number] {
+    width: 4.5em;
+    margin: 0 .2rem 0 .3rem;
 }
 
-.els-meta {
-    flex: 1;
-    min-width: 10rem;
+/* Abstand automatisch: Das Feld zeigt den Wert nur an */
+.els-layout input[type=number]:disabled {
+    color: var(--ink-soft);
+    background: var(--paper, #f4f4f4);
+}
+
+.els-layout .efield-check label {
+    margin-left: .6rem;
+}
+
+/* Standardwert hinter einem Feld: auf Höhe des Felds */
+.els-layout .efield-check .efield-hint {
+    margin: 0 0 0 .3rem;
+}
+
+/* Bild unter "Info": Dateiname mit Mülleimer, darunter Skalierung und Untertitel */
+.els-image {
     display: flex;
     flex-direction: column;
-    gap: .3rem;
-    font-size: .9rem;
+    gap: .4rem;
+    align-items: flex-start;
+    font-size: .85rem;
 }
 
-.els-meta .efield-hint {
-    margin: 0;
+.els-image-row {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
 }
 
-.els-meta input, .els-tab input[type=text], .els-tab select, .els-list select {
+.els-image input[type=text] {
+    width: 100%;
+}
+
+.els-tab input[type=text], .els-tab input[type=number], .els-tab select, .els-list select, .els-skip input,
+.els-layout input[type=number], .els-image input {
     font: inherit;
     font-size: .85rem;
     padding: .25rem .4rem;
@@ -1723,28 +1811,41 @@
     color: var(--ink);
 }
 
-.els-btns {
+/* Taktfolgen untereinander über die ganze Breite (wie die Patterns): Überschrift, Takte und Spur, Untertitel */
+.els-tabs-list {
     display: flex;
-    gap: .2rem;
+    flex-direction: column;
+    gap: .5rem;
 }
 
 .els-tab {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
     gap: .3rem;
-    padding: .3rem 0;
-    border-bottom: 1px solid var(--rule);
+    padding: .4rem;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
     font-size: .85rem;
 }
 
-.els-tab input[type=text] {
+/* Zeilen der Karte: Überschrift mit Mülleimer, darunter Takte von–bis und Spur */
+.els-tab-row {
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+}
+
+.els-tab input.els-tab-label {
     flex: 1;
-    min-width: 9rem;
+    min-width: 0;
+}
+
+.els-tab input.els-tab-subtitle {
+    font-style: italic;
 }
 
 .els-num {
-    width: 4.2rem;
+    width: 3.6rem;
 }
 
 .els-list .ebar-actions {
@@ -1756,32 +1857,17 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: .25rem;
-}
-
-.els-foot {
-    flex: none;
-    display: flex;
-    align-items: flex-start;
     gap: .6rem;
 }
 
-.els-fit {
-    flex: 1;
-    margin: 0;
-}
-
-.els-foot .ebtn {
+/* Knöpfe des Leadsheet-Editors links unten */
+.els-foot {
     flex: none;
-    height: auto;
-    padding: .2rem .6rem;
+    display: flex;
+    gap: .6rem;
+    margin-top: .6rem;
 }
 
-.els-fit .ebtn {
-    height: auto;
-    padding: 0 .3rem;
-    font-size: inherit;
-}
 
 /* Dialog "Abschnitte vergleichen" (compareDialog() in dialogs/leadsheet.js): breiter als andere Dialoge; oben die beiden
    Abschnitte mit den Pfeilen für alle Takte dazwischen, darunter die Taktpaare wie in einem Diff-Editor. */
@@ -1891,6 +1977,7 @@
     min-height: 0;
     overflow: auto;
     background: var(--rule);
+    border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
     border-radius: 6px;
     padding: .6rem;
     container-type: inline-size;
@@ -2077,6 +2164,139 @@
     opacity: .35;
 }
 
+/* Kommentare zu nicht ausgeschriebenen Abschnitten im Leadsheet-Editor: Name links, Feld rechts */
+.els-skips {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+}
+
+.els-skip {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    font-size: .9rem;
+}
+
+.els-skip span {
+    flex: 0 0 6rem;
+}
+
+.els-skip input {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Patterns im Leadsheet-Editor (dialogs/leadsheet.js): je Pattern eine Karte mit Häkchen, Überschrift, "…" und ×, darunter
+   das Raster zum Anklicken (Akkordzeilen als Felder) und die Anschläge als Text */
+.els-patterns {
+    display: flex;
+    flex-direction: column;
+}
+
+.els-pattern {
+    display: flex;
+    flex-direction: column;
+    gap: .4rem;
+    padding: .55rem 0;
+    border-bottom: 1px solid var(--rule);
+}
+
+.els-pattern-row {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.els-pattern-row input[type=text] {
+    font: inherit;
+    font-size: .85rem;
+    padding: .25rem .4rem;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+}
+
+.els-pattern-when {
+    flex: 1;
+    min-width: 0;
+}
+
+.els-pattern-tokens {
+    width: 10rem;
+    font-family: ui-monospace, Consolas, monospace !important;
+}
+
+.els-pattern-tokens.els-tokens-picking {
+    width: 16rem;
+}
+
+.els-pattern.els-off .els-grid {
+    opacity: .35;
+}
+
+.els-pattern .pgrid td[data-cell] {
+    cursor: pointer;
+}
+
+/* Akkordzeile über dem Raster: ein Feld je Rasterplatz, darf breiter als die Spalte sein */
+.pgrid .pgrid-chord-input {
+    width: 2.6em;
+    padding: 0 .15em;
+    font: inherit;
+    font-size: .9em;
+    border: 1px dashed var(--rule);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--accent-dark);
+}
+
+/* Mülleimer am Ende einer Akkordzeile, klein neben den Feldern */
+.pgrid td.pgrid-chord-remove {
+    padding-left: .3em;
+}
+
+.pgrid td.pgrid-chord-remove .ebtn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+}
+
+/* Dialog "Pattern auswählen" (dialogs/patternpick.js): Spur und Abschnitt, darunter die Rhythmen als Knöpfe */
+.pp-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem 1.2rem;
+    margin-bottom: .8rem;
+}
+
+.pp-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem;
+    max-height: min(60vh, 520px);
+    overflow: auto;
+}
+
+.pp-item {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .3rem;
+    padding: .5rem .6rem;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.pp-item:hover, .pp-item:focus-visible {
+    border-color: var(--accent);
+}
+
 .els-link {
     display: flex;
     flex-wrap: wrap;
@@ -2117,33 +2337,6 @@
     min-height: 6.5rem;
     box-sizing: border-box;
     resize: vertical;
-}
-
-.els-roll {
-    border: 1px solid var(--rule);
-    border-radius: 6px;
-    padding: .4rem .6rem;
-    margin: 0 0 .6rem;
-}
-
-.els-roll .check-field {
-    margin: .15rem 0;
-}
-
-.ebar-suggest code {
-    display: block;
-    margin-bottom: .15rem;
-    font-size: .85rem;
-    white-space: pre;
-}
-
-.ebar-suggest .efield-hint {
-    display: block;
-    line-height: 1.3;
-}
-
-.ebar-suggest td {
-    padding: .3rem;
 }
 
 .etrack {
@@ -2404,10 +2597,6 @@
     background: var(--accent);
     border-color: var(--accent);
     color: #fff;
-}
-
-.ebar-suggest .pgrid {
-    margin-bottom: .2rem;
 }
 
 /* Quelle der Audiodatei über dem Sync-Editor im unteren Panel: Feld, Knöpfe und Längen in einer Zeile, Hinweise darunter */

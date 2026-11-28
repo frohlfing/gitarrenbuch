@@ -1,5 +1,5 @@
 /**
- * Leadsheet-Generator: setzt aus Noten und Angaben das Blatt (HTML), passt es auf die Seiten ein, druckt es;
+ * Blatt des Leadsheet-Editors: setzt aus Noten und Angaben das Blatt (HTML), passt es auf die Seiten ein, druckt es;
  * dazu die Tab-Stellen, die alphaTab zeichnet. Seite 1 ist die Spielanleitung (Links, Patterns, Griffbilder, Tabs,
  * Hinweise), Seite 2 "Text & Akkorde"; gedruckt wird, was die Vorschau zeigt.
  */
@@ -7,15 +7,16 @@
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
 import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
 import {COMMON_CHORDS} from '../lib/chords.js';
-import {FONT_SIZES, VERSE_GROUPS, normalizeSheet, sectionGroup, sectionName, tabOnWip, tabPieces, tabTrack} from '../lib/sheetmodel.js';
-import {GLYPHS, glyph} from './icons.js';
+import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabOnWip, tabPieces, tabTrack} from '../lib/sheetmodel.js';
+import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
-import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyName, markWip, parseScore, shapeKey, stringedStaves, trackName, writeScore} from '../lib/notation.js';
+import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyName, lyricsTrack, markWip, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
 import {buildTextModel, playTimeline, verseFor} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
 import {escapeHtml} from '../lib/format.js';
-import {loadChordCatalog, loadPatterns} from '../lib/api.js';
+import {loadChordCatalog, uploadUrl} from '../lib/api.js';
+import {sheetTestStyle} from './sheettest.js';
 
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
 /** @typedef {import('../lib/patterns.js').DerivedPattern} DerivedPattern */
@@ -30,7 +31,11 @@ import {loadChordCatalog, loadPatterns} from '../lib/api.js';
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
 /** @typedef {import('../../../types/alphatab').model.Staff} Staff */
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
-/** @typedef {{title: string, artist?: ?string}} SongHead Titel und Interpret für den Kopf des Blatts */
+/**
+ * Titel, Interpret und Cover für den Kopf des Blatts (cover: URL, leer ohne Cover); slug: der Song, aus dessen Uploads
+ * das Bild kommt (Sheet.image, ohne Slug kein Bild).
+ * @typedef {{title: string, artist?: ?string, cover?: string, slug?: string}} SongHead
+ */
 
 /**
  * Anzeige der Schlagzeichen im Raster: Plektrumzeichen (abwärts, aufwärts) der Notenschrift (wie in den Noten, alphaTab
@@ -52,29 +57,44 @@ const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B',
 /**
  * Patterns als kleines Raster, ganz unten die Zählzeiten (aus Taktart und Raster berechnet).
  * - Strumming Patterns: eine Zeile mit Plektrumzeichen (gedämpft ×), Betonungen zusätzlich als ">" darüber.
- * - Picking Patterns: wie eine kleine Tab, je Saite eine Zeile (e, b, g, Bass; Bass 2 nur, wenn benutzt), darauf der
+ * - Picking Patterns: wie eine kleine Tab, je Saite eine Zeile (e, b, g, Bass; zwei Bass-Zeilen nur, wenn beide Bässe benutzt werden), darauf der
  *   Finger. Eine Pause steht als x auf den Saiten, die zuletzt angeschlagen wurden (sie werden abgedämpft).
  * Betonte Schritte stehen bei beiden als fette Zählzeit.
  * Bearbeitbar (Vorschau im Katalog-Formular): alle Zeilen da, jede Zelle mit data-cell zum Anklicken;
  * die Zählzeit schaltet die Betonung (beim Picking Pattern an leerer Stelle die Pause).
  * @param {Pattern|DerivedPattern} pattern Pattern
  * @param {boolean} [editable] alle Zeilen zeigen und Zellen anklickbar machen
- * @param {boolean} [uniform] beim Strumming Pattern immer die Zeile für die Betonung freihalten, damit alle Patterns
- *   gleich hoch sind
+ * @param {boolean} [uniform] gleich hoch wie die Nachbarn: beim Strumming Pattern immer die Zeile für die Betonung
+ *   freihalten, beim Picking Pattern immer beide Bass-Zeilen zeigen
  * @param {{slot: number, name: string}[][]} [chords] Akkordzeilen über dem Raster: je Zeile die Akkorde mit ihrem
- *   Rasterplatz (Dialog "Rhythmus ableiten")
+ *   Rasterplatz (Dialog "Rhythmus ableiten", Leadsheet)
+ * @param {boolean} [chordInputs] Akkordzeilen als Felder zum Eintippen (Leadsheet-Editor: data-ls="patternChord" mit
+ *   data-ls-line und data-ls-slot), am Ende jeder Zeile ein Mülleimer (data-ls-action="patternChordRemove")
  * @returns {string} HTML; ohne passendes Raster die Kurzschreibweise
  */
-export function patternGridHtml(pattern, editable = false, uniform = false, chords = []) {
+export function patternGridHtml(pattern, editable = false, uniform = false, chords = [], chordInputs = false) {
     const counts = countLabels(pattern.timeSignature, pattern.grid);
     const tokens = 'tokens' in pattern ? pattern.tokens : patternTokens(pattern);
     if (!counts.length || tokens.length !== counts.length) return `<code>${escapeHtml(patternNotation(pattern))}</code>`;
     const strum = pattern.technique === 'strumming';
     const accents = patternAccents(pattern);
     const head = strum ? '' : '<td class="pgrid-label"></td>';
-    const cell = (html, kind, slot, cls = '') => editable
-        ? `<td data-cell="${kind}" data-slot="${slot}"${cls ? ` class="${cls}"` : ''}>${html}</td>`
-        : `<td${cls ? ` class="${cls}"` : ''}>${html}</td>`;
+    // Zelle im Raster; vor einem Schlag mit Linie (pgrid-beat, die Akkordzeilen haben keine).
+    // Bearbeitbar: Die Zählzeit sagt im Tooltip, was ein Klick tut (editPattern()
+    // in dialogs/leadsheet.js): bei einem Anschlag betonen, beim Picking Pattern an leerer Stelle die Pause.
+    const countTitle = slot => {
+        const token = tokens[slot] ?? '.';
+        if (strum) return token === '.' ? '' : 'Klicken zum Betonen';
+        return parseStep(token)?.length ? 'Klicken zum Betonen' : 'Klicken für Pause';
+    };
+    const cell = (html, kind, slot, cls = '', titled = true) => {
+        const classes = [cls, beats[slot] ? 'pgrid-beat' : ''].filter(Boolean).join(' ');
+        const title = kind === 'count' && titled ? countTitle(slot) : '';
+        return editable
+            ? `<td data-cell="${kind}" data-slot="${slot}"${classes ? ` class="${classes}"` : ''}${
+                title ? ` title="${title}"` : ''}>${html}</td>`
+            : `<td${classes ? ` class="${classes}"` : ''}>${html}</td>`;
+    };
     const row = (cls, cells, label = null) => `
         <tr class="${cls}">${label === null ? head
             : `<td class="pgrid-label">${escapeHtml(label)}</td>`}${cells.join('')}</tr>
@@ -95,21 +115,32 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
             const before = steps.slice(0, k).findLast(notes => notes.length);
             return before ? before.map(n => n.finger) : ['p'];
         });
-        body = PICK_ROWS.filter(([finger]) => editable || finger !== 'q' || used.has(finger))
+        // Nur eine Bass-Zeile, solange nur ein Bass gespielt wird (welcher, ist gleich); bearbeitbar immer beide.
+        // Gleich hoch (uniform): immer beide.
+        const both = editable || uniform || (used.has('p') && used.has('q'));
+        const onlyQ = !both && used.has('q');
+        const mutedOn = (k, finger) => muted[k].includes(finger) || (onlyQ && finger === 'q' && muted[k].includes('p'));
+        body = PICK_ROWS.filter(([finger]) => both || (finger === 'q' ? onlyQ : finger !== 'p' || !onlyQ))
             .map(([finger, label, shown]) => row('pgrid-string', steps.map((notes, k) =>
                 notes.some(n => n.finger === finger) ? cell(`<span>${shown}</span>`, finger, k)
-                    : muted[k].includes(finger) ? cell('<span>x</span>', finger, k, 'pgrid-x') : cell('', finger, k)), label))
+                    : mutedOn(k, finger) ? cell('<span>x</span>', finger, k, 'pgrid-x') : cell('', finger, k)), label))
             .join('');
     }
     return `
-        <table class="pgrid${strum ? ' pgrid-strum' : ' pgrid-pick'}${editable ? ' pgrid-edit' : ''}"><colgroup>${
-            strum ? '' : '<col>'}${beats.map(b => `<col${b ? ' class="pgrid-beat"' : ''}>`).join('')}</colgroup>
-            ${chords.map(line => row('pgrid-chord', counts.map((_, k) => {
+        <table class="pgrid${strum ? ' pgrid-strum' : ' pgrid-pick'}${editable ? ' pgrid-edit' : ''}">
+            ${chords.map((line, n) => row('pgrid-chord', [...counts.map((c, k) => {
                 const names = line.filter(m => m.slot === k).map(m => m.name).join(' ');
+                if (chordInputs) {
+                    return `<td><input type="text" class="pgrid-chord-input" data-ls="patternChord" data-ls-line="${n}"
+                        data-ls-slot="${k}" value="${escapeHtml(names)}" spellcheck="false"
+                        aria-label="Akkord auf ${escapeHtml(c)} (Zeile ${n + 1})"></td>`;
+                }
                 return `<td>${names ? `<span>${escapeHtml(names)}</span>` : ''}</td>`;
-            }))).join('')}
+            }), chordInputs ? `<td class="pgrid-chord-remove"><button type="button" class="ebtn"
+                data-ls-action="patternChordRemove" data-ls-line="${n}" title="Akkordzeile entfernen"
+                aria-label="Akkordzeile entfernen">${svgIcon('trash')}</button></td>` : ''])).join('')}
             ${strum && (editable || uniform || accents.some(Boolean)) ? row('pgrid-accent', accents.map((a, k) =>
-                cell(a ? '&gt;' : '', 'count', k))) : ''}
+                cell(a ? '&gt;' : '', 'count', k, '', false))) : ''}
             ${body}
             ${row('pgrid-count', counts.map((c, k) => cell(escapeHtml(c), 'count', k, accents[k] ? 'pgrid-strong' : '')))}
         </table>
@@ -158,24 +189,6 @@ export function tabUnits(staff, from, to) {
     return units;
 }
 
-/**
- * Spielfolge zusammengefasster Takte in Worten, z. B. "Takt 1–2 zweimal, dann Takt 5–8".
- * @param {{from: number, to: number, times: number}[]} units Blöcke aus tabUnits()
- * @returns {string}
- */
-export function tabUnitsText(units) {
-    const times = n => ({2: 'zweimal', 3: 'dreimal', 4: 'viermal'})[n] ?? `${n}-mal`;
-    // Folgen ohne Wiederholung hintereinander zu einem Bereich zusammenziehen.
-    const parts = [];
-    for (const u of units) {
-        const prev = parts.at(-1);
-        if (prev && prev.times === 1 && u.times === 1 && u.from === prev.to + 1) prev.to = u.to;
-        else parts.push({...u});
-    }
-    return parts.map(u => `Takt ${u.from + 1}${u.to > u.from ? `–${u.to + 1}` : ''}${u.times > 1 ? ` ${times(u.times)}`
-        : ''}`).join(', dann ');
-}
-
 /** Ticks einer Viertel (wie alphaTab). */
 const QUARTER_TICKS = 960;
 
@@ -190,24 +203,6 @@ const QUARTER_TICKS = 960;
 export function countGrid(mb, times) {
     const fits = grid => times.every(t => t % (QUARTER_TICKS * 4 / grid) === 0);
     return fits(8) ? Math.max(8, mb.timeSignatureDenominator) : fits(16) ? 16 : mb.timeSignatureDenominator;
-}
-
-/**
- * Texte über den Schlägen (Randnotizen) in der Reihenfolge der Takte, aus allen Spuren, gleiche im selben Takt nur
- * einmal.
- * @param {Score} score Noten
- * @returns {{bar: number, text: string}[]}
- */
-export function beatTexts(score) {
-    /** @type {Map<string, {bar: number, text: string}>} */
-    const found = new Map();
-    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
-        for (const voice of bar.voices) for (const beat of voice.beats) {
-            const text = beat.text?.trim();
-            if (text) found.set(`${bar.index}|${text}`, {bar: bar.index, text});
-        }
-    }
-    return [...found.values()].sort((a, b) => a.bar - b.bar);
 }
 
 /**
@@ -230,7 +225,7 @@ export function sheetChords(score, sheet, chordCatalog) {
 }
 
 /**
- * Markdown in kleinem Umfang für die Hinweise zur Spielweise: Überschrift (#, ##, ###), Aufzählung (- oder *),
+ * Markdown in kleinem Umfang für die Anmerkung: Überschrift (#, ##, ###), Aufzählung (- oder *),
  * nummerierte Liste (1.), Absatz (Leerzeile), Zeilenumbruch, **fett**, *kursiv* bzw. _kursiv_, [Text](https://…).
  * Eigener kleiner Umsetzer statt einer Bibliothek: Mehr braucht das Feld nicht. HTML im Text wird nicht ausgeführt
  * (escapeHtml zuerst), Links nur mit http(s).
@@ -302,20 +297,19 @@ export function qrSvg(url) {
 }
 
 /**
- * Seite 1 "Spielanleitung": Kopf (Titel, Interpret, Capo, Tuning, Tonart, Taktart, Tempo, Feeling; rechts die
- * QR-Codes),
- * Patterns mit "wann", Griffbilder, Tab-Stellen, Spielweise, Links ohne QR-Code, Hinweise (Texte über den Schlägen).
+ * Seite 1 "Spielanleitung": Kopf wie im Player (Cover, Titel, Interpret, Tonart, Taktart, Tempo, Capo, Tuning,
+ * Feeling; rechts die QR-Codes), Anmerkung, Griffbilder ("Akkorde"), Strumming Patterns, Picking Patterns,
+ * Taktfolgen, Links ohne QR-Code. Die Überschriften von Akkorden, Patterns und Taktfolgen sehen gleich aus (ls-h).
  * Die Größen sind relativ zur Breite der Seite (CSS .ls-page), so passt die verkleinerte Vorschau zum Ausdruck.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben für das Leadsheet
- * @param {Pattern[]} patternCatalog Pattern-Katalog
  * @param {?import('../lib/chords.js').ChordCatalog} chordCatalog Akkord-Katalog, null ohne
  * @param {{compact?: boolean, head?: SongHead}} [options] compact: Wiederholungen in den Tabs zusammenfassen
  *   (tabUnits(), hier nur für die Spielfolge in Worten); head: Titel und Interpret (ohne Angabe die der Noten)
  * @returns {string} HTML
  */
-export function renderInstructions(alphaTab, score, sheet, patternCatalog, chordCatalog, options = {}) {
+export function renderInstructions(alphaTab, score, sheet, chordCatalog, options = {}) {
     const head = options.head ?? {title: score.title, artist: score.artist};
     const staff = guitarStaff(score);
     const mb = score.masterBars[0];
@@ -327,24 +321,26 @@ export function renderInstructions(alphaTab, score, sheet, patternCatalog, chord
     // umstimmen.
     const strings = staff.tuning.length ? compareTuning(alphaTab, staff.tuning) : [];
     const tuning = strings.some(s => s.changed)
-        ? 'Tuning ' + strings.map(s => s.changed ? `<strong>${escapeHtml(s.name)}</strong>` : escapeHtml(s.name)).join(' ')
+        ? 'Tuning ' + strings.map(s => {
+            // Ohne Oktave ("E2" → "E") wie im Kopf der Playerseite (capoTuningParts()).
+            const name = escapeHtml(s.name.replace(/\d+$/, ''));
+            return s.changed ? `<strong>${name}</strong>` : name;
+        }).join(' ')
         : '';
     // Wechselt das Tempo, steht der Bereich da.
     const tempos = [score.tempo, ...score.masterBars.flatMap(m => m.tempoAutomations.map(a => a.value))]
         .filter(t => t > 0).map(Math.round);
     const tempo = !tempos.length ? '' : Math.min(...tempos) === Math.max(...tempos) ? `${tempos[0]} BPM`
         : `${Math.min(...tempos)}–${Math.max(...tempos)} BPM`;
-    // Den Capo übersieht man leicht, deshalb fett, dazu die Tonart der Griffe.
-    const capoKey = staff.capo ? shapeKey(key, staff.capo) : '';
+    // Den Capo übersieht man leicht, deshalb fett.
     const facts = [
-        staff.capo ? `
-            <strong>Capo ${staff.capo}</strong>${capoKey && capoKey !== key
-                ? ` (Griffe ${escapeHtml(capoKey)})` : ''}
-        ` : '',
-        tuning,
-        escapeHtml(key),
-        `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`,
+        escapeHtml(`Tonart ${key}`),
+        // Die Taktart nur, wenn sie nicht 4/4 ist (wie im Kopf der Playerseite).
+        `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}` === '4/4' ? ''
+            : `Taktart ${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`,
         tempo,
+        staff.capo ? `<strong>Capo ${staff.capo}</strong>` : '',
+        tuning,
         Number(mb.tripletFeel) ? escapeHtml(TRIPLET_FEELS[Number(mb.tripletFeel)]) : '',
     ].filter(Boolean);
     const links = sheet.links.filter(l => l.url.trim());
@@ -353,47 +349,47 @@ export function renderInstructions(alphaTab, score, sheet, patternCatalog, chord
             <figcaption>${escapeHtml(l.label || 'Link')}</figcaption>
         </figure>
     `).join('');
-    const byId = new Map(patternCatalog.map(p => [p.id, p]));
-    const patterns = sheet.patterns.map(({id, when}) => {
-        const p = byId.get(id);
-        return `
-            <div class="ls-pattern">
-                <div class="ls-pattern-head"><strong>${escapeHtml(p?.name ?? id)}</strong>${p ? ` <span class="ls-soft">${
-                    escapeHtml(TECHNIQUES[p.technique] ?? '')}</span>` : ' <span class="ls-soft">(nicht im Katalog)</span>'}${
-                    when ? ` – ${escapeHtml(when)}` : ''}</div>
-                ${p ? patternGridHtml(p) : ''}
-            </div>
-        `;
+    // Strumming und Picking Patterns je unter einer gemeinsamen Überschrift ("Strumming Pattern" bzw. "Picking Pattern"),
+    // nebeneinander, jedes mit seiner eigenen, kleineren Überschrift. Alle gleich hoch: Strumming Patterns mit der Zeile
+    // für die Betonung, Picking Patterns mit beiden Bass-Zeilen, sobald eines beide Bässe benutzt.
+    const shown = sheet.patterns.filter(p => p.shown);
+    const bothBasses = p => /p/.test(p.steps ?? '') && /q/.test(p.steps ?? '');
+    const patterns = Object.entries(TECHNIQUES).map(([technique, title]) => {
+        const group = shown.filter(p => p.technique === technique);
+        const uniform = technique === 'strumming' || group.some(bothBasses);
+        const row = group.map(p => `
+        <div class="ls-pattern">
+            ${p.when.trim() ? `<h4 class="ls-pattern-h">${escapeHtml(p.when.trim())}</h4>` : ''}
+            ${patternGridHtml(p, false, uniform, p.chords ?? [])}
+        </div>`).join('');
+        return row ? `<div class="ls-patterns"><h3 class="ls-h">${escapeHtml(title)}</h3>
+            <div class="ls-patterns-row">${row}</div></div>` : '';
     }).join('');
     const chords = sheetChords(score, sheet, chordCatalog).filter(c => c.shown)
         .map(c => chordDiagramSvg(c.name, c.grip)).join('');
     // Die Tab selbst zeichnet alphaTab nachträglich in den Platzhalter.
+    // Jede Tab hält den Platz für eine Überschrift frei, damit Tabs nebeneinander auf einer Höhe liegen; in Zeilen ohne
+    // Überschrift fällt er nach dem Setzen weg (alignTabTitles()).
     const tabs = sheet.tabs.map((tab, k) => {
         if (tabOnWip(score, tab)) return '';
         const track = tabTrack(score, tab.track);
-        // Ersetzte Takte teilen die Tab-Stelle (tabPieces()); dann steht nur der Bereich in der Überschrift, die
-        // Wiederholungszeichen der Stücke sprechen für sich.
+        // Ersetzte Takte teilen die Tab-Stelle (tabPieces()). Über der Tab steht nur ihre Beschriftung, wenn sie eine hat.
         const pieces = tabPieces(tab, sheet.cuts);
-        const whole = pieces.length === 1 && 'from' in pieces[0];
-        // Zusammengefasst steht die Spielfolge in Worten da ("Takt 1–2 zweimal, dann Takt 5–8"), sonst der Bereich.
-        const units = options.compact && track && whole ? tabUnits(track.staves[0], tab.from, tab.to) : [];
-        const range = units.some(u => u.times > 1) ? tabUnitsText(units)
-            : tab.from === tab.to ? `Takt ${tab.from + 1}` : `Takt ${tab.from + 1}–${tab.to + 1}`;
         return `
             <div class="ls-tab">
-                <h3>${escapeHtml(tab.label || sectionName(score.masterBars[tab.from]?.section) || 'Tab')}
-                    <span class="ls-soft">${range}</span>
-                </h3>
+                ${tab.label ? `<h4 class="ls-pattern-h">${escapeHtml(tab.label)}</h4>`
+                    : '<h4 class="ls-pattern-h ls-h-empty">&nbsp;</h4>'}
                 ${!track ? '<p class="ls-soft">Keine Spur mit Saiten.</p>' : pieces.map(piece => 'hint' in piece
                     ? (piece.hint ? `<p class="ls-tab-hint">${escapeHtml(piece.hint)}</p>` : '')
                     : `<div class="ls-at" data-tab="${k}" data-from="${piece.from}" data-to="${piece.to}"></div>`).join('')}
+                ${tab.subtitle ? `<p class="ls-tab-subtitle">${escapeHtml(tab.subtitle)}</p>` : ''}
             </div>
         `;
     }).join('');
     const textLinks = links.filter(l => !l.qr);
-    const hints = beatTexts(score);
     return `
         <div class="ls-head">
+            ${head.cover ? `<img class="ls-cover" src="${escapeHtml(head.cover)}" alt="">` : ''}
             <div class="ls-head-text">
                 <h1>${escapeHtml(head.title || 'Ohne Titel')}</h1>
                 ${head.artist ? `<div class="ls-artist">${escapeHtml(head.artist)}</div>` : ''}
@@ -401,14 +397,12 @@ export function renderInstructions(alphaTab, score, sheet, patternCatalog, chord
             </div>
             ${qrs ? `<div class="ls-qrs">${qrs}</div>` : ''}
         </div>
-        ${patterns ? `<div class="ls-patterns">${patterns}</div>` : ''}
-        ${chords ? `<div class="ls-chords">${chords}</div>` : ''}
-        ${tabs ? `<div class="ls-tabs">${tabs}</div>` : ''}
         ${sheet.instructions.trim() ? `<div class="ls-md">${markdownHtml(sheet.instructions)}</div>` : ''}
+        ${chords ? `<h3 class="ls-h ls-chords-head">Akkorde</h3><div class="ls-chords">${chords}</div>` : ''}
+        ${patterns}
+        ${tabs ? `<h3 class="ls-h ls-tabs-head">Tabulatur</h3><div class="ls-tabs">${tabs}</div>` : ''}
         ${textLinks.length ? `<p class="ls-links">${textLinks.map(l => `<span>${l.label ? `${escapeHtml(l.label)}: `
             : ''}${escapeHtml(l.url)}</span>`).join('')}</p>` : ''}
-        ${hints.length ? `<p class="ls-hints">${hints.map(n => `<span><span class="ls-soft">T. ${n.bar + 1}</span> ${
-            escapeHtml(n.text)}</span>`).join(' · ')}</p>` : ''}
     `;
 }
 
@@ -442,26 +436,8 @@ export function capoMismatch(score) {
 /**
  * Ein Abschnitt auf der Textseite: so wie aus buildTextModel() oder als Verweis auf ein gleiches Vorkommen davor
  * (lines leer, note "wie oben"); times: Durchgänge, wenn gleiche direkt aufeinander folgen.
- * @typedef {{name: string, lines: import('../lib/textmodel.js').TextLine[], note?: string, times?: number}}
- *   SheetSection
+ * @typedef {{name: string, lines: import('../lib/textmodel.js').TextLine[], note?: string}} SheetSection
  */
-
-/**
- * Ungleiches Vorkommen einer Gruppe: index der Abschnitt, like das erste Vorkommen seiner Gruppe (beides Indizes in
- * TextModel.sections), für "Vergleichen" in der Meldung unter der Vorschau.
- * @typedef {{name: string, index: number, like: number}} DifferEntry
- */
-
-/**
- * Vergleichsschlüssel eines Abschnitts: Text, Akkorde und Taktstriche (ohne Zeiten), so wie sie auf dem Blatt
- * stehen. Gleicher Schlüssel heißt: steht nur einmal da.
- * @param {import('../lib/textmodel.js').TextLine[]} lines Zeilen
- * @returns {string}
- */
-function sectionKey(lines) {
-    return JSON.stringify(lines.map(l => l.hint !== undefined ? ['h', l.hint] : l.bars ? ['b', l.bars.map(b => b.chords)]
-        : ['t', l.parts.map(p => [p.text, p.chords, p.bar])]));
-}
 
 /**
  * Vergleichsschlüssel eines Takts für "Abschnitte vergleichen": alle Stimmen mit Zeit und Dauer der Schläge, je Note
@@ -609,61 +585,67 @@ export function barCellHtml(track, index, pass, other) {
 }
 
 /**
- * Gleiche Abschnitte nur einmal: Ein Abschnitt, der einem früheren derselben Gruppe
- * (sectionGroup()) in Text und Akkorden gleicht, steht nur mit Namen und "wie oben" (bzw. "wie Chorus", wenn der
- * frühere anders heißt) da. Folgt er direkt auf dieses Vorkommen, bekommt das stattdessen "2×". Abschnitte ohne Namen
- * bleiben stehen; ungleiche Vorkommen einer Gruppe auch, sie werden gemeldet (Vereinheitlichen hilft beim Einpassen),
- * außer bei Strophen.
+ * Gleiche Abschnittsnamen nur einmal: Ein Abschnitt, dessen Name ohne Nummer einem früheren gleicht (sectionGroup():
+ * "Chorus 2" wie "Chorus", "Refrain" wie "Chorus", ohne Rücksicht auf Groß- und Kleinschreibung), steht nur mit Namen
+ * und "-/-" da, egal was in Noten und Text steht. Strophen ("Verse", "Strophe") bleiben immer stehen, ebenso
+ * Abschnitte ohne Namen. Hinter "-/-" steht der Kommentar zum Abschnitt, wenn es einen gibt (Sheet.sectionNotes).
+ * Folgen gleiche Wiederholungen ohne Kommentar direkt aufeinander, stehen sie als eine Zeile da ("Chord -/- ×2").
  * @param {import('../lib/textmodel.js').TextSection[]} list Abschnitte aus buildTextModel()
- * @returns {{sections: SheetSection[], merged: {name: string, count: number}[], differ: DifferEntry[]}} merged:
- *   Abschnitte, die nur einmal ausgeschrieben sind, mit der Zahl ihrer Vorkommen; differ: ungleiche Vorkommen
+ * @param {Object<string, string>} [notes] Kommentar je vollem Abschnittsnamen
+ * @returns {{sections: SheetSection[], merged: {name: string, count: number}[], skipped: {name: string, like: string}[]}}
+ *   merged: Abschnitte, die nur einmal ausgeschrieben sind, mit der Zahl ihrer Vorkommen; skipped: nicht
+ *   ausgeschriebene Abschnitte mit dem Namen des ausgeschriebenen
  */
-export function collapseSections(list) {
-    /** @type {(SheetSection & {ref?: SheetSection})[]} */
-    const out = [];
+export function collapseSections(list, notes = {}) {
+    /** @type {Map<string, {name: string, count: number}>} */
+    const written = new Map();
 
-    /** @type {{group: string, key: string, section: SheetSection, count: number, index: number}[]} */
-    const written = [];
-
-    /** @type {DifferEntry[]} */
-    const differ = [];
-    list.forEach((s, index) => {
-        const group = sectionGroup(s.name);
-        if (!group || !s.lines.length) {
-            out.push({...s});
-            return;
+    /** @type {{name: string, like: string}[]} */
+    const skipped = [];
+    const sections = list.map(s => {
+        const key = sectionGroup(s.name);
+        if (!key || VERSE_GROUPS.test(key) || !s.lines.length) return {...s};
+        const seen = written.get(key);
+        if (!seen) {
+            written.set(key, {name: s.name, count: 1});
+            return {...s};
         }
-        const k = sectionKey(s.lines);
-        const same = written.find(w => w.group === group && w.key === k);
-        if (!same) {
-            // Strophen haben verschiedenen Text, ihre Abweichung ist keine Meldung wert. Verglichen werden
-            // soll mit dem ersten Vorkommen der Gruppe: Das steht auf dem Blatt ganz da, nach ihm richten sich die
-            // anderen.
-            const first = written.find(w => w.group === group);
-            if (!VERSE_GROUPS.test(group) && first) differ.push({name: s.name, index, like: first.index});
-            const section = {...s};
-            out.push(section);
-            written.push({group, key: k, section, count: 1, index});
-            return;
-        }
-        same.count++;
-        const prev = out.at(-1);
-        // Direkt hintereinander: Durchgänge am vorigen zählen (am Original oder an seinem Verweis).
-        if (prev === same.section || prev.ref === same.section) {
-            prev.times = (prev.times ?? 1) + 1;
-            prev.note = prev.ref ? `${prev.ref.name === prev.name ? 'wie oben' : `wie ${prev.ref.name}`}, ${prev.times}×`
-                : `${prev.times}×`;
-        } else {
-            out.push({
-                name: s.name, lines: [], note: same.section.name === s.name ? 'wie oben' : `wie ${same.section.name}`,
-                ref: same.section
-            });
-        }
+        seen.count++;
+        skipped.push({name: s.name, like: seen.name});
+        const comment = notes[s.name];
+        return {name: s.name, lines: [], note: comment ? `-/- ${comment}` : '-/-', key};
     });
+    // Gleiche Wiederholungen ohne Kommentar direkt hintereinander: eine Zeile "Chord -/- ×2".
+
+    /** @type {(SheetSection & {key?: string, times?: number})[]} */
+    const joined = [];
+    for (const s of sections) {
+        const last = joined.at(-1);
+        if (s.key && s.note === '-/-' && last?.key === s.key && last.note.startsWith('-/-')
+            && !last.note.slice(3).replace(/^ ×\d+$/, '')) {
+            last.times = (last.times ?? 1) + 1;
+            last.note = `-/- ×${last.times}`;
+        } else joined.push(s);
+    }
     return {
-        sections: out.map(({ref, ...s}) => s), merged: written.filter(w => w.count > 1)
-            .map(w => ({name: w.section.name, count: w.count})), differ
+        sections: joined.map(({key, times, ...s}) => s),
+        merged: [...written.values()].filter(w => w.count > 1),
+        skipped
     };
+}
+
+/**
+ * Abschnitte, die auf dem Blatt nicht ausgeschrieben werden und anders heißen als der ausgeschriebene ("Chorus 3"
+ * nach "Chorus 1"): Für sie bietet der Leadsheet-Editor einen Kommentar an (Sheet.sectionNotes).
+ * @param {Score} score Noten
+ * @param {Sheet} sheet Angaben für das Leadsheet
+ * @returns {{name: string, like: string}[]} leer, wenn gleiche Abschnittsnamen ausgeschrieben werden
+ */
+export function skippedSections(score, sheet) {
+    if (!sheet.layout.mergeSections) return [];
+    const {skipped} = collapseSections(applyCuts(buildTextModel(score).sections, score, sheet.cuts));
+    const seen = new Set();
+    return skipped.filter(s => s.name.toLowerCase() !== s.like.toLowerCase() && !seen.has(s.name) && seen.add(s.name));
 }
 
 /**
@@ -739,31 +721,42 @@ export function applyCuts(list, score, cuts) {
 }
 
 /**
- * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, auf Wunsch gleiche Abschnitte nur einmal
- * (collapseSections()), ohne die ersetzten Takte (applyCuts()).
+ * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, auf Wunsch gleiche Abschnittsnamen nur
+ * einmal (collapseSections()), ohne die ersetzten Takte (applyCuts()).
  * @param {Score} score Noten
- * @param {boolean} [own] eigene Seite: mit Titel oben
- * @param {boolean} [merge] gleiche Abschnitte nur einmal ausschreiben
+ * @param {boolean} [own] eigene Seite: mit Titel und Interpret in der Fußzeile links
+ * @param {boolean} [merge] gleiche Abschnittsnamen nur einmal ausschreiben
  * @param {SheetCut[]} [cuts] Takte, die durch einen Hinweis ersetzt sind
+ * @param {Object<string, string>} [notes] Kommentar je nicht ausgeschriebenem Abschnitt (Sheet.sectionNotes)
  * @param {SongHead} [head] Titel und Interpret (aus song.json; ohne Angabe die der Noten)
- * @returns {{html: string, merged: {name: string, count: number}[], differ: DifferEntry[]}}
+ * @returns {{html: string, merged: {name: string, count: number}[]}}
  */
-export function renderLyricsPage(score, own = false, merge = true, cuts = [], head = {
+export function renderLyricsPage(score, own = false, merge = true, cuts = [], notes = {}, head = {
     title: score.title,
     artist: score.artist
 }) {
     const model = buildTextModel(score);
     const sections = applyCuts(model.sections, score, cuts);
-    const {sections: list, merged, differ} = merge ? collapseSections(sections)
-        : {sections, merged: [], differ: []};
-    const html = `${own ? `<div class="ls-page2-head"><strong>${escapeHtml(head.title || 'Ohne Titel')}</strong>${
+    const {sections: list, merged} = merge ? collapseSections(sections, notes) : {sections, merged: []};
+    const html = `${own ? `<div class="ls-foot"><strong>${escapeHtml(head.title || 'Ohne Titel')}</strong>${
         head.artist ? ` <span class="ls-soft">${escapeHtml(head.artist)}</span>` : ''}</div>` : ''}
     <div class="ls-text">${renderTextView({...model, sections: list})}</div>`;
-    return {html, merged, differ};
+    return {html, merged};
 }
 
 /** Spielraum beim Vergleich mit der Seitenhöhe (Rundung beim Messen). */
 const FIT_SLACK = 1.003;
+
+/**
+ * Höhe eines DIN-A4-Blatts in Pixeln, wie die Seite sie setzt (141,43cqw: min-height am Bildschirm, height im Druck).
+ * Nicht aus der Breite der Seite gerechnet: Bekommt die Vorschau eine Bildlaufleiste, ist die Seite schmaler als die
+ * cqw, nach denen sie gesetzt ist.
+ * @param {HTMLElement} page Seite (.ls-page)
+ * @returns {number}
+ */
+function pageHeight(page) {
+    return parseFloat(getComputedStyle(page).minHeight) || page.clientHeight;
+}
 
 /**
  * Seiten des Blatts, fertig zum Setzen (layoutLeadsheet()).
@@ -771,22 +764,19 @@ const FIT_SLACK = 1.003;
  * @property {{label: string, html: string, text: boolean}[]} pages Seiten: Bezeichnung (bei zwei Seiten), Inhalt,
  *   und ob Text & Akkorde darauf stehen (für die Spalten)
  * @property {{name: string, count: number}[]} merged nur einmal ausgeschriebene Abschnitte
- * @property {DifferEntry[]} differ ungleiche Vorkommen einer Gruppe
  */
 
 /**
  * Erzeugt die Seiten des Blatts aus Noten und Angaben, so wie es das Layout in den Angaben will (sheet.layout):
- * eine Seite (Spielanleitung, darunter Text & Akkorde) oder zwei, Tabs zusammengefasst oder nicht, gleiche
- * Abschnitte einmal oder jedes Mal.
+ * eine Seite (Spielanleitung, darunter Text & Akkorde) oder zwei, Tabs zusammengefasst oder nicht.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben für das Leadsheet
- * @param {Pattern[]} patternCatalog Pattern-Katalog
  * @param {?import('../lib/chords.js').ChordCatalog} chordCatalog Akkord-Katalog, null ohne
  * @param {SongHead} [head] Titel und Interpret (aus song.json; ohne Angabe die der Noten, die meist keine haben)
  * @returns {LeadsheetParts}
  */
-export function generateLeadsheet(alphaTab, score, sheet, patternCatalog, chordCatalog, head = {
+export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
     title: score.title,
     artist: score.artist
 }) {
@@ -794,19 +784,25 @@ export function generateLeadsheet(alphaTab, score, sheet, patternCatalog, chordC
     // Die Fußzeile gehört auf die Seite mit den Tabs, wenn alphaTab dort etwas zeichnet.
     const credit = sheet.tabs.some(tab => tabTrack(score, tab.track) && tabPieces(tab, sheet.cuts).some(p => 'from' in p))
         ? CREDIT_HTML : '';
-    const instructions = renderInstructions(alphaTab, score, sheet, patternCatalog, chordCatalog, {
+    // Bild aus den Uploads als Lückenfüller: auf Seite 1 vor Text & Akkorde (fällt beim Einpassen als Erstes weg).
+    const imageWidth = `width: ${sheet.image?.width ?? 0}%`;
+    const image = sheet.image && head.slug ? `<figure class="ls-image" style="${imageWidth}"
+        data-width="${sheet.image.width}"><img src="${escapeHtml(uploadUrl(head.slug, sheet.image.file))}" alt="">${
+        sheet.image.caption ? `<figcaption>${escapeHtml(sheet.image.caption)}</figcaption>` : ''}</figure>` : '';
+    const instructions = renderInstructions(alphaTab, score, sheet, chordCatalog, {
             compact: layout.compactTabs,
             head
         })
-        + credit;
-    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, head);
-    const wrap = `<div class="ls-text-wrap">${text.html}</div>`;
+        + image + credit;
+    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
+    // Datum klein unten rechts auf der letzten Seite.
+    const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}</div>`;
+    const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;
     return {
-        pages: layout.twoPages ? [{label: 'Seite 1 – Spielanleitung', html: instructions, text: false},
-                {label: 'Seite 2 – Text & Akkorde', html: wrap, text: true}]
+        pages: layout.twoPages ? [{label: 'Seite 1', html: instructions, text: false},
+                {label: 'Seite 2', html: wrap, text: true}]
             : [{label: '', html: instructions + wrap, text: true}],
         merged: text.merged,
-        differ: text.differ,
     };
 }
 
@@ -820,10 +816,278 @@ export function generateLeadsheet(alphaTab, score, sheet, patternCatalog, chordC
  * @returns {number[]} je Seite ihre Länge in Seiten, wenn sie nicht passt (sonst 0)
  */
 export function layoutLeadsheet(view, parts, layout) {
+    // Probeweise Darstellung (Reiter "Seite", ui/sheettest.js): Klassen und CSS-Variablen auf jeder Seite.
+    const test = sheetTestStyle();
     view.innerHTML = parts.pages.map(p => `${p.label ? `<div class="ls-page-label">${escapeHtml(p.label)}</div>` : ''}
-    <div class="ls-page${layout.smallChords ? ' ls-small' : ''}${p.text && layout.columns ? ' ls-cols2' : ''}"
-      style="--ls-pt:${layout.font}">${p.html}</div>`).join('');
+    <div class="ls-page${layout.smallChords ? ' ls-small' : ''}${p.text && layout.columns ? ' ls-cols2' : ''}${test.classes}"
+      style="--ls-pt:${layout.font};${test.style}">${p.html}</div>`).join('');
     return measureLeadsheet(view);
+}
+
+/** Abschnitte ohne Text schon dem Namen nach (sectionGroup()). */
+const SOLO_GROUPS = /^(solo|instrumental|interlude)/;
+
+/** Abstand zwischen den Teilen des Blatts (--ls-gap in css/player.css) in em: üblich, knapp, höchstens. */
+const GAP = {normal: 1.3, tight: .6, max: 2.6};
+
+/** Kleinste Breite des Bilds auf Seite 1 in % der Seite: Passt es auch so nicht, fällt es weg (fitTextPages()). */
+const IMAGE_MIN_WIDTH = 20;
+
+/** Teile von Seite 1, über denen der Abstand --ls-gap steht. */
+const GAP_PARTS = ':scope > .ls-md, :scope > h3.ls-chords-head, :scope > .ls-patterns, :scope > h3.ls-tabs-head, '
+    + ':scope > .ls-image';
+
+/**
+ * Verteilt den freien Platz auf Seite 1 auf die Abstände zwischen ihren Teilen (Text & Akkorde steht ganz auf Seite 2):
+ * jeder gleich viel größer, höchstens GAP.max. In cqw wie die Seite, damit es im Druck genauso aussieht.
+ * @param {HTMLElement} page Seite 1
+ * @returns {void}
+ */
+function spreadGaps(page) {
+    const parts = page.querySelectorAll(GAP_PARTS);
+    if (!parts.length) return;
+    const style = getComputedStyle(page);
+    // Unterkante des untersten Teils (ohne die absolut gesetzten wie die Fußzeile).
+    let bottom = -Infinity;
+    for (const el of /** @type {HTMLElement[]} */ ([...page.children])) {
+        if (getComputedStyle(el).position !== 'absolute') bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
+    }
+    const free = pageHeight(page) - parseFloat(style.paddingBottom) - bottom - 4;
+    if (free <= 0) return;
+    const em = parseFloat(style.fontSize);
+    const extra = Math.min(free / parts.length, (GAP.max - GAP.normal) * em);
+    const cqw = pageHeight(page) / 141.43;
+    page.style.setProperty('--ls-gap', `calc(${GAP.normal}em + ${(extra / cqw).toFixed(3)}cqw)`);
+}
+
+/**
+ * Ergebnis des Einpassens von Text & Akkorde (fitTextPages()).
+ * @typedef {Object} TextFit
+ * @property {number} first Zahl der Abschnitte auf Seite 1
+ * @property {string[]} plain Strophen, die ihre Akkorde verloren haben (auch wenn sie danach ganz wegfielen)
+ * @property {string[]} skipped weggelassene Abschnitte ohne Text (Solos, "Chord -/-")
+ * @property {string[]} cut weggelassene Strophen (gekürzte Fassung)
+ * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (pageUnits())
+ * @property {boolean} [image] das Bild ist weggefallen (kein Platz, auch nicht in der kleinsten Größe)
+ * @property {number} [gap] Abstand zwischen den Teilen von Seite 1 in em, wie er am Ende gilt (gapEm())
+ */
+
+/**
+ * Passt Text & Akkorde ein, in dieser Reihenfolge, bis seine Seite passt (bei zwei Seiten Seite 2, sonst die eine):
+ * Vorab, nur bei zwei Seiten: Ist Seite 1 zu voll und auf Seite 2 Platz, rutschen die letzten Teile von Seite 1
+ * (pageUnits(); von der Tabulatur jede Taktfolge einzeln, die Überschrift mit der ersten) auf Seite 2 vor den Text,
+ * bis Seite 1 passt. Danach wird das Bild kleiner
+ * (Sheet.image), wenn eine der Seiten nicht passt, und fällt weg, wenn auch das nicht reicht.
+ * 0. Die Abstände zwischen den Teilen von Seite 1 werden knapp (GAP.tight).
+ * 1. Nur bei zwei Seiten und wenn nichts gerutscht ist: Seite 1 ist der Überlauf, die ersten Abschnitte rücken unten auf Seite 1, solange dort Platz
+ *    ist.
+ * 2. Die letzten Strophen ("Verse", "Strophe") stehen ohne Akkorde da, von hinten nach vorn, nie die erste.
+ * 3. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos und Wiederholungen davon ("Chord -/-").
+ * 4. Gekürzte Fassung: Strophen fallen weg, von hinten (nie die erste); im Kopf steht dann "(Gekürzte Fassung)".
+ * Zum Schluss rücken Abschnitte, die nicht mehr auf Seite 1 müssen, zurück auf Seite 2; die übrigen stehen am unteren
+ * Rand von Seite 1. Steht der Text ganz auf Seite 2, nutzen größere Abstände auf Seite 1 deren freien Platz
+ * (spreadGaps()). Ist der Abstand von Hand gesetzt (layout.gap), gilt er fest. Erst aufrufen, wenn die Tabs
+ * gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 frei ist.
+ * @param {HTMLElement} view Behälter mit den gesetzten Seiten
+ * @param {SheetLayout} layout Layout aus den Angaben
+ * @returns {TextFit}
+ */
+export function fitTextPages(view, layout) {
+    /** @type {TextFit} */
+    const result = {first: 0, plain: [], skipped: [], cut: []};
+    const [first, second] = /** @type {HTMLElement[]} */ ([...view.querySelectorAll('.ls-page')]);
+    // Seite mit Text & Akkorde: bei zwei Seiten die zweite, sonst die eine.
+    const own = layout.twoPages ? second : first;
+    const text = own?.querySelector('.ls-text');
+    if (!text) {
+        if (first) result.gap = gapEm(first);
+        return result;
+    }
+    const fits = page => page.scrollHeight <= pageHeight(page) * FIT_SLACK;
+    // Von Hand gesetzter Abstand: gilt fest, das Einpassen ändert ihn nicht.
+    const fixed = layout.gap > 0;
+    const setGap = value => first.style.setProperty('--ls-gap', value);
+    const resetGap = () => fixed ? setGap(`${layout.gap}em`) : first.style.removeProperty('--ls-gap');
+    const done = () => {
+        result.gap = gapEm(first);
+        return result;
+    };
+    resetGap();
+    // Seite 1 zu voll, auf Seite 2 aber Platz: Ihre letzten Teile rutschen auf Seite 2 vor den Text, einer nach dem
+    // anderen, bis Seite 1 passt; von der Tabulatur jede Taktfolge für sich, die Überschrift mit der ersten. Wird
+    // Seite 2 dadurch zu voll, greifen danach die Maßnahmen (Seite 1 dient dann nicht als Überlauf: Der Text beginnt
+    // immer nach dem, was gerutscht ist).
+    if (layout.twoPages && !fits(first) && fits(own)) {
+        // Oberstes gerutschtes Element auf Seite 2 (davor kommt das nächste).
+        let top = /** @type {HTMLElement} */ (own.querySelector('.ls-text-wrap'));
+        /** @type {?HTMLElement} Tabulatur auf Seite 2 */
+        let tabsBelow = null;
+        for (let unit = pageUnits(first).at(-1); unit && !fits(first); unit = pageUnits(first).at(-1)) {
+            const tabs = unit.find(el => el.matches('.ls-tabs'));
+            const last = tabs?.querySelector(':scope > .ls-tab:last-child');
+            if (tabs && last && tabs.children.length > 1) {
+                // Eine Taktfolge; die Überschrift bleibt bei den übrigen.
+                if (!tabsBelow) {
+                    tabsBelow = document.createElement('div');
+                    tabsBelow.className = 'ls-tabs';
+                    top.before(tabsBelow);
+                    top = tabsBelow;
+                }
+                tabsBelow.prepend(last);
+            } else if (tabs && tabsBelow) {
+                // Die erste Taktfolge samt Überschrift: zu den übrigen auf Seite 2.
+                if (last) tabsBelow.prepend(last);
+                tabs.remove();
+                for (const el of unit.filter(el => el !== tabs)) tabsBelow.before(el);
+                top = unit[0];
+            } else {
+                for (const el of [...unit].reverse()) {
+                    top.before(el);
+                    top = el;
+                }
+            }
+            // Die Fußzeile von alphaTab gehört auf die Seite mit den Tabs (sobald dort welche stehen).
+            const credit = first.querySelector(':scope > .ls-credit');
+            if (credit && own.querySelector(':scope > .ls-tabs')) own.append(credit);
+            result.moved = (result.moved ?? 0) + 1;
+        }
+        alignTabTitles(view);
+        // Das Bild füllt nur Lücken: Ist es mitgerutscht und auf Seite 1 jetzt Platz, kommt es dorthin zurück (ans Ende).
+        const moved = /** @type {?HTMLElement} */ (own.querySelector(':scope > .ls-image'));
+        if (moved) {
+            first.append(moved);
+            if (!fits(first)) own.querySelector('.ls-text-wrap')?.before(moved);
+        }
+    }
+    // Das Bild füllt nur eine Lücke: Wird es eng, wird es kleiner, bis IMAGE_MIN_WIDTH; passt es dann noch nicht,
+    // fällt es weg.
+    const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
+    for (let width = Number(image?.dataset.width); image && (!fits(own) || !fits(first)); width -= 5) {
+        if (width < IMAGE_MIN_WIDTH) {
+            image.remove();
+            result.image = true;
+            break;
+        }
+        image.style.width = `${width}%`;
+    }
+    if (fits(own)) {
+        if (layout.twoPages && !fixed) spreadGaps(first);
+        return done();
+    }
+    // 0. Knappe Abstände auf Seite 1.
+    if (!fixed) setGap(`${GAP.tight}em`);
+    const block = document.createElement('div');
+    block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
+    block.innerHTML = '<div class="ls-text"></div>';
+    // Bei einer Seite gibt es keinen Überlauf: Der Block bleibt außerhalb des Blatts und leer; ebenso, wenn Teile auf
+    // Seite 2 gerutscht sind (der Text beginnt nach ihnen).
+    const overflow = layout.twoPages && !result.moved;
+    if (overflow) first.append(block);
+    const upper = /** @type {HTMLElement} */ (block.firstElementChild);
+    const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
+
+    // 1. Seite 1 auffüllen.
+    for (let next = sectionsOf(text)[0]; overflow && next && !fits(own); next = sectionsOf(text)[0]) {
+        upper.append(next);
+        if (!fits(first)) {
+            text.prepend(next);
+            break;
+        }
+    }
+    const all = () => [...sectionsOf(upper), ...sectionsOf(text)];
+    const groupOf = el => sectionGroup(el.dataset.name ?? '');
+    const verses = () => all().filter(el => VERSE_GROUPS.test(groupOf(el))).slice(1).reverse();
+
+    // 2. Letzte Strophen ohne Akkorde.
+    for (const el of verses()) {
+        if (fits(own)) break;
+        el.classList.add('ls-nochords');
+        result.plain.unshift(el.dataset.name);
+    }
+
+    /**
+     * Lässt Abschnitte weg, der Reihe nach, bis Seite 2 passt.
+     * @param {HTMLElement[]} list Abschnitte
+     * @param {string[]} names hier landen ihre Namen
+     * @returns {void}
+     */
+    const drop = (list, names) => {
+        for (const el of list) {
+            if (fits(own)) return;
+            if (!names.includes(el.dataset.name)) names.push(el.dataset.name);
+            el.remove();
+        }
+    };
+
+    // 3. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
+    const wordless = new Set(all().filter(el => SOLO_GROUPS.test(groupOf(el)) || el.querySelector('.tv-line')
+        && ![...el.querySelectorAll('.tv-syl')].some(syl => syl.textContent.trim())).map(groupOf));
+    drop(all().filter(el => wordless.has(groupOf(el))).reverse(), result.skipped);
+
+    // 4. Gekürzte Fassung: Strophen von hinten.
+    drop(verses(), result.cut);
+    if (result.cut.length) {
+        for (const title of view.querySelectorAll('.ls-head h1')) {
+            title.insertAdjacentHTML('beforeend', ' <span class="ls-short">(Gekürzte Fassung)</span>');
+        }
+    }
+
+    // Was nicht mehr auf Seite 1 muss, zurück auf Seite 2.
+    for (let last = sectionsOf(upper).at(-1); last; last = sectionsOf(upper).at(-1)) {
+        text.prepend(last);
+        if (!fits(own)) {
+            upper.append(last);
+            break;
+        }
+    }
+    result.first = sectionsOf(upper).length;
+    if (!result.first) block.remove();
+    // Passt es auch mit dem üblichen Abstand, gilt der wieder (knapp nur, wenn es nötig ist); steht kein Text auf
+    // Seite 1, nutzen größere Abstände ihren freien Platz.
+    resetGap();
+    if (!fixed && (!fits(own) || !fits(first))) setGap(`${GAP.tight}em`);
+    else if (!fixed && layout.twoPages && !result.first) spreadGaps(first);
+    if (result.first) {
+        // Abstand über dem Text bis zum unteren Rand, in cqw wie die Seite, damit er auch im Druck unten steht.
+        const cqw = pageHeight(first) / 141.43;
+        const bottom = pageHeight(first) - parseFloat(getComputedStyle(first).paddingBottom);
+        block.style.marginTop = `${Math.max(0, (bottom - block.offsetTop - block.offsetHeight) / cqw)}cqw`;
+    }
+    return done();
+}
+
+/**
+ * Teile von Seite 1, die als Ganzes auf Seite 2 rutschen können (fitTextPages()), in ihrer Reihenfolge: Anmerkung,
+ * Akkorde (Überschrift mit Griffbildern), je Spielweise die Patterns, Tabulatur (Überschrift mit Tabs), Bild, Links.
+ * Der Kopf bleibt.
+ * @param {HTMLElement} page Seite 1
+ * @returns {HTMLElement[][]} je Teil seine Elemente
+ */
+function pageUnits(page) {
+    /** @type {HTMLElement[][]} */
+    const units = [];
+    for (const el of /** @type {HTMLElement[]} */ ([...page.children])) {
+        if (el.matches('.ls-chords, .ls-tabs') && units.at(-1)?.[0].matches('h3.ls-chords-head, h3.ls-tabs-head')) {
+            units.at(-1).push(el);
+        } else if (el.matches('.ls-md, h3.ls-chords-head, h3.ls-tabs-head, .ls-patterns, .ls-image, .ls-links')) {
+            units.push([el]);
+        }
+    }
+    return units;
+}
+
+/**
+ * Abstand zwischen den Teilen von Seite 1, wie er gerade gesetzt ist (--ls-gap), in em der Seite.
+ * @param {HTMLElement} page Seite 1
+ * @returns {number} auf eine Nachkommastelle gerundet
+ */
+function gapEm(page) {
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:absolute; visibility:hidden; height:var(--ls-gap)';
+    page.append(probe);
+    const gap = probe.offsetHeight / parseFloat(getComputedStyle(page).fontSize);
+    probe.remove();
+    return Math.round(gap * 10) / 10;
 }
 
 /**
@@ -834,48 +1098,14 @@ export function layoutLeadsheet(view, parts, layout) {
  * @returns {number[]} je Seite ihre Länge in Seiten, wenn sie nicht passt (sonst 0)
  */
 export function measureLeadsheet(view) {
-    // Seitenlänge in Seiten (DIN A4: Höhe = Breite × 297/210).
     return [...view.querySelectorAll('.ls-page')].map(page => {
-        const length = page.scrollHeight / (page.clientWidth * 297 / 210);
+        const length = page.scrollHeight / pageHeight(page);
         return length <= FIT_SLACK ? 0 : length;
     });
 }
 
 /**
- * Meldung unter der Vorschau: ob das Blatt passt, und wenn nicht, was hilft (die Kästchen, die noch nicht gesetzt
- * sind).
- * @param {number[]} over Ergebnis von layoutLeadsheet()
- * @param {LeadsheetParts} parts Seiten (für die zusammengefassten Abschnitte)
- * @param {SheetLayout} layout Layout aus den Angaben
- * @returns {{text: string, problem: string}} problem: was nicht passt (rot anzeigen), sonst leer
- */
-export function describeLayout(over, parts, layout) {
-    const num = n => String(n).replace('.', ',');
-    let text = over.some(Boolean) ? '' : over.length === 1 ? 'Passt auf eine Seite.' : 'Passt auf zwei Seiten.';
-    if (parts.merged.length) {
-        text += ` Nur einmal ausgeschrieben: ${parts.merged.map(m => `${m.name} (${m.count}×)`).join(', ')}.`;
-    }
-    // Aufgerundet, damit "zu lang" nie "etwa 1,0 Seiten" heißt.
-    const long = over.map((length, i) => length ? `${over.length === 1 ? 'Das Blatt' : `Seite ${i + 1}`} ist etwa `
-        + `${num((Math.ceil(length * 10) / 10).toFixed(1))} Seiten lang` : '').filter(Boolean);
-    let problem = '';
-    if (long.length) {
-        const help = [layout.twoPages ? '' : 'auf zwei Seiten drucken', layout.columns ? '' : 'Text zweispaltig',
-            layout.font > FONT_SIZES.at(-1) ? 'kleinere Schrift' : '', layout.compactTabs ? '' : 'Tabs zusammenfassen',
-            layout.smallChords ? '' : 'Griffbilder klein', layout.mergeSections ? '' : 'gleiche Abschnitte nur einmal']
-            .filter(Boolean);
-        problem = `Passt nicht: ${long.join('; ')}.${help.length ? ` Abhilfe: ${help.join(', ')}.` : ''}`;
-    }
-    if (parts.differ.length) {
-        const many = parts.differ.length > 1;
-        text += ` ${parts.differ.map(d => d.name).join(', ')} ${many ? 'weichen' : 'weicht'} von früheren Vorkommen ab und `
-            + `${many ? 'stehen' : 'steht'} deshalb ganz da.`;
-    }
-    return {text: text.trim(), problem};
-}
-
-/**
- * Druckt das Leadsheet eines Songs ohne den Dialog "Leadsheet" (Menü der Playerseite): Das Blatt wird unsichtbar
+ * Druckt das Leadsheet eines Songs ohne den Leadsheet-Editor (Menü der Playerseite): Das Blatt wird unsichtbar
  * gesetzt wie in der Vorschau (generateLeadsheet(), layoutLeadsheet(), Tabs mit fillSheetTabs()) und dann gedruckt.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {string} tex Noten als alphaTex
@@ -887,7 +1117,6 @@ export async function printSongLeadsheet(alphaTab, tex, data, head) {
     const score = parseScore(alphaTab, tex);
     const sheet = normalizeSheet(data);
     markWip(score, sheet.wip);
-    const patternCatalog = await loadPatterns().then(p => p.patterns).catch(() => []);
     const chordCatalog = await loadChordCatalog().catch(() => null);
     // Unsichtbar, aber mit Breite: Die Seite rechnet in cqw, gemessen wird beim Setzen.
     const view = document.createElement('div');
@@ -895,8 +1124,9 @@ export async function printSongLeadsheet(alphaTab, tex, data, head) {
     view.style.cssText = 'position:absolute; left:-20000px; top:0; width:800px; visibility:hidden;';
     document.body.append(view);
     try {
-        layoutLeadsheet(view, generateLeadsheet(alphaTab, score, sheet, patternCatalog, chordCatalog, head), sheet.layout);
+        layoutLeadsheet(view, generateLeadsheet(alphaTab, score, sheet, chordCatalog, head), sheet.layout);
         await fillSheetTabs(view, new SheetTabs(alphaTab), tex, sheet);
+        fitTextPages(view, sheet.layout);
         printLeadsheet(view, [head.artist, head.title].filter(Boolean).join(' - ') || 'Leadsheet');
     } finally {
         view.remove();
@@ -975,6 +1205,8 @@ export function printLeadsheet(view, title) {
  * @typedef {Object} TabOptions
  * @property {boolean} [compact] Wiederholungen zusammenfassen (Leadsheet)
  * @property {boolean} [counts] Zählzeiten unter den Zeilen
+ * @property {boolean} [chords] Akkordnamen über den Zeilen, aus allen Spuren (mergeChords())
+ * @property {boolean} [lyrics] Liedtext unter den Zeilen, aus der Textspur (lyricsTrack())
  * @property {?Set<number>} [marks] Zeiten im ersten Takt (playbackStart), deren Bundzahlen rot sind (Vergleich)
  * @property {number} [width] Breite der Zeichnung in px (sonst RENDER_WIDTH)
  * @property {boolean} [single] ein Takt über die ganze Breite, ohne Taktnummer und Akkordnamen (Vergleich: dort
@@ -1073,6 +1305,51 @@ function cutEdgeArcs(score, track, from, to) {
 }
 
 /**
+ * Holt Akkorde und Liedtext in die gezeichnete Spur, denn alphaTab zeigt nur die der Spur selbst: je Akkord (aus
+ * allen Spuren, mergeChords()) bzw. Silbe (aus der Textspur, lyricsTrack()) der Schlag der Tab-Spur, der an dieser
+ * Stelle klingt (der letzte bis dahin im Takt). Was nicht gewünscht ist, fällt in der Spur weg.
+ * @param {Score} score Noten (eine Kopie nur fürs Zeichnen)
+ * @param {Track} track gezeichnete Spur
+ * @param {number} from erster gezeichneter Takt
+ * @param {number} to letzter gezeichneter Takt
+ * @param {boolean} chords Akkorde zeigen
+ * @param {boolean} lyrics Liedtext zeigen
+ * @returns {void}
+ */
+function borrowChordsAndLyrics(score, track, from, to, chords, lyrics) {
+    const staff = track.staves[0];
+    const merged = chords ? mergeChords(score) : [];
+    const textTrack = lyrics ? lyricsTrack(score) : null;
+    // Silben der Textspur, bevor die Tab-Spur (vielleicht dieselbe) ihre verliert.
+    const syllables = [];
+    for (let i = from; textTrack && i <= to; i++) {
+        for (const beat of textTrack.staves[0].bars[i]?.voices[0]?.beats ?? []) {
+            const text = beat.lyrics?.[0]?.trim();
+            if (text) syllables.push({bar: i, at: beat.playbackStart, text: beat.lyrics[0]});
+        }
+    }
+    const beatAt = (bar, at) => (staff.bars[bar]?.voices[0]?.beats ?? []).filter(b => b.playbackStart <= at).at(-1) ?? null;
+    for (let i = from; i <= to; i++) for (const beat of staff.bars[i]?.voices[0]?.beats ?? []) {
+        beat.chordId = null;
+        beat.lyrics = null;
+    }
+    let n = 0;
+    for (const {tick, chord} of merged) {
+        const mb = score.masterBars.find(m => m.index >= from && m.index <= to && m.start <= tick
+            && tick < m.start + m.calculateDuration());
+        const beat = mb ? beatAt(mb.index, tick - mb.start) : null;
+        if (!beat) continue;
+        const id = `sheet${n++}`;
+        staff.addChord(id, chord);
+        beat.chordId = id;
+    }
+    for (const {bar, at, text} of syllables) {
+        const beat = beatAt(bar, at);
+        if (beat) beat.lyrics = [beat.lyrics ? `${beat.lyrics[0]} ${text}` : text];
+    }
+}
+
+/**
  * Zeichnet Tab-Stellen mit alphaTab und merkt sich die Ergebnisse.
  */
 export class SheetTabs {
@@ -1099,7 +1376,8 @@ export class SheetTabs {
      * @returns {string}
      */
     key(tab, options) {
-        return JSON.stringify([tab.from, tab.to, tab.track, !!options.compact, !!options.counts,
+        return JSON.stringify([tab.from, tab.to, tab.track, !!options.compact, !!options.counts, !!options.chords,
+            !!options.lyrics,
             options.marks ? [...options.marks].sort((a, b) => a - b) : null, options.width ?? RENDER_WIDTH, !!options.single]);
     }
 
@@ -1184,6 +1462,7 @@ export class SheetTabs {
         });
         asTab(track);
         const to = Math.min(tab.to, score.masterBars.length - 1);
+        borrowChordsAndLyrics(score, track, tab.from, to, !!options.chords, !!options.lyrics);
         const units = compact ? tabUnits(track.staves[0], tab.from, to) : [];
         if (!units.some(u => u.times > 1)) {
             cutEdgeArcs(score, track.index, tab.from, to);
@@ -1247,7 +1526,10 @@ export class SheetTabs {
                 const id = alphaTab.NotationElement[element];
                 if (id !== undefined) api.settings.notation.elements.set(id, false);
             }
-            if (options.single) api.settings.notation.elements.set(alphaTab.NotationElement.EffectChordNames, false);
+            if (options.single || !options.chords) {
+                api.settings.notation.elements.set(alphaTab.NotationElement.EffectChordNames, false);
+            }
+            if (options.lyrics && !options.single) api.settings.notation.elements.set(alphaTab.NotationElement.EffectLyrics, true);
             // Texte in der Schrift der Seite statt Georgia/Arial (wie im Player), Akkordnamen gerade und fett.
             const {Font, FontStyle, FontWeight} = alphaTab.model;
             const fonts = api.settings.display.resources.elementFonts;
@@ -1408,6 +1690,35 @@ export async function renderMiniScore(alphaTab, score, width) {
 }
 
 /**
+ * Schneidet die Zeichnung einer Tab auf ihren Inhalt zu und gibt ihrer Taktfolge (.ls-tab) die passende Breite in
+ * Prozent der Zeile: alphaTab zeichnet über die ganze Breite, eine kurze Tab steht links. So stehen kurze Tabs
+ * nebeneinander, solange Platz ist (css/player.css .ls-tabs), im selben Maßstab wie über die ganze Breite.
+ * @param {HTMLElement} slot Platzhalter mit der Zeichnung (fillSheetTabs())
+ * @returns {void}
+ */
+function fitTabWidth(slot) {
+    const svg = slot.querySelector('svg.ls-at-svg');
+    const [, , width, height] = (svg?.getAttribute('viewBox') ?? '').split(' ').map(Number);
+    if (!svg || !width) return;
+    // Rechter Rand des Inhalts: was alphaTab gezeichnet hat (getBBox(), die Stücke sind so breit wie die Zeile) und
+    // die Zählzeiten. Nur messbar, solange die Seite zu sehen ist; sonst bleibt die Tab über die ganze Breite.
+    let right = 0;
+    for (const piece of /** @type {NodeListOf<SVGGraphicsElement>} */ (svg.querySelectorAll(':scope > svg, :scope > text'))) {
+        const box = piece.getBBox();
+        // Ein Stück (svg) misst in eigenen Koordinaten ab seinem x, eine Zählzeit (text) schon in denen der Zeichnung.
+        const offset = piece.tagName === 'svg' ? Number(piece.getAttribute('x') ?? 0) : 0;
+        if (box.width) right = Math.max(right, offset + box.x + box.width);
+    }
+    if (!right || right >= width) return;
+    right = Math.ceil(right) + 2;
+    svg.setAttribute('viewBox', `0 0 ${right} ${height}`);
+    const tab = /** @type {?HTMLElement} */ (slot.closest('.ls-tab'));
+    if (!tab) return;
+    const share = right / width * 100;
+    tab.style.width = `${Math.max(parseFloat(tab.style.width) || 0, share)}%`;
+}
+
+/**
  * Füllt die Platzhalter der Tab-Stellen in einem gesetzten Blatt (.ls-at[data-tab][data-from][data-to], siehe
  * renderInstructions() in js/ui/sheetview.js): gemerkte Zeichnungen sofort, die übrigen, sobald alphaTab sie gezeichnet
  * hat.
@@ -1418,7 +1729,10 @@ export async function renderMiniScore(alphaTab, score, width) {
  * @returns {Promise<void>} fertig, wenn alle Tab-Stellen stehen
  */
 export async function fillSheetTabs(view, tabs, tex, sheet) {
-    const options = {compact: sheet.layout.compactTabs, counts: sheet.layout.tabCounts};
+    const options = {
+        compact: sheet.layout.compactTabs, counts: sheet.layout.tabCounts,
+        chords: sheet.layout.tabChords, lyrics: sheet.layout.tabLyrics
+    };
     const open = [];
     for (const slot of /** @type {NodeListOf<HTMLElement>} */ (view.querySelectorAll('.ls-at[data-tab]'))) {
         const whole = sheet.tabs[Number(slot.dataset.tab)];
@@ -1426,13 +1740,41 @@ export async function fillSheetTabs(view, tabs, tex, sheet) {
         // Das Stück der Tab-Stelle, das hier steht (ersetzte Takte teilen sie, tabPieces() in js/lib/sheetmodel.js).
         const tab = /** @type {TabRange} */ ({...whole, from: Number(slot.dataset.from), to: Number(slot.dataset.to)});
         const known = tabs.cached(tex, tab, options);
-        if (known) slot.innerHTML = known;
-        else open.push(tabs.render(tex, tab, options).then(svg => {
+        if (known) {
+            slot.innerHTML = known;
+            fitTabWidth(slot);
+        } else open.push(tabs.render(tex, tab, options).then(svg => {
             slot.innerHTML = svg;
+            fitTabWidth(slot);
         }));
     }
     useCreditLogos(view);
+    // Auch das Bild muss geladen sein, bevor fitTextPages() misst.
+    for (const img of view.querySelectorAll('.ls-image img')) {
+        open.push(/** @type {HTMLImageElement} */ (img).decode().catch(() => undefined));
+    }
     await Promise.all(open);
+    alignTabTitles(view);
+}
+
+/**
+ * Platz für Überschriften der Tabs je Zeile: Steht in einer Zeile nebeneinanderstehender Tabs keine Überschrift, fällt
+ * der freigehaltene Platz weg. Welche Tabs in einer Zeile stehen, zeigt erst das Setzen (gleicher Abstand nach oben).
+ * @param {HTMLElement} view Behälter mit den Seiten
+ * @returns {void}
+ */
+function alignTabTitles(view) {
+    for (const list of view.querySelectorAll('.ls-tabs')) {
+        /** @type {Map<number, HTMLElement[]>} */
+        const rows = new Map();
+        for (const tab of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll(':scope > .ls-tab'))) {
+            rows.set(tab.offsetTop, [...rows.get(tab.offsetTop) ?? [], tab]);
+        }
+        for (const row of rows.values()) {
+            const titled = row.some(tab => tab.querySelector('h4.ls-pattern-h:not(.ls-h-empty)'));
+            for (const tab of row) tab.querySelector('h4.ls-h-empty')?.toggleAttribute('hidden', !titled);
+        }
+    }
 }
 
 /**

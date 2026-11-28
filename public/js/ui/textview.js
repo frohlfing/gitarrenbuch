@@ -28,7 +28,7 @@ export function renderChordDiagrams(model) {
  * Teil trägt seine Zeit (data-t, Ticks in Abspielreihenfolge), ein Taktanfang zusätzlich data-bar; daran hebt der
  * Player beim Abspielen den aktuellen Takt und die aktuelle Silbe hervor. Taktzeilen sehen aus wie die
  * Akkordzeile einer Textzeile, nur ohne Text. Ein Abschnitt kann einen Zusatz neben dem Namen tragen (note, z. B.
- * "wie oben" oder "2×" auf dem Leadsheet, siehe collapseSections() in js/ui/sheetview.js).
+ * "-/-" auf dem Leadsheet für einen Abschnitt, der schon da war, siehe collapseSections() in js/ui/sheetview.js).
  * @param {{sections: {name: string, lines: TextLine[], note?: string}[]}} model Inhalt aus buildTextModel()
  * @returns {string} HTML
  */
@@ -57,7 +57,7 @@ export function renderTextView(model) {
     };
     return `
     ${model.sections.map(s => `
-      <section class="tv-section">
+      <section class="tv-section" data-name="${escapeHtml(s.name ?? '')}">
         ${s.name ? `<h3>${escapeHtml(s.name)}${s.note ? ` <span class="tv-note">${escapeHtml(s.note)}</span>` : ''}</h3>`
         : ''}
         ${s.lines.map(line).join('')}

@@ -253,27 +253,26 @@ export function saveLeadsheet(slug, leadsheet, keep = true, note = '') {
 }
 
 /**
- * Lädt den Pattern-Katalog (data/patterns.json, siehe js/lib/patterns.js) samt Verwendung.
- * @returns {Promise<{patterns: import('./patterns.js').Pattern[], usage: Object<string, number>}>} usage: Zahl der
- *   Songs je Pattern
+ * Ein Pattern aus den Leadsheets aller Songs (api/patterns.php), gleiche zusammengefasst.
+ * @typedef {Object} CatalogPattern
+ * @property {'strumming'|'picking'} technique Strumming oder Picking Pattern
+ * @property {string} timeSignature Taktart, z. B. "4/4"
+ * @property {number} grid Raster: 8 (Achtel) oder 16 (Sechzehntel)
+ * @property {string} [strokes] Strumming Pattern: ein Zeichen je Rasterplatz
+ * @property {string} [steps] Picking Pattern: Schritte je Rasterplatz
+ * @property {number} count Zahl der Songs, die es verwenden
+ * @property {string[]} songs deren Titel
+ * @property {string[]} genres deren Tags
+ */
+
+/**
+ * Lädt die Patterns aus den Leadsheets aller Songs (api/patterns.php), die häufigsten zuerst.
+ * @returns {Promise<{patterns: CatalogPattern[]}>}
  */
 export async function loadPatterns() {
     const res = await fetch(API_URL + 'patterns.php');
-    if (!res.ok) throw new Error(`Pattern-Katalog konnte nicht geladen werden (HTTP ${res.status}).`);
+    if (!res.ok) throw new Error(`Patterns konnten nicht geladen werden (HTTP ${res.status}).`);
     return res.json();
-}
-
-/**
- * Ersetzt den Pattern-Katalog.
- * @param {import('./patterns.js').Pattern[]} patterns alle Patterns
- * @returns {Promise<{patterns: import('./patterns.js').Pattern[], usage: Object<string, number>}>}
- */
-export function savePatterns(patterns) {
-    return apiWrite(API_URL + 'patterns.php', {
-        method: 'PUT',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({patterns}),
-    });
 }
 
 /**

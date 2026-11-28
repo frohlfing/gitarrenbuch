@@ -7,8 +7,6 @@ import {creditHtml, hideAttribution, useCreditLogos} from '../ui/credit.js';
 import {escapeHtml, formatTime} from '../lib/format.js';
 import {
     loadAudio,
-    loadLeadsheet,
-    loadPatterns,
     loadScoreText,
     markPlayed,
     WIP_MARK,
@@ -19,7 +17,6 @@ import {
     applySongMeta,
     fitRecordedTempos,
     halveRows,
-    isWip,
     joinSyllables,
     loadAlphaTab,
     lyricsTrack,
@@ -38,13 +35,10 @@ import {
     setRecordedTempo,
     setRowBreaks,
     sortSyncPoints,
-    stringedStaves,
     syncedAudioMs,
     tempoAt,
     timeline,
 } from '../lib/notation.js';
-import {deriveBar, similarity, slotCount, TECHNIQUES} from '../lib/patterns.js';
-import {patternGridHtml} from '../ui/sheetview.js';
 import {buildTextModel, playTimeline} from '../lib/textmodel.js';
 import {renderTextView} from '../ui/textview.js';
 
@@ -721,11 +715,6 @@ const VIEW_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="
     + 'stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 10h18M3 14h18M3 18h18"/>'
     + '<ellipse cx="9" cy="16" rx="2.4" ry="1.8" fill="currentColor" stroke="none"/><path d="M11.3 16V7.5"/></svg>';
 
-/** Symbol für den Umschalter zwischen Strumming und Picking Patterns (zwei Pfeile). */
-const SWAP_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" '
-    + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-    + '<path d="M4 8h14l-3.5-3.5M20 16H6l3.5 3.5"/></svg>';
-
 /**
  * Auge im Mixer: Spur anzeigen (durchgestrichen: ausgeblendet).
  * @param {boolean} on angezeigt
@@ -746,12 +735,6 @@ export const speakerIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20
     + '<path d="M4 9v6h4l5 4V5L8 9H4z"/>'
     + '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' + (on ? '' : '<path d="M4 4l16 16"/>') + '</svg>';
 
-/** Präfix im localStorage für das am Handy gezeigte Pattern je Song (+ Slug): "strumming" oder "picking". */
-const PATTERN_KEY_PREFIX = 'gitarrenbuch_pattern_';
-
-/** Ab dieser Ähnlichkeit (similarity() in js/lib/patterns.js) gilt ein Pattern als das eines Takts. */
-const PATTERN_MATCH = 0.75;
-
 /** Mindestabstand der aktuellen Zeile zur festen Kopfzeile beim Mitscrollen (px). */
 const SCROLL_GAP = 16;
 
@@ -770,7 +753,7 @@ export const SCALES = [0.5, 0.6, 0.75, 0.9, 1, 1.25, 1.5];
 /**
  * Notenansicht mit Abspielleiste für einen Song.
  * Aufruf: const player = new Player(root, strip); const info = await player.load(song); … player.destroy();
- * Bedienelemente liegen in der Leiste unten; oben steht nur der Streifen mit aktuellem Akkord und Pattern. Spuren
+ * Bedienelemente liegen in der Leiste unten; oben steht nur der Streifen mit dem aktuellen Akkord. Spuren
  * sichtbar und hörbar schaltet der Mixer; die Tonhöhe ändert nur die Bearbeitungsseite.
  */
 export class Player {
@@ -919,26 +902,7 @@ export class Player {
     currentChord = null;
 
     /**
-     * Patterns des Leadsheets je Technik, in der Reihenfolge des Blatts (loadStripPatterns()).
-     * @type {Record<string, import('../lib/patterns.js').Pattern[]>}
-     */
-    patterns ={strumming: [], picking: []};
-
-    /**
-     * Je Technik: Takt (Index) → Pattern, das zu ihm passt (nur Takte, zu denen eines passt).
-     * @type {Record<string, Map<number, import('../lib/patterns.js').Pattern>>}
-     */
-    patternAt = {strumming: new Map(), picking: new Map()};
-
-    /**
-     * Je Technik, was der Streifen gerade zeigt: Pattern, Spalten des Rasters (je Schlag die Zellen) und der
-     * hervorgehobene Schlag.
-     * @type {Record<string, {pattern: ?import('../lib/patterns.js').Pattern, columns: HTMLElement[][], step: number}>}
-     */
-    patternShown = {strumming: {pattern: null, columns: [], step: -1}, picking: {pattern: null, columns: [], step: -1}};
-
-    /**
-     * Takte in Abspielreihenfolge mit ihrer Zeit (playTimeline()), für Patterns und Wiederholen.
+     * Takte in Abspielreihenfolge mit ihrer Zeit (playTimeline()), für Wiederholen.
      * @type {{mb: import('../../../types/alphatab').model.MasterBar, t: number, end: number}[]}
      */
     timeline = [];
@@ -964,31 +928,23 @@ export class Player {
 
     /**
      * @param {HTMLElement} root leeres Element, in das Notenblatt und Bedienelemente gerendert werden
-     * @param {HTMLElement} strip leeres Element für den Streifen mit aktuellem Akkord und Patterns
+     * @param {HTMLElement} strip leeres Element für den Streifen mit dem aktuellen Akkord
      */
     constructor(root, strip) {
         /** Element, in das gerendert wird. */
         this.root = root;
 
-        /** Streifen mit aktuellem Akkord und Patterns. */
+        /** Streifen mit dem aktuellen Akkord. */
         this.strip = strip;
         strip.hidden = true;
         strip.innerHTML = `
             <div class="chord-now" data-strip="chord" hidden></div>
-            <button type="button" class="strip-swap" data-strip="swap" hidden aria-label="Strumming Patterns / Picking Patterns" title="Zwischen Strumming und Picking Patterns wechseln">${SWAP_ICON}</button>
-            ${Object.keys(TECHNIQUES).map(t => `<div class="strip-pattern" data-technique="${t}" hidden>
-            <div class="strip-pattern-name"></div><div class="strip-pattern-grid"></div></div>`).join('')}
         `;
 
         /**
          * Aktueller Akkord im Streifen: Name und Griffbild (showCurrentChord()).
          */
         this.chordNow = /** @type {HTMLElement} */ (strip.querySelector('[data-strip="chord"]'));
-
-        /** Umschalter Strumming/Picking Patterns (nur am Handy und nur, wenn der Song beides hat). */
-        this.patternSwap = /** @type {HTMLElement} */ (strip.querySelector('[data-strip="swap"]'));
-        this.patternSwap.addEventListener('click', () => this.showPatternTechnique(
-            strip.dataset.show === 'picking' ? 'strumming' : 'picking', true));
 
         /**
          * Bearbeitungsseite, solange er offen ist (siehe editor.js): Dann zeichnet er die Noten und bekommt die
@@ -1167,7 +1123,6 @@ export class Player {
             this.onPosition(time, end);
             this.highlightText(tick);
             this.showCurrentChord(tick);
-            this.showPatterns(tick);
         });
         api.playerPositionChanged.on(e => {
             this.mixer?.onPosition(e.currentTick, e.isSeek,
@@ -1264,7 +1219,6 @@ export class Player {
         this.renderText();
         this.scrollMode = api.settings.player.scrollMode;
         this.applyView();
-        void this.loadStripPatterns(score);
         if (song.files.includes('audio')) void this.loadMixer(score);
         else this.resolveAudioDuration(null);
         return readScoreInfo(alphaTab, score);
@@ -1665,127 +1619,11 @@ export class Player {
     }
 
     /**
-     * Zeigt den Streifen, wenn er etwas enthält (Akkord oder Patterns).
+     * Zeigt den Streifen, wenn er einen Akkord enthält.
      * @returns {void}
      */
     showStrip() {
-        this.strip.hidden = this.chordNow.hidden && !this.patterns.strumming.length && !this.patterns.picking.length;
-    }
-
-    /**
-     * Lädt die Patterns des Leadsheets für den Streifen und bestimmt, welches zu welchem Takt gehört: Je Takt wird aus
-     * jeder Spur mit Saiten, die keine Baustelle ist (isWip()), das Pattern abgeleitet (deriveBar()) und mit den
-     * Patterns des Blatts derselben Technik verglichen; das ähnlichste gilt ab PATTERN_MATCH. Takte, zu denen keines
-     * passt, behalten das zuletzt gezeigte.
-     * Scheitert das Laden (kein Leadsheet, kein Netz), bleibt der Streifen ohne Patterns.
-     * @param {Score} score geladene Noten
-     * @returns {Promise<void>}
-     */
-    async loadStripPatterns(score) {
-        let sheet;
-        let patternCatalog;
-        try {
-            sheet = await loadLeadsheet(this.slug);
-            patternCatalog = sheet.patterns?.length ? (await loadPatterns()).patterns : [];
-        } catch (err) {
-            return;
-        }
-        if (!this.api) return;
-        const byId = new Map(patternCatalog.map(p => [p.id, p]));
-        for (const technique of Object.keys(TECHNIQUES)) {
-            this.patterns[technique] = (sheet.patterns ?? []).map(p => byId.get(p.id))
-                .filter(p => p?.technique === technique);
-            this.patternAt[technique] = new Map();
-        }
-        const staves = stringedStaves(score).filter(staff => !isWip(staff.track));
-        for (const mb of score.masterBars) {
-            /** @type {Record<string, {pattern: ?import('../lib/patterns.js').Pattern, score: number}>} */
-            const best = {strumming: {pattern: null, score: 0}, picking: {pattern: null, score: 0}};
-            for (const staff of staves) {
-                const derived = staff.bars[mb.index] ? deriveBar(staff.bars[mb.index]) : null;
-                if (!derived) continue;
-                for (const pattern of this.patterns[derived.technique]) {
-                    const value = similarity(pattern, derived);
-                    if (value >= PATTERN_MATCH && value > best[derived.technique].score) {
-                        best[derived.technique] = {pattern, score: value};
-                    }
-                }
-            }
-            for (const technique of Object.keys(best)) {
-                if (best[technique].pattern) this.patternAt[technique].set(mb.index, best[technique].pattern);
-            }
-        }
-        const has = t => this.patterns[t].length > 0;
-        this.strip.classList.toggle('has-both', has('strumming') && has('picking'));
-        this.patternSwap.hidden = !(has('strumming') && has('picking'));
-        const saved = localStorage.getItem(PATTERN_KEY_PREFIX + this.slug);
-        this.showPatternTechnique(saved && has(saved) ? saved : has('strumming') ? 'strumming' : 'picking');
-        this.showStrip();
-        this.showPatterns(this.api.tickPosition);
-    }
-
-    /**
-     * Welches Pattern der Streifen am Handy zeigt (am PC stehen beide nebeneinander, css/player.css).
-     * @param {string} technique "strumming" oder "picking"
-     * @param {boolean} [remember] für diesen Song merken
-     * @returns {void}
-     */
-    showPatternTechnique(technique, remember = false) {
-        this.strip.dataset.show = technique;
-        if (remember) localStorage.setItem(PATTERN_KEY_PREFIX + this.slug, technique);
-    }
-
-    /**
-     * Zeigt im Streifen je Technik das Pattern des Takts an einer Stelle und hebt den Schlag hervor, der gerade dran
-     * ist. Gezeichnet wie auf dem Leadsheet (patternGridHtml()). Passt zum Takt keines, bleibt das zuletzt gezeigte
-     * stehen (am Anfang das erste des Blatts); der Schlag läuft nur mit, wenn die Taktart des Patterns die des Takts
-     * ist.
-     * @param {number} tick MIDI-Tick in Abspielreihenfolge
-     * @returns {void}
-     */
-    showPatterns(tick) {
-        const timeline = this.timeline;
-        if (!timeline.length) return;
-        let index = 0;
-        for (let lo = 0, hi = timeline.length - 1; lo <= hi;) {
-            const mid = (lo + hi) >> 1;
-            if (timeline[mid].t <= tick) {
-                index = mid;
-                lo = mid + 1;
-            } else {
-                hi = mid - 1;
-            }
-        }
-        const entry = timeline[index];
-        for (const technique of Object.keys(TECHNIQUES)) {
-            const shown = this.patternShown[technique];
-            const slot = /** @type {?HTMLElement} */ (this.strip.querySelector(`[data-technique="${technique}"]`));
-            // Nach destroy() ist der Streifen leer; alphaTab meldet dann unter Umständen noch eine Position.
-            if (!slot) return;
-            const pattern = this.patternAt[technique].get(entry.mb.index) ?? shown.pattern ?? this.patterns[technique][0] ?? null;
-            slot.hidden = !pattern;
-            if (!pattern) continue;
-            if (pattern !== shown.pattern) {
-                shown.pattern = pattern;
-                shown.step = -1;
-                slot.querySelector('.strip-pattern-name').textContent = `${TECHNIQUES[technique]} · ${pattern.name}`;
-                const grid = slot.querySelector('.strip-pattern-grid');
-                grid.innerHTML = patternGridHtml(pattern);
-                // Spalten: je Schlag die Zellen aller Zeilen (ohne die Beschriftung der Saiten beim Picking Pattern).
-                const rows = [...grid.querySelectorAll('tr')].map(tr =>
-                    (/** @type {HTMLElement[]} */ ([...tr.children])).filter(td => !td.classList.contains('pgrid-label')));
-                shown.columns = (rows[0] ?? []).map((_, k) => rows.map(row => row[k]).filter(Boolean));
-            }
-            const mb = entry.mb;
-            const slots = pattern.timeSignature === `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`
-                ? slotCount(pattern.timeSignature, pattern.grid) : 0;
-            const step = slots && tick >= entry.t && tick < entry.end
-                ? Math.min(slots - 1, Math.floor((tick - entry.t) / (entry.end - entry.t) * slots)) : -1;
-            if (step === shown.step) continue;
-            for (const cell of shown.columns[shown.step] ?? []) cell.classList.remove('pgrid-now');
-            for (const cell of shown.columns[step] ?? []) cell.classList.add('pgrid-now');
-            shown.step = step;
-        }
+        this.strip.hidden = this.chordNow.hidden;
     }
 
     /**

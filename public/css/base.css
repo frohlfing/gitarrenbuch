@@ -434,7 +434,7 @@ a {
         background: #fff !important;
     }
 
-    .pgrid col.pgrid-beat {
+    .pgrid td.pgrid-beat {
         border-left-color: #999;
     }
 }
@@ -606,7 +606,7 @@ kbd {
     font-weight: 600;
 }
 
-.pgrid col.pgrid-beat {
+.pgrid td.pgrid-beat {
     border-left: 1px solid var(--rule);
 }
 

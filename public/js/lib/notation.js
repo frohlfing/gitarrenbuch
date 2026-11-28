@@ -610,6 +610,7 @@ const INFO_FIELDS = {
  *   Saiten); true ohne Saiten
  * @property {{name: string, changed: boolean}[]} tuningStrings Saiten von tief nach hoch: Ton ("D") und ob er von der
  *   Standard-Tuning abweicht; mit Oktave ("E3"), wenn sich nur die Oktaven unterscheiden
+ * @property {string} timeSignature Taktart des ersten Takts, z. B. "3/4"
  * @property {number} tempo Anfangstempo in BPM
  * @property {number} tempoMin niedrigstes Tempo im Song (Anfangstempo und alle Tempowechsel), in BPM
  * @property {number} tempoMax höchstes Tempo im Song, in BPM
@@ -689,6 +690,8 @@ export function readScoreInfo(alphaTab, score) {
         tuning,
         standardTuning: !stringed || Boolean(preset?.isStandard),
         tuningStrings,
+        timeSignature: score.masterBars[0]
+            ? `${score.masterBars[0].timeSignatureNumerator}/${score.masterBars[0].timeSignatureDenominator}` : '',
         tempo: score.tempo,
         tempoMin: Math.min(...tempos),
         tempoMax: Math.max(...tempos),
@@ -725,36 +728,41 @@ export function shapeKey(key, capo) {
 }
 
 /**
- * Eckdaten eines Songs für den Kopf der Playerseite als eine Zeile ("Tonart G · 140 BPM · Capo 3 · DADGBE"; das Tuning
- * nur, wenn es nicht EADGBE ist).
+ * Eckdaten eines Songs für den Kopf der Playerseite als eine Zeile, wie im Kopf des Leadsheets ("Tonart Db · Taktart
+ * 3/4 · 78 BPM · Capo 1 · Tuning E A D G B D"; die Taktart nur, wenn sie nicht 4/4 ist, Capo und Tuning siehe
+ * capoTuningParts()). Kurz (wenn die Zeile nicht passt, z. B. auf dem Handy) ohne die Wörter "Tonart", "Taktart" und
+ * "Tuning": "Db · 3/4 · 78 BPM · Capo 1 · E A D G B D".
  * @param {ScoreInfo} info Eckdaten aus den Noten
+ * @param {boolean} [short] kurze Form
  * @returns {string[]} Teile der Zeile als HTML
  */
-export function describeScoreInfo(info) {
+export function describeScoreInfo(info, short = false) {
     const min = roundTempo(info.tempoMin);
     const max = roundTempo(info.tempoMax);
     return [
-        info.key && escapeHtml(`Tonart ${info.key}`),
+        info.key && escapeHtml(short ? info.key : `Tonart ${info.key}`),
+        info.timeSignature && info.timeSignature !== '4/4'
+            ? escapeHtml(short ? info.timeSignature : `Taktart ${info.timeSignature}`) : null,
         info.tempo ? (min === max ? `${min} BPM` : `${min}–${max} BPM`) : null,
-        ...capoTuningParts(info),
+        ...capoTuningParts(info, short),
     ].filter(Boolean);
 }
 
 /**
  * Capo und Tuning für die Zeile mit den Eckdaten (Player-Kopf und Leiste der Bearbeitungsseite).
  * @param {ScoreInfo} info Eckdaten (readScoreInfo())
+ * @param {boolean} [short] Tuning ohne das Wort "Tuning"
  * @returns {string[]} HTML; leer ohne Capo und im Standard-Tuning: Den Capo übersieht man leicht, deshalb fett; das
- *   Tuning steht ohne Leerzeichen ("DADGBE", abweichende Saiten fett) nur, wenn es nicht das Standard-Tuning (EADGBE)
- *   ist
+ *   Tuning ("Tuning D A D G B E", abweichende Saiten fett) nur, wenn es nicht das Standard-Tuning ist
  */
-export function capoTuningParts(info) {
+export function capoTuningParts(info, short = false) {
     return [
         info.capo ? `<strong>Capo ${info.capo}</strong>` : null,
         info.tuningStrings.some(s => s.changed) ? info.tuningStrings.map(s => {
             // Ohne Oktave ("E2" → "E"): In der Zeile zählt, wie die Saiten heißen.
             const name = escapeHtml(s.name.replace(/\d+$/, ''));
             return s.changed ? `<strong>${name}</strong>` : name;
-        }).join('') : null,
+        }).join(' ').replace(/^/, short ? '' : 'Tuning ') : null,
     ].filter(Boolean);
 }
 
@@ -2057,7 +2065,10 @@ export function barLength(mb) {
  */
 function firstBarRests(score) {
     /** @type {Voice[]} */
-    const voices = score.tracks.flatMap(t => t.staves.flatMap(s => s.bars[0]?.voices ?? [])).filter(v => v.beats.length);
+    const voices = [];
+    for (const track of score.tracks) for (const staff of track.staves) {
+        for (const voice of staff.bars[0]?.voices ?? []) if (voice.beats.length) voices.push(voice);
+    }
 
     /** @param {Beat} beat @returns {boolean} */
     const content = beat => !beat.isRest || !!beat.chordId || !!beat.text || !!beat.lyrics?.some(l => l);
@@ -2973,10 +2984,15 @@ function syllablePlaces(text, offset) {
  */
 
 /**
+ * Akkord bzw. Taktstrich der Akkorddatei mit seinem Index in der Datei (j), für die Anker (LyricsAnchor.mark).
+ * @typedef {import('./chordfile.js').FileChord & {j: number}} IndexedFileChord
+ */
+
+/**
  * Anker eines Teils aus den Taktstrichen der Akkorddatei: Der n-te Strich ist der Anfang des n-ten Takts im Abschnitt.
- * @param {import('./chordfile.js').FileChord[]} marks Akkorde und Taktstriche des Teils, mit Index in der Datei (j)
+ * @param {IndexedFileChord[]} marks Akkorde und Taktstriche des Teils, mit Index in der Datei (j)
  * @param {MasterBar[]} bars Takte des Abschnitts
- * @param {function(import('./chordfile.js').FileChord): number} syllableOf Silbe am Akkord (-1 ohne)
+ * @param {function(IndexedFileChord): number} syllableOf Silbe am Akkord (-1 ohne)
  * @returns {?LyricsAnchor[]} null ohne Taktstriche
  */
 function barAnchors(marks, bars, syllableOf) {
@@ -2989,9 +3005,9 @@ function barAnchors(marks, bars, syllableOf) {
  * Anker eines Teils aus den Akkordwechseln: Ist die Folge der Akkorde in der Datei der Anfang der Folge in den Noten
  * (gleiche direkt hintereinander zählen einmal; ohne Basston verglichen; die Noten dürfen danach weitere haben, z. B.
  * einen Schlussakkord), liegt die Silbe des k-ten am k-ten Wechsel.
- * @param {import('./chordfile.js').FileChord[]} marks Akkorde des Teils, mit Index in der Datei (j)
+ * @param {IndexedFileChord[]} marks Akkorde des Teils, mit Index in der Datei (j)
  * @param {{tick: number, name: string}[]} events Akkordwechsel im Abschnitt
- * @param {function(import('./chordfile.js').FileChord): number} syllableOf Silbe am Akkord (-1 ohne)
+ * @param {function(IndexedFileChord): number} syllableOf Silbe am Akkord (-1 ohne)
  * @returns {?LyricsAnchor[]} null, wenn die Folgen nicht zusammenpassen
  */
 function chordAnchors(marks, events, syllableOf) {
@@ -3053,9 +3069,11 @@ export function anchorLyrics(track, text, sections, marks, events, placed) {
         const from = k >= 0 ? sections[k].start : 0;
         const to = k >= 0 ? sections[k + 1]?.start ?? Infinity : Infinity;
         const syllables = syllablePlaces(block.text, blockFrom);
+        /** @type {IndexedFileChord[]} */
         const own = marks.map((m, j) => ({...m, j})).filter(m => m.at >= blockFrom && m.at < offset);
         if (!own.length) return;
         const lineAt = at => text.slice(blockFrom, at).split('\n').length - 1;
+        /** @type {function(IndexedFileChord): number} */
         const syllableOf = m => m.end ? -1
             : syllables.findIndex(s => s.to > m.at && s.line === lineAt(m.at));
         const bars = score.masterBars.filter(mb => mb.start >= from && mb.start < to);
@@ -3109,7 +3127,7 @@ export function anchorLyrics(track, text, sections, marks, events, placed) {
      * Setzt die Silben einer Gruppe auf Schläge; was keinen Schlag hat, zählt als übrig.
      * @param {(typeof groups)[number]} g Gruppe
      * @param {Beat[]} slots Schläge, auf die die Silben der Reihe nach kommen
-     * @param {typeof g.items} items diese Silben der Gruppe
+     * @param {{text: string, n: number}[]} items diese Silben der Gruppe
      */
     const put = (g, slots, items) => {
         const lost = g.items.filter(x => !items.includes(x) && x.text);

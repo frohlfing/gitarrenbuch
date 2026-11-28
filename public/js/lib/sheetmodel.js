@@ -21,18 +21,34 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  */
 
 /**
- * Ein Pattern des Songs.
- * @typedef {{id: string, when: string}} SheetPattern
+ * Ein Pattern des Leadsheets (Leadsheet-Editor, Reiter "Strumming" bzw. "Picking"): frei bearbeitet, auf Wunsch aus
+ * einem Rhythmus des Songs übernommen. Es hat keinen Bezug zu Takten oder Spuren; die Noten bleiben, wie sie sind.
+ * @typedef {Object} SheetPattern
+ * @property {'strumming'|'picking'} technique Strumming oder Picking Pattern
+ * @property {string} timeSignature Taktart, z. B. "4/4"
+ * @property {number} grid Raster: 8 (Achtel) oder 16 (Sechzehntel)
+ * @property {string} [strokes] Strumming Pattern: ein Zeichen je Rasterplatz (siehe lib/patterns.js)
+ * @property {string} [steps] Picking Pattern: Schritte je Rasterplatz
+ * @property {string} when Überschrift auf dem Blatt, frei eingegeben (z. B. "Verse, Chorus")
+ * @property {boolean} shown auf dem Blatt
+ * @property {{slot: number, name: string}[][]} [chords] Akkordzeilen über dem Raster, je Zeile die Akkorde mit ihrem
+ *   Rasterplatz
  */
 
 /**
- * Takte, die als Tab auf das Blatt kommen.
- * @typedef {{from: number, to: number, track: string, label: string}} SheetTab
+ * Takte, die als Tab auf das Blatt kommen (Taktfolge), mit Beschriftung darüber und wahlweise einem Untertitel darunter.
+ * @typedef {{from: number, to: number, track: string, label: string, subtitle?: string}} SheetTab
  */
 
 /**
  * Link auf dem Blatt.
  * @typedef {{label: string, url: string, qr: boolean}} SheetLink
+ */
+
+/**
+ * Bild aus den Uploads des Songs auf Seite 1 vor dem Liedtext, als Lückenfüller (fällt weg, wenn der Platz fehlt).
+ * @typedef {{file: string, width: number, caption?: string}} SheetImage file: Dateiname in den Uploads; width:
+ *   größte Breite in % der Seite (10 bis 100; bei wenig Platz wird es kleiner); caption: Untertitel darunter
  */
 
 /**
@@ -52,6 +68,9 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @property {Object<string, boolean>} chords Griffbilder: Abweichungen von der Regel (Akkordname → zeigen)
  * @property {SheetLink[]} links Links
  * @property {string} instructions Hinweise zur Spielweise (Markdown)
+ * @property {?SheetImage} image Bild als Lückenfüller auf Seite 1; null ohne
+ * @property {Object<string, string>} sectionNotes Kommentar je Abschnitt, der nicht ausgeschrieben wird (voller
+ *   Name → Text, z. B. "Chorus 3" → "…Oh my little sister…"; collapseSections() in ui/sheetview.js)
  * @property {SheetLayout} layout wie das Blatt gesetzt wird
  * @property {number} barsPerRow Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (rowBreaks()); 0 ohne
  * @property {string[]} wip Spuren der Baustelle (aus song.json, nicht in score.json): Der Editor führt sie hier mit,
@@ -59,7 +78,7 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  */
 
 /**
- * Wie das Blatt gesetzt wird (Kontrollkästchen im Dialog "Leadsheet").
+ * Wie das Blatt gesetzt wird (Kontrollkästchen im Leadsheet-Editor).
  * @typedef {Object} SheetLayout
  * @property {boolean} twoPages Spielanleitung und Text & Akkorde je auf einer eigenen Seite
  * @property {boolean} columns Text & Akkorde zweispaltig
@@ -67,7 +86,10 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @property {boolean} compactTabs Wiederholungen in den Tabs zusammenfassen (tabUnits())
  * @property {boolean} smallChords Griffbilder kleiner
  * @property {boolean} tabCounts Zählzeiten unter den Tabs
- * @property {boolean} mergeSections gleiche Abschnitte nur einmal ausschreiben (collapseSections())
+ * @property {boolean} tabChords Akkordnamen über den Tabs
+ * @property {boolean} tabLyrics Liedtext unter den Tabs
+ * @property {number} gap Abstand zwischen den Teilen von Seite 1 in em (GAP_RANGE); 0: automatisch (fitTextPages())
+ * @property {boolean} mergeSections gleiche Abschnittsnamen nur einmal ausschreiben (collapseSections())
  */
 
 /** Wählbare Grundschrift auf dem Blatt in pt, größte zuerst (Überschriften und Akkorde sind relativ dazu). */
@@ -80,8 +102,11 @@ export const FONT_SIZES = [12, 11, 10, 9];
  */
 export const DEFAULT_LAYOUT = {
     twoPages: false, columns: false, font: FONT_SIZES[0], compactTabs: false,
-    smallChords: false, tabCounts: false, mergeSections: true
+    smallChords: false, tabCounts: false, tabChords: true, tabLyrics: false, mergeSections: true, gap: 0
 };
+
+/** Von Hand wählbarer Abstand (nach oben offen) zwischen den Teilen des Blatts in em (SheetLayout.gap). */
+export const GAP_RANGE = {min: .3, step: .1};
 
 /**
  * Bringt die Angaben in die feste Form (fehlende Felder leer, Tab-Stellen nach Takt sortiert).
@@ -90,11 +115,25 @@ export const DEFAULT_LAYOUT = {
  */
 export function normalizeSheet(data) {
     const patterns = Array.isArray(data?.patterns) ? data.patterns
-        .filter(p => typeof p?.id === 'string' && p.id)
-        .map(p => ({id: p.id, when: String(p.when ?? '')})) : [];
+        .filter(p => (p?.technique === 'strumming' && typeof p.strokes === 'string'
+            || p?.technique === 'picking' && typeof p.steps === 'string') && [8, 16].includes(p.grid)
+            && typeof p.timeSignature === 'string')
+        .map(p => ({
+            technique: p.technique, timeSignature: p.timeSignature, grid: p.grid,
+            ...(p.technique === 'strumming' ? {strokes: p.strokes} : {steps: p.steps}),
+            when: String(p.when ?? ''), shown: p.shown !== false,
+            ...(Array.isArray(p.chords) && p.chords.length ? {
+                chords: p.chords.filter(Array.isArray).map(line => line
+                    .filter(c => Number.isInteger(c?.slot) && typeof c.name === 'string')
+                    .map(c => ({slot: c.slot, name: c.name})))
+            } : {})
+        })) : [];
     const tabs = Array.isArray(data?.tabs) ? data.tabs
         .filter(t => Number.isInteger(t?.from) && Number.isInteger(t?.to) && t.from >= 0 && t.to >= t.from)
-        .map(t => ({from: t.from, to: t.to, track: String(t.track ?? ''), label: String(t.label ?? '')}))
+        .map(t => ({
+            from: t.from, to: t.to, track: String(t.track ?? ''), label: String(t.label ?? ''),
+            ...(typeof t.subtitle === 'string' && t.subtitle.trim() ? {subtitle: t.subtitle.trim()} : {})
+        }))
         .sort((a, b) => a.from - b.from || a.to - b.to) : [];
     const cuts = Array.isArray(data?.cuts) ? data.cuts
         .filter(c => Number.isInteger(c?.from) && Number.isInteger(c?.to) && c.from >= 0 && c.to >= c.from)
@@ -110,16 +149,34 @@ export function normalizeSheet(data) {
         .filter(l => typeof l?.url === 'string')
         .map(l => ({label: String(l.label ?? ''), url: l.url, qr: l.qr !== false})) : [];
     const instructions = typeof data?.instructions === 'string' ? data.instructions : '';
+    const width = Number(data?.image?.width);
+    const image = typeof data?.image?.file === 'string' && data.image.file
+        ? {
+            file: data.image.file, width: width >= 10 && width <= 100 ? Math.round(width) : 60,
+            ...(typeof data.image.caption === 'string' && data.image.caption.trim()
+                ? {caption: data.image.caption.trim()} : {})
+        } : null;
+
+    /** @type {Object<string, string>} */
+    const sectionNotes = {};
+    if (data?.sectionNotes && typeof data.sectionNotes === 'object' && !Array.isArray(data.sectionNotes)) {
+        for (const [name, text] of Object.entries(data.sectionNotes)) {
+            if (typeof text === 'string' && text.trim()) sectionNotes[name] = text.trim();
+        }
+    }
 
     /** @type {SheetLayout} */
     const layout = {...DEFAULT_LAYOUT};
     for (const [key, preset] of Object.entries(DEFAULT_LAYOUT)) {
         const value = data?.layout?.[key];
-        if (key === 'font' ? FONT_SIZES.includes(value) : typeof value === typeof preset) layout[key] = value;
+        const valid = key === 'font' ? FONT_SIZES.includes(value)
+            : key === 'gap' ? value === 0 || value >= GAP_RANGE.min
+                : typeof value === typeof preset;
+        if (valid) layout[key] = value;
     }
     const wip = Array.isArray(data?.wip) ? [...new Set(data.wip.filter(n => typeof n === 'string' && n))] : [];
     const barsPerRow = Number.isInteger(data?.barsPerRow) && data.barsPerRow > 0 ? data.barsPerRow : 0;
-    return {patterns, tabs, cuts, chords, links, instructions, layout, wip, barsPerRow};
+    return {patterns, tabs, cuts, chords, links, instructions, image, sectionNotes, layout, wip, barsPerRow};
 }
 
 /**
@@ -225,7 +282,7 @@ export function sectionGroup(name) {
     return /^(chorus|refrain)$/.test(base) ? 'chorus' : base;
 }
 
-/** Gruppen, deren Vorkommen verschiedenen Text haben dürfen (Strophen). */
+/** Gruppen, die auf dem Blatt immer ganz dastehen (Strophen haben verschiedenen Text). */
 export const VERSE_GROUPS = /^(verse|strophe)$/;
 
 /**

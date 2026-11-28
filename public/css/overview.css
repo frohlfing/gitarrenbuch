@@ -1,4 +1,4 @@
-/* Übersichtsseite: Kopfzeile, Suche und Filter, Kachelraster, Menü ☰ mit Akkord-Katalog, Pattern-Katalog und Griffbrett. */
+/* Übersichtsseite: Kopfzeile, Suche und Filter, Kachelraster, Menü ☰ mit Akkord-Katalog, Patterns und Griffbrett. */
 
 header {
     position: relative;
@@ -309,7 +309,7 @@ header p.sub {
     max-width: 114px;
 }
 
-/* Pattern-Katalog (Dialog "Patterns"): je Pattern eine Karte mit Name, Angaben und dem Raster wie im Leadsheet */
+/* Dialog "Patterns": je Pattern eine Karte mit Zahl der Songs, Angaben und dem Raster wie im Leadsheet */
 .pattern-card {
     min-width: 13.5rem;
     flex-direction: column;

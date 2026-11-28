@@ -55,10 +55,59 @@ function leadsheet_text(mixed $value, string $what, int $max = 200): string
 }
 
 /**
+ * Prüft ein Pattern des Leadsheets (SheetPattern in js/lib/sheetmodel.js): Anschläge, Überschrift, Akkordzeilen. Die
+ * Schreibweise der Anschläge prüft der Editor (patternError() in js/lib/patterns.js).
+ * @param mixed $pattern Eintrag aus dem Request
+ * @param string $what Bezeichnung für Fehlermeldungen
+ * @return array{technique: string, timeSignature: string, grid: int, strokes?: string, steps?: string, when: string,
+ *               shown: bool, chords?: array<int, array>}
+ */
+function leadsheet_pattern(mixed $pattern, string $what): array
+{
+    if (!is_array($pattern)) {
+        json_error(400, "$what muss ein Objekt sein");
+    }
+    $technique = $pattern['technique'] ?? null;
+    if ($technique !== 'strumming' && $technique !== 'picking') {
+        json_error(400, "$what: technique muss strumming oder picking sein");
+    }
+    $grid = $pattern['grid'] ?? null;
+    if ($grid !== 8 && $grid !== 16) {
+        json_error(400, "$what: grid muss 8 oder 16 sein");
+    }
+    $timeSignature = $pattern['timeSignature'] ?? null;
+    if (!is_string($timeSignature) || !preg_match('#^\d{1,2}/\d{1,2}$#', $timeSignature)) {
+        json_error(400, "$what: timeSignature ungültig");
+    }
+    // Akkordzeilen über dem Raster (je Zeile {slot, name}), wahlweise.
+    $chords = $pattern['chords'] ?? [];
+    if (!is_array($chords) || !array_is_list($chords) || count($chords) > 20) {
+        json_error(400, "$what: chords muss eine Liste sein");
+    }
+    $cleanChords = [];
+    foreach ($chords as $line) {
+        if (!is_array($line) || !array_is_list($line) || count($line) > 64) {
+            json_error(400, "$what: Akkordzeile ungültig");
+        }
+        $cleanChords[] = array_map(function ($chord) use ($what) {
+            if (!is_array($chord) || !is_int($chord['slot'] ?? null) || $chord['slot'] < 0 || $chord['slot'] > 64) {
+                json_error(400, "$what: Akkord ungültig");
+            }
+            return ['slot' => $chord['slot'], 'name' => leadsheet_text($chord['name'] ?? '', "$what: Akkord", 40)];
+        }, $line);
+    }
+    $field = $technique === 'strumming' ? 'strokes' : 'steps';
+    return ['technique' => $technique, 'timeSignature' => $timeSignature, 'grid' => $grid,
+            $field => leadsheet_text($pattern[$field] ?? '', "$what: $field", 400),
+            'when' => leadsheet_text($pattern['when'] ?? '', "$what: when"), 'shown' => ($pattern['shown'] ?? true) !== false]
+        + ($cleanChords ? ['chords' => $cleanChords] : []);
+}
+
+/**
  * Prüft den Inhalt und bringt ihn in die gespeicherte Form (Tab-Stellen nach Takt sortiert).
  * @param array $data dekodierter Body
  * @return array{patterns: array<int, array>, tabs: array<int, array>, chords: array<string, bool>,
- *               links: array<int, array>, instructions: string}
+ *               links: array<int, array>, instructions: string, image: ?array{file: string, width: int, caption?: string}}
  */
 function validate_leadsheet(array $data): array
 {
@@ -72,11 +121,7 @@ function validate_leadsheet(array $data): array
     }
     $cleanPatterns = [];
     foreach ($patterns as $k => $pattern) {
-        $id = is_array($pattern) ? ($pattern['id'] ?? null) : null;
-        if (!is_string($id) || !preg_match('/^[a-z0-9-]{1,64}$/', $id)) {
-            json_error(400, 'Pattern ' . ($k + 1) . ': id ungültig');
-        }
-        $cleanPatterns[] = ['id' => $id, 'when' => leadsheet_text($pattern['when'] ?? '', 'Pattern ' . ($k + 1) . ': when')];
+        $cleanPatterns[] = leadsheet_pattern($pattern, 'Pattern ' . ($k + 1));
     }
     $cleanTabs = [];
     foreach ($tabs as $k => $tab) {
@@ -85,7 +130,9 @@ function validate_leadsheet(array $data): array
         if (!is_int($from) || !is_int($to) || $from < 0 || $to < $from || $to > LEADSHEET_MAX_BAR) {
             json_error(400, 'Tab ' . ($k + 1) . ': from/to ungültig');
         }
-        $cleanTabs[] = ['from' => $from, 'to' => $to, 'track' => leadsheet_text($tab['track'] ?? '', 'Tab ' . ($k + 1) . ': track'), 'label' => leadsheet_text($tab['label'] ?? '', 'Tab ' . ($k + 1) . ': label'),];
+        $cleanTabs[] = ['from' => $from, 'to' => $to, 'track' => leadsheet_text($tab['track'] ?? '', 'Tab ' . ($k + 1) . ': track'), 'label' => leadsheet_text($tab['label'] ?? '', 'Tab ' . ($k + 1) . ': label'),]
+            + (trim((string)($tab['subtitle'] ?? '')) !== ''
+                ? ['subtitle' => leadsheet_text($tab['subtitle'], 'Tab ' . ($k + 1) . ': subtitle')] : []);
     }
     usort($cleanTabs, fn($a, $b) => [$a['from'], $a['to']] <=> [$b['from'], $b['to']]);
 
@@ -116,6 +163,19 @@ function validate_leadsheet(array $data): array
         }
         $cleanChords[(string)$name] = $shown;
     }
+    // Kommentar je Abschnitt, der nicht ausgeschrieben wird (voller Name → Text).
+    $notes = $data['sectionNotes'] ?? [];
+    if (!is_array($notes) || (count($notes) > 0 && array_is_list($notes)) || count($notes) > LEADSHEET_MAX_ITEMS) {
+        json_error(400, 'sectionNotes muss ein Objekt mit höchstens ' . LEADSHEET_MAX_ITEMS . ' Einträgen sein');
+    }
+    $cleanNotes = [];
+    foreach ($notes as $name => $text) {
+        $name = leadsheet_text((string)$name, 'Abschnittsname', 80);
+        $text = leadsheet_text($text, "Kommentar zu $name");
+        if ($name !== '' && $text !== '') {
+            $cleanNotes[$name] = $text;
+        }
+    }
 
     $links = $data['links'] ?? [];
     if (!is_array($links) || !array_is_list($links) || count($links) > 10) {
@@ -134,12 +194,29 @@ function validate_leadsheet(array $data): array
         $cleanLinks[] = ['label' => leadsheet_text($link['label'] ?? '', 'Link ' . ($k + 1) . ': label', 80), 'url' => $url, 'qr' => ($link['qr'] ?? true) !== false,];
     }
 
+    // Bild aus den Uploads (Dateiname) mit Breite in % der Seite; fehlt oder null: keins.
+    $image = $data['image'] ?? null;
+    $cleanImage = null;
+    if ($image !== null) {
+        $file = is_array($image) ? ($image['file'] ?? null) : null;
+        $width = is_array($image) ? ($image['width'] ?? null) : null;
+        if (!is_string($file) || $file === '' || str_contains($file, '/') || str_contains($file, '\\')
+            || !is_int($width) || $width < 10 || $width > 100) {
+            json_error(400, 'image ungültig (file: Dateiname in den Uploads, width: 10 bis 100)');
+        }
+        $cleanImage = ['file' => $file, 'width' => $width];
+        $caption = leadsheet_text($image['caption'] ?? '', 'image: caption');
+        if ($caption !== '') {
+            $cleanImage['caption'] = $caption;
+        }
+    }
+
     $barsPerRow = $data['barsPerRow'] ?? 0;
     if (!is_int($barsPerRow) || $barsPerRow < 0 || $barsPerRow > LEADSHEET_BARS_PER_ROW_MAX) {
         json_error(400, 'barsPerRow muss eine ganze Zahl von 0 bis ' . LEADSHEET_BARS_PER_ROW_MAX . ' sein');
     }
 
-    return ['patterns' => $cleanPatterns, 'tabs' => $cleanTabs, 'cuts' => $cleanCuts, 'chords' => $cleanChords, 'links' => $cleanLinks, 'instructions' => leadsheet_text($data['instructions'] ?? '', 'instructions', LEADSHEET_TEXT_MAX), 'layout' => leadsheet_layout($data['layout'] ?? null), 'barsPerRow' => $barsPerRow,];
+    return ['patterns' => $cleanPatterns, 'tabs' => $cleanTabs, 'cuts' => $cleanCuts, 'chords' => $cleanChords, 'links' => $cleanLinks, 'instructions' => leadsheet_text($data['instructions'] ?? '', 'instructions', LEADSHEET_TEXT_MAX), 'image' => $cleanImage, 'sectionNotes' => (object)$cleanNotes, 'layout' => leadsheet_layout($data['layout'] ?? null), 'barsPerRow' => $barsPerRow,];
 }
 
 /**
@@ -147,7 +224,7 @@ function validate_leadsheet(array $data): array
  * nur einmal.
  * @var array<string, bool|int>
  */
-const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'font' => 12, 'compactTabs' => false, 'smallChords' => false, 'tabCounts' => false, 'mergeSections' => true];
+const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'font' => 12, 'compactTabs' => false, 'smallChords' => false, 'tabCounts' => false, 'tabChords' => true, 'tabLyrics' => false, 'mergeSections' => true, 'gap' => 0];
 
 /**
  * Schriftgrößen des Blatts in pt (wie FONT_SIZES in js/lib/sheetmodel.js).
@@ -158,7 +235,7 @@ const LEADSHEET_FONTS = [12, 11, 10, 9];
 /**
  * Prüft das Layout aus einem Request; fehlende Angaben bekommen die Vorgabe.
  * @param mixed $layout Wert von "layout" im Body
- * @return array<string, bool|int> vollständiges Layout
+ * @return array<string, bool|int|float> vollständiges Layout
  */
 function leadsheet_layout(mixed $layout): array
 {
@@ -174,7 +251,13 @@ function leadsheet_layout(mixed $layout): array
             continue;
         }
         $value = $layout[$key];
-        if ($key === 'font' ? !in_array($value, LEADSHEET_FONTS, true) : !is_bool($value)) {
+        // gap: Abstand in em, 0 automatisch, sonst ab 0,3 (wie GAP_RANGE in js/lib/sheetmodel.js).
+        $valid = match ($key) {
+            'font' => in_array($value, LEADSHEET_FONTS, true),
+            'gap' => (is_int($value) || is_float($value)) && ($value == 0 || $value >= 0.3),
+            default => is_bool($value),
+        };
+        if (!$valid) {
             json_error(400, "layout.$key ist ungültig");
         }
         $result[$key] = $value;
@@ -193,7 +276,7 @@ try {
     switch ($method) {
         case 'GET':
             $data = isset($_GET['version']) ? score_history_leadsheet($slug, (string)$_GET['version']) : read_leadsheet($slug);
-            $result = ['patterns' => is_array($data['patterns'] ?? null) ? array_values($data['patterns']) : [], 'tabs' => is_array($data['tabs'] ?? null) ? array_values($data['tabs']) : [], 'cuts' => is_array($data['cuts'] ?? null) ? array_values($data['cuts']) : [], 'chords' => (object)(is_array($data['chords'] ?? null) ? $data['chords'] : []), 'links' => is_array($data['links'] ?? null) ? array_values($data['links']) : [], 'instructions' => is_string($data['instructions'] ?? null) ? $data['instructions'] : '', 'layout' => array_merge(LEADSHEET_LAYOUT, array_intersect_key(is_array($data['layout'] ?? null) ? $data['layout'] : [], LEADSHEET_LAYOUT)), 'barsPerRow' => is_int($data['barsPerRow'] ?? null) ? $data['barsPerRow'] : 0,];
+            $result = ['patterns' => is_array($data['patterns'] ?? null) ? array_values($data['patterns']) : [], 'tabs' => is_array($data['tabs'] ?? null) ? array_values($data['tabs']) : [], 'cuts' => is_array($data['cuts'] ?? null) ? array_values($data['cuts']) : [], 'chords' => (object)(is_array($data['chords'] ?? null) ? $data['chords'] : []), 'links' => is_array($data['links'] ?? null) ? array_values($data['links']) : [], 'instructions' => is_string($data['instructions'] ?? null) ? $data['instructions'] : '', 'image' => is_array($data['image'] ?? null) ? $data['image'] : null, 'sectionNotes' => (object)(is_array($data['sectionNotes'] ?? null) ? $data['sectionNotes'] : []), 'layout' => array_merge(LEADSHEET_LAYOUT, array_intersect_key(is_array($data['layout'] ?? null) ? $data['layout'] : [], LEADSHEET_LAYOUT)), 'barsPerRow' => is_int($data['barsPerRow'] ?? null) ? $data['barsPerRow'] : 0,];
             json_response(200, $result);
 
         case 'PUT':
@@ -209,6 +292,10 @@ try {
             // Auch die ersetzten Takte stehen nur da, wenn es welche gibt.
             if (!$data['cuts']) {
                 unset($data['cuts']);
+            }
+            // Ebenso das Bild.
+            if ($data['image'] === null) {
+                unset($data['image']);
             }
             // Ebenso die Takte pro Zeile.
             if (!$data['barsPerRow']) {

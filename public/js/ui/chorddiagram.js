@@ -38,7 +38,7 @@ export function chordDiagramSvg(name, grip) {
     const y = fret => TOP + (fret - first + 0.5) * FRET_GAP;
     const parts = [];
 
-    parts.push(`<text x="${(LEFT + x(strings - 1)) / 2}" y="14" text-anchor="middle" font-size="14"
+    parts.push(`<text class="cd-name" x="${(LEFT + x(strings - 1)) / 2}" y="14" text-anchor="middle" font-size="14"
     fill="currentColor">${escapeHtml(name)}</text>`);
     // Saiten und Bünde, bei Griffen ab dem 1. Bund ein dicker Sattel.
     for (let i = 0; i < strings; i++) {
