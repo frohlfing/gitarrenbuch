@@ -1095,10 +1095,11 @@ export async function printSongLeadsheet(alphaTab, tex, data, head) {
     const sheet = normalizeSheet(data);
     markWip(score, sheet.wip);
     const chordCatalog = await loadChordCatalog().catch(() => null);
-    // Unsichtbar, aber mit Breite: Die Seite rechnet in cqw, gemessen wird beim Setzen.
+    // Unsichtbar, aber mit Breite und als Container: Die Seite rechnet in cqw, gemessen wird beim Setzen. Die Regeln
+    // der Vorschau (.els-preview, css/editor.css) gibt es auf der Playerseite nicht.
     const view = document.createElement('div');
-    view.className = 'els-preview';
-    view.style.cssText = 'position:absolute; left:-20000px; top:0; width:800px; visibility:hidden;';
+    view.style.cssText = 'position:absolute; left:-20000px; top:0; width:800px; visibility:hidden;'
+        + ' container-type:inline-size;';
     document.body.append(view);
     try {
         layoutLeadsheet(view, generateLeadsheet(alphaTab, score, sheet, chordCatalog, head), sheet.layout);
@@ -1206,7 +1207,10 @@ const COMPARE_WIDTH = 360;
 const MARK_COLOR = '#d32f2f';
 
 /** Zusätzlicher Abstand unter jeder Zeile für die Zählzeiten (px in der Zeichnung). */
-const COUNT_SPACE = 14;
+const COUNT_SPACE = 17;
+
+/** Kleinster Abstand zweier Zählzeiten (px in der Zeichnung); enger stehen in dem Takt nur die Schlagzahlen. */
+const COUNT_MIN_GAP = 12;
 
 /** Zusätzlicher Abstand der Zählzeiten unter der Tab, wenn darüber der Liedtext steht (sonst berühren sie sich). */
 const LYRICS_COUNT_GAP = 6;
@@ -1575,7 +1579,8 @@ export class SheetTabs {
 
     /**
      * Zählzeiten unter jeder Zeile: je Takt die Zeichen aus countGrid(), an der Stelle ihres Schlags; zwischen zwei
-     * gezeichneten Schlägen gleichmäßig nach der Zeit verteilt.
+     * gezeichneten Schlägen gleichmäßig nach der Zeit verteilt. Stehen sie in einem Takt enger als COUNT_MIN_GAP,
+     * bleiben dort nur die Schlagzahlen.
      * @param {import('../../../types/alphatab').AlphaTabApi} api alphaTab nach dem Zeichnen
      * @param {number} [below] zusätzlicher Abstand unter der Zeile (Platz für den Liedtext darüber)
      * @returns {string} SVG-Elemente
@@ -1585,7 +1590,7 @@ export class SheetTabs {
         const score = api.score;
         let svg = '';
         for (const system of lookup?.staffSystems ?? []) {
-            const y = system.visualBounds.y + system.visualBounds.h + 9 + below;
+            const y = system.visualBounds.y + system.visualBounds.h + 12 + below;
             for (const masterBar of system.bars) {
                 const bar = masterBar.bars[0];
                 if (!bar) continue;
@@ -1609,11 +1614,14 @@ export class SheetTabs {
                 const offset = full - length;
                 const grid = countGrid(mb, points.slice(0, -1).map(p => p.t + offset));
                 const labels = countLabels(`${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`, grid);
-                labels.forEach((label, i) => {
-                    const t = i * full / labels.length - offset;
-                    if (label && t >= 0) svg += `<text x="${xAt(t).toFixed(1)}" y="${y.toFixed(1)}" class="ls-at-count${
-                        /\d/.test(label) ? ' ls-at-count-beat' : ''}">${label}</text>`;
-                });
+                const placed = labels.map((label, i) => ({label, t: i * full / labels.length - offset}))
+                    .filter(c => c.label && c.t >= 0).map(c => ({label: c.label, x: xAt(c.t)}));
+                // Zu eng für alle Zeichen (zusammengefasster Takt): nur die Schlagzahlen.
+                const tight = placed.some((c, i) => i && c.x - placed[i - 1].x < COUNT_MIN_GAP);
+                for (const {label, x} of placed) {
+                    if (tight && !/\d/.test(label)) continue;
+                    svg += `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" class="ls-at-count">${label}</text>`;
+                }
             }
         }
         return svg;

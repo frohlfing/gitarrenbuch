@@ -6,11 +6,11 @@
     <meta content="#272b34" name="theme-color">
     <title>Gitarrenbuch</title>
     <link href="favicon.svg?4" rel="icon" type="image/svg+xml">
-    <!-- VersionszÃ¤hler: nur hier erhÃ¶hen, bei jedem Hochladen mit geÃ¤nderten Dateien, damit Browser keine alten Fassungen
-         aus dem Cache nehmen. Er gilt fÃ¼r die Stylesheets unter css/, app.js und alle Module unter js/ (Import-Map am Ende der Seite). -->
+    <!-- Versionszähler: nur hier erhöhen, bei jedem Hochladen mit geänderten Dateien, damit Browser keine alten Fassungen
+         aus dem Cache nehmen. Er gilt für die Stylesheets unter css/, app.js und alle Module unter js/ (Import-Map am Ende der Seite). -->
     <script>
-        const VERSION = '20261129zu';
-        // css/editor.css lÃ¤dt erst die Bearbeitungsseite (openNoteEditor() in app.js).
+        const VERSION = '20261129zzb';
+        // css/editor.css lädt erst die Bearbeitungsseite (openNoteEditor() in app.js).
         for (const stylesheet of ['base', 'overview', 'player']) {
             document.write(`<link rel="stylesheet" href="css/${stylesheet}.css?v=${VERSION}">`);
         }
@@ -21,11 +21,11 @@
 <div id="overviewView">
     <header>
         <div class="overview-menu">
-            <button aria-expanded="false" aria-label="MenÃ¼" class="tbtn" id="overviewMenuBtn" type="button">&#9776;</button>
+            <button aria-expanded="false" aria-label="Menü" class="tbtn" id="overviewMenuBtn" type="button">&#9776;</button>
             <div class="menu" hidden id="overviewMenu">
                 <button data-page="chords" title="Alle Griffbilder des Akkord-Katalogs" type="button">Akkorde</button>
                 <button data-page="patterns" title="Strumming und Picking Patterns" type="button">Patterns</button>
-                <button data-page="fretboard" title="Griffbrett mit TÃ¶nen, Akkorden und Tonleitern" type="button">
+                <button data-page="fretboard" title="Griffbrett mit Tönen, Akkorden und Tonleitern" type="button">
                     Griffbrett
                 </button>
             </div>
@@ -52,7 +52,7 @@
             <option value="title">Titel</option>
             <option value="artist">Interpret</option>
             <option value="played-desc">Zuletzt gespielt</option>
-            <option value="updated-desc">Zuletzt geÃ¤ndert</option>
+            <option value="updated-desc">Zuletzt geändert</option>
             <option value="created-desc">Zuletzt angelegt</option>
         </select>
         <button class="btn btn-primary" id="newSongBtn" type="button">+ Neuer Song</button>
@@ -69,8 +69,8 @@
 </div>
 
 <script>
-    // Startdiagnose: Scheitert ein ES-Modul (Laden oder VerknÃ¼pfen), lÃ¤uft app.js gar nicht und kann nichts melden.
-    // Dann steht hier statt "wird geladen â€¦" der Fehler bzw. nach 10 s, welche Skripte mit welchem Status kamen.
+    // Startdiagnose: Scheitert ein ES-Modul (Laden oder Verknüpfen), läuft app.js gar nicht und kann nichts melden.
+    // Dann steht hier statt "wird geladen …" der Fehler bzw. nach 10 s, welche Skripte mit welchem Status kamen.
     {
         const sub = document.getElementById('subCount');
         const loading = () => sub.textContent.startsWith('wird geladen');
@@ -83,15 +83,15 @@
             const files = performance.getEntriesByType('resource')
                 .filter(r => /\.(m?js|php)/.test(r.name))
                 .map(r => `${r.name.replace(location.origin, '')} ${r.responseStatus || '?'}`);
-            sub.textContent = `Start hÃ¤ngt. Geladen: ${files.join(', ') || 'nichts'}`;
+            sub.textContent = `Start hängt. Geladen: ${files.join(', ') || 'nichts'}`;
         }, 10000);
     }
 </script>
-<!-- Die Import-Map hÃ¤ngt den VersionszÃ¤hler (oben im Kopf) an die Module unter js/, ohne die import-Zeilen zu Ã¤ndern.
-     Ein neues Modul hier eintragen, sonst lÃ¤dt es ohne ZÃ¤hler (und nach einer Ã„nderung womÃ¶glich aus dem Cache). -->
+<!-- Die Import-Map hängt den Versionszähler (oben im Kopf) an die Module unter js/, ohne die import-Zeilen zu ändern.
+     Ein neues Modul hier eintragen, sonst lädt es ohne Zähler (und nach einer Änderung womöglich aus dem Cache). -->
 <script>
     {
-        // Pfade unter js/ ohne ".js"; die Ordner (lib, ui, pages, dialogs) gehÃ¶ren zum Namen.
+        // Pfade unter js/ ohne ".js"; die Ordner (lib, ui, pages, dialogs) gehören zum Namen.
         const modules = [
             'dialogs/brush', 'dialogs/chord', 'dialogs/chordcatalog', 'dialogs/cover', 'dialogs/display',
             'dialogs/fretboard', 'dialogs/gripcheck', 'dialogs/history', 'dialogs/import', 'dialogs/leadsheet',
@@ -105,7 +105,7 @@
             'ui/chorddiagram', 'ui/credit', 'ui/fbdiagram', 'ui/form', 'ui/icons', 'ui/overlay',
             'ui/sheetview', 'ui/textview'
         ];
-        // Die SchlÃ¼ssel lÃ¶st der Browser zur vollen Adresse auf; so treffen sie jede Schreibweise im Import (./x.js,
+        // Die Schlüssel löst der Browser zur vollen Adresse auf; so treffen sie jede Schreibweise im Import (./x.js,
         // ../lib/x.js).
         const imports = Object.fromEntries(modules.map(m => [`./js/${m}.js`, `./js/${m}.js?v=${VERSION}`]));
         document.write(`<script type="importmap">${JSON.stringify({imports})}<\/script>`

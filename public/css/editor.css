@@ -2047,43 +2047,6 @@ div.rh-where {
     color: var(--ink-soft);
 }
 
-/* Druck des Leadsheets (printLeadsheet()): nur die Seiten, in Papierbreite, je Seite ein Blatt ohne Rand (die Seite
-   hat ihren Rand selbst). Eigene Seitenvorlage, damit andere Ausdrucke ihre Ränder behalten. */
-#lsPrint {
-    display: none;
-}
-
-@media print {
-    body.ls-printing > :not(#lsPrint) {
-        display: none !important;
-    }
-
-    body.ls-printing #lsPrint {
-        display: block;
-        width: 210mm;
-        container-type: inline-size;
-    }
-
-    #lsPrint .ls-page {
-        page: leadsheet;
-        height: 141.43cqw;
-        min-height: 0;
-        overflow: hidden;
-        box-shadow: none;
-        break-after: page;
-        print-color-adjust: exact;
-        -webkit-print-color-adjust: exact;
-    }
-
-    #lsPrint .ls-page:last-child {
-        break-after: auto;
-    }
-
-    #lsPrint .ls-page::after {
-        display: none;
-    }
-}
-
 /* Rechtes Panel: Wechsel von Taktart und Tempo unter dem Feld */
 /* Dialoge zu den Patterns (Vorschlag, Katalog): Tabellen */
 .ebar-actions {

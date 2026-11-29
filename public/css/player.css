@@ -1261,8 +1261,51 @@
     font-size: .9em;
 }
 
+/* Saiten wie in den Tabs: auf dem Papier 8,32 pt Abstand, Linie 0,75 pt in rgb(165,165,165) (alphaTab bei der Größe
+   der Tabs). Gerechnet wie die Seite (1 pt = 0,168cqw), nicht in em: so wächst der Abstand mit dem Blatt genau wie
+   die Tab, die als SVG mit der Seitenbreite skaliert. Im Dialog (.ls-size, ohne Seite) dieselben Werte in pt. */
+.ls-page .pgrid-string td:not(.pgrid-label) {
+    --ls-string: calc(8.32 * .168cqw);
+    --ls-string-line: calc(.75 * .168cqw);
+}
+
+.ls-size .pgrid-string td:not(.pgrid-label) {
+    --ls-string: 8.32pt;
+    --ls-string-line: .75pt;
+}
+
+/* Die Zeilenhöhe steht fest (Höhe = Zeilenhöhe), der Inhalt schiebt sie nicht höher. */
 :is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label) {
-    height: 1.15em;
+    height: var(--ls-string);
+    line-height: var(--ls-string);
+    background: linear-gradient(#a5a5a5, #a5a5a5) center / 100% var(--ls-string-line) no-repeat;
+}
+
+/* Am Bildschirm auf ganze Pixel gerundet, sonst rundet er die Saitenlinien mal nach oben, mal nach unten und die
+   Abstände schwanken. Im Druck genau. */
+@media screen {
+    :is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label) {
+        height: round(var(--ls-string), 1px);
+        line-height: round(var(--ls-string), 1px);
+    }
+}
+
+/* Mittig statt an der Grundlinie: die kleinere Saitenbeschriftung würde die Zeile sonst höher schieben */
+:is(.ls-page, .ls-size) .pgrid-string td {
+    padding-top: 0;
+    padding-bottom: 0;
+    vertical-align: middle;
+}
+
+:is(.ls-page, .ls-size) .pgrid-string td.pgrid-label {
+    line-height: 1;
+}
+
+/* Der Finger ragt über die Zeile hinaus, ohne sie zu vergrößern (Rand nach außen so groß wie er selbst) */
+:is(.ls-page, .ls-size) .pgrid-string span {
+    line-height: 1;
+    vertical-align: middle;
+    margin-block: -.5em;
 }
 
 /* Finger in der Größe der Schrift (nicht in rem): breiter als die leere Spalte würde er sie verbreitern */
@@ -1385,15 +1428,13 @@
     line-height: 1;
 }
 
+/* Zählzeiten unter den Tabs wie unter den Patterns (.pgrid-count): gleiche Schrift, Größe und Farbe. Die Größe in
+   Einheiten der Zeichnung, die auf dem Blatt auf etwa 62 % verkleinert steht. */
 .ls-at-count {
-    font: 9px system-ui, sans-serif;
+    font-family: inherit;
+    font-size: 12.3px;
     text-anchor: middle;
-    fill: #777;
-}
-
-.ls-at-count-beat {
-    font-weight: 700;
-    fill: #222;
+    fill: var(--ink-soft);
 }
 
 .ls-text .tv-section {
@@ -1493,11 +1534,47 @@
     margin-top: 0;
 }
 
+/* Druck des Leadsheets (printLeadsheet(), aus dem Editor wie aus dem Menü der Playerseite): nur die Seiten, in
+   Papierbreite, je Seite ein Blatt ohne Rand (die Seite hat ihren Rand selbst). Eigene Seitenvorlage, damit andere
+   Ausdrucke ihre Ränder behalten. */
+#lsPrint {
+    display: none;
+}
+
 @media print {
     body.ls-printing {
         margin: 0;
         padding: 0;
         background: #fff !important;
+    }
+
+    body.ls-printing > :not(#lsPrint) {
+        display: none !important;
+    }
+
+    body.ls-printing #lsPrint {
+        display: block;
+        width: 210mm;
+        container-type: inline-size;
+    }
+
+    #lsPrint .ls-page {
+        page: leadsheet;
+        height: 141.43cqw;
+        min-height: 0;
+        overflow: hidden;
+        box-shadow: none;
+        break-after: page;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+    }
+
+    #lsPrint .ls-page:last-child {
+        break-after: auto;
+    }
+
+    #lsPrint .ls-page::after {
+        display: none;
     }
 
     .ls-credit {
