@@ -58,7 +58,8 @@ export function renderTextView(model) {
     return `
     ${model.sections.map(s => `
       <section class="tv-section" data-name="${escapeHtml(s.name ?? '')}">
-        ${s.name ? `<h3>${escapeHtml(s.name)}${s.note ? ` <span class="tv-note">${escapeHtml(s.note)}</span>` : ''}</h3>`
+        ${s.name ? `<h3>${escapeHtml(s.name)}${s.note ? ` <span class="tv-note">${escapeHtml(s.note)}</span>` : ''}${
+            s.comment ? ` <span class="tv-comment">${escapeHtml(s.comment)}</span>` : ''}</h3>`
         : ''}
         ${s.lines.map(line).join('')}
       </section>`).join('')}

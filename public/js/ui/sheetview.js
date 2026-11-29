@@ -431,8 +431,8 @@ export function capoMismatch(score) {
 
 /**
  * Ein Abschnitt auf der Textseite: so wie aus buildTextModel() oder als Verweis auf ein gleiches Vorkommen davor
- * (lines leer, note "wie oben"); times: Durchgänge, wenn gleiche direkt aufeinander folgen.
- * @typedef {{name: string, lines: import('../lib/textmodel.js').TextLine[], note?: string}} SheetSection
+ * (lines leer, note "-/-" bzw. "-/- ×2", comment der Kommentar dazu aus Sheet.sectionNotes).
+ * @typedef {{name: string, lines: import('../lib/textmodel.js').TextLine[], note?: string, comment?: string}} SheetSection
  */
 
 /**
@@ -609,7 +609,7 @@ export function collapseSections(list, notes = {}) {
         seen.count++;
         skipped.push({name: s.name, like: seen.name});
         const comment = notes[s.name];
-        return {name: s.name, lines: [], note: comment ? `-/- ${comment}` : '-/-', key};
+        return {name: s.name, lines: [], note: '-/-', ...comment ? {comment} : {}, key};
     });
     // Gleiche Wiederholungen ohne Kommentar direkt hintereinander: eine Zeile "Chord -/- ×2".
 
@@ -617,8 +617,7 @@ export function collapseSections(list, notes = {}) {
     const joined = [];
     for (const s of sections) {
         const last = joined.at(-1);
-        if (s.key && s.note === '-/-' && last?.key === s.key && last.note.startsWith('-/-')
-            && !last.note.slice(3).replace(/^ ×\d+$/, '')) {
+        if (s.key && !s.comment && last?.key === s.key && last.note?.startsWith('-/-') && !last.comment) {
             last.times = (last.times ?? 1) + 1;
             last.note = `-/- ×${last.times}`;
         } else joined.push(s);
@@ -638,6 +637,7 @@ export function collapseSections(list, notes = {}) {
  * @returns {{name: string, like: string}[]}
  */
 export function skippedSections(score, sheet) {
+    if (!sheet.layout.mergeSections) return [];
     const {skipped} = collapseSections(applyCuts(buildTextModel(score).sections, score, sheet.cuts));
     const seen = new Set();
     return skipped.filter(s => s.name.toLowerCase() !== s.like.toLowerCase() && !seen.has(s.name) && seen.add(s.name));
@@ -716,22 +716,23 @@ export function applyCuts(list, score, cuts) {
 }
 
 /**
- * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, gleiche Abschnittsnamen nur einmal
- * (collapseSections()), ohne die ersetzten Takte (applyCuts()).
+ * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, wahlweise gleiche Abschnittsnamen nur
+ * einmal (collapseSections()), ohne die ersetzten Takte (applyCuts()).
  * @param {Score} score Noten
  * @param {boolean} [own] eigene Seite: mit Titel und Interpret in der Fußzeile links
+ * @param {boolean} [merge] gleiche Abschnittsnamen nur einmal ausschreiben
  * @param {SheetCut[]} [cuts] Takte, die durch einen Hinweis ersetzt sind
  * @param {Object<string, string>} [notes] Kommentar je nicht ausgeschriebenem Abschnitt (Sheet.sectionNotes)
  * @param {SongHead} [head] Titel und Interpret (aus song.json; ohne Angabe die der Noten)
  * @returns {{html: string, merged: {name: string, count: number}[]}}
  */
-export function renderLyricsPage(score, own = false, cuts = [], notes = {}, head = {
+export function renderLyricsPage(score, own = false, merge = true, cuts = [], notes = {}, head = {
     title: score.title,
     artist: score.artist
 }) {
     const model = buildTextModel(score);
     const sections = applyCuts(model.sections, score, cuts);
-    const {sections: list, merged} = collapseSections(sections, notes);
+    const {sections: list, merged} = merge ? collapseSections(sections, notes) : {sections, merged: []};
     const html = `${own ? `<div class="ls-foot"><strong>${escapeHtml(head.title || 'Ohne Titel')}</strong>${
         head.artist ? ` <span class="ls-soft">${escapeHtml(head.artist)}</span>` : ''}</div>` : ''}
     <div class="ls-text">${renderTextView({...model, sections: list})}</div>`;
@@ -788,7 +789,7 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
             head
         })
         + image + credit;
-    const text = renderLyricsPage(score, layout.twoPages, sheet.cuts, sheet.sectionNotes, head);
+    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
     // Datum klein unten rechts auf der letzten Seite.
     const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}</div>`;
     const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;

@@ -223,8 +223,8 @@ function validate_leadsheet(array $data): array
  * Layout ohne Angabe (wie DEFAULT_LAYOUT in js/lib/sheetmodel.js): eine Seite, einspaltig.
  * @var array<string, bool>
  */
-const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'compactTabs' => false, 'tabCounts' => false,
-    'tabChords' => true, 'tabLyrics' => false];
+const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'mergeSections' => true, 'compactTabs' => false,
+    'tabCounts' => false, 'tabChords' => true, 'tabLyrics' => false];
 
 /**
  * Prüft das Layout aus einem Request; fehlende Angaben bekommen die Vorgabe.

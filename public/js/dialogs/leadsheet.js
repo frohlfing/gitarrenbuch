@@ -335,7 +335,7 @@ export class LeadsheetTab {
         const youtube = findSong(ed.player.slug)?.sources?.youtube ?? '';
         const links = sheet.links.map((link, k) => `
             <div class="els-link">
-                <input type="text" data-ls="linkLabel" data-ls-index="${k}" value="${escapeHtml(link.label)}" placeholder="Bezeichnung, z. B. Original" aria-label="Bezeichnung" class="els-link-label">
+                <input type="text" data-ls="linkLabel" data-ls-index="${k}" value="${escapeHtml(link.label)}" placeholder="Untertitel" aria-label="Untertitel" class="els-link-label">
                 <input type="url" data-ls="linkUrl" data-ls-index="${k}" value="${escapeHtml(link.url)}" placeholder="https://…" aria-label="Adresse" class="els-link-url">
                 ${button('linkRemove', k, svgIcon('trash'), 'Link entfernen')}
             </div>
@@ -350,13 +350,17 @@ export class LeadsheetTab {
             <div class="els-layout">
                 ${check('twoPages', 'Auf 2 Seiten drucken', 'Seite 1 Spielanleitung, Seite 2 Text & Akkorde; sonst alles auf einer')}
                 ${check('columns', 'Text zweispaltig', 'Text & Akkorde in zwei Spalten')}
+                ${check('mergeSections', 'Abschnitte mit "-/-" kürzen', 
+                    'Bei Abschnitte mit gleichen Namen wird nur der erste vollständig gezeigt,\n' +
+                         'die restlichen werden mit -/- gekürzt. Hiervon ausgenommen sind Verse.\n' +
+                         'Für durchnummerierte Abschnitte können Hinweise gesetzt werden.')}
             </div>
         `;
-        // Kommentar zu jedem Abschnitt, der nicht ausgeschrieben wird und anders heißt als der ausgeschriebene.
+        // Kommentar zu jedem gekürzten Abschnitt, der anders heißt als der ausgeschriebene.
         const skipped = skippedSections(score, sheet).map(s => `
             <label class="els-skip"><span>${escapeHtml(s.name)}</span>
                 <input type="text" data-ls="sectionNote" data-ls-section="${escapeHtml(s.name)}" value="${
-                    escapeHtml(sheet.sectionNotes[s.name] ?? '')}" placeholder="wie ${escapeHtml(s.like)}; z. B. …Oh my little sister…"
+                    escapeHtml(sheet.sectionNotes[s.name] ?? '')}" placeholder="Hinweis"
                   aria-label="Kommentar zu ${escapeHtml(s.name)} (steht hinter -/-)">
             </label>
         `).join('');
@@ -377,20 +381,22 @@ export class LeadsheetTab {
       <h4>Bild</h4>
       ${sheet.image ? `<div class="els-image">
         <div class="els-image-row">
-            <span class="els-image-name" title="${escapeHtml(sheet.image.file)}">${escapeHtml(sheet.image.file)}</span>
+            <input type="text" data-ls="imageCaption" value="${escapeHtml(sheet.image.caption ?? '')}"
+              placeholder="Untertitel" aria-label="Untertitel unter dem Bild" class="els-link-label">
+            <input type="text" class="els-image-name" value="${escapeHtml(sheet.image.file)}" readonly
+              title="${escapeHtml(sheet.image.file)}" aria-label="Datei des Bilds">
+            <label class="els-image-width" title="Maximale Bildbreite">
+                <input type="number" data-ls="imageWidth" min="10" max="100" step="5" value="${sheet.image.width}"
+                  aria-label="Maximale Bildbreite">%</label>
             ${button('imageRemove', 0, svgIcon('trash'), 'Bild entfernen')}
         </div>
-        <label class="efield-check" title="Breite in % der Seite; ist weniger Platz, wird das Bild kleiner">Skalierung max.
-            <input type="number" data-ls="imageWidth" min="10" max="100" step="5" value="${sheet.image.width}"> %</label>
-        <input type="text" data-ls="imageCaption" value="${escapeHtml(sheet.image.caption ?? '')}"
-          placeholder="Untertitel" aria-label="Untertitel unter dem Bild">
       </div>` : `<div class="ebar-actions">
         <button type="button" class="ebtn ebtn-text" data-ls-action="imageAdd"
           title="Ein Bild aus den Uploads als Lückenfüller auf Seite 1 vor dem Liedtext">+ Bild</button>
       </div>`}
-      ${skipped ? `<h4>Nicht ausgeschriebene Abschnitte</h4><div class="els-skips">${skipped}</div>` : ''}
       <h4>Liedtext</h4>
-      ${layout}`],
+      ${layout}
+      ${skipped ? `<h4>Gekürzte Abschnitte</h4><div class="els-skips">${skipped}</div>` : ''}`],
             chords: ['Akkorde', () => `
       ${chords ? `<div class="els-chords">${chords}</div>` : '<p class="efield-hint">Der Song hat keine Akkorde mit '
             + 'Griff.</p>'}`],

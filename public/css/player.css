@@ -1402,6 +1402,15 @@
     margin-left: .3em;
 }
 
+/* Kommentar hinter "-/-" (Sheet.sectionNotes) */
+.tv-comment {
+    text-transform: none;
+    letter-spacing: 0;
+    font-weight: 400;
+    font-style: italic;
+    margin-left: .6em;
+}
+
 /* Untertitel einer Taktfolge, dicht unter ihrer Tab (damit klar ist, wozu er gehört) */
 .ls-tab-subtitle {
     font-style: italic;

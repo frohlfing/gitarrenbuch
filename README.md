@@ -418,6 +418,7 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   "layout": {
     "twoPages": true,
     "columns": false,
+    "mergeSections": true,
     "compactTabs": false,
     "tabCounts": false,
     "tabChords": true,
@@ -449,13 +450,12 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
 - `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Leadsheet-Editor, Reiter "Seite" und "Tabulatur"):
    - `twoPages`: zwei Seiten (Standard: `false`)
    - `columns`: Text zweispaltig (Standard: `false`)
+   - `mergeSections`: gleiche Abschnittsnamen nur einmal, die übrigen als "Name -/-" mit `sectionNotes`, Verse
+     ausgenommen (Standard: `true`)
    - `compactTabs`: Tabs zusammenfassen (Standard: `false`)
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
    - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
    - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
-
-  Fest sind: Schrift 10 pt, gleiche Abschnittsnamen nur einmal (-/-), Griffbilder, Patterns und Tabs mittig,
-  Liedtext als Block mittig, Überschriften mit Linie über die ganze Breite.
 - `barsPerRow`: Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (1 bis 12) (Standard: `0`, Umbruch nur an
   den Abschnitten).
 

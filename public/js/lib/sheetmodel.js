@@ -82,6 +82,7 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @typedef {Object} SheetLayout
  * @property {boolean} twoPages Spielanleitung und Text & Akkorde je auf einer eigenen Seite
  * @property {boolean} columns Text & Akkorde zweispaltig
+ * @property {boolean} mergeSections gleiche Abschnittsnamen nur einmal ausschreiben (collapseSections())
  * @property {boolean} compactTabs Wiederholungen in den Tabs zusammenfassen (tabUnits())
  * @property {boolean} tabCounts Zählzeiten unter den Tabs
  * @property {boolean} tabChords Akkordnamen über den Tabs
@@ -93,7 +94,7 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @type {SheetLayout}
  */
 export const DEFAULT_LAYOUT = {
-    twoPages: false, columns: false, compactTabs: false, tabCounts: false, tabChords: true, tabLyrics: false
+    twoPages: false, columns: false, mergeSections: true, compactTabs: false, tabCounts: false, tabChords: true, tabLyrics: false
 };
 
 /**

@@ -1751,6 +1751,11 @@ div.rh-where {
     font-size: .85rem;
 }
 
+/* Folgt eine Überschrift, zählt nur deren Abstand (nicht der Rand des letzten Kontrollkästchens). */
+.els-layout:has(+ h4) > .efield-check:last-child {
+    margin-bottom: 0;
+}
+
 /* Kontrollkästchen über den Taktfolgen (Reiter "Tabulatur") */
 .els-layout + .els-tabs-list, .els-layout + .ebar-actions {
     margin-top: .8rem;
@@ -1758,11 +1763,16 @@ div.rh-where {
 
 /* Skalierung des Bilds: schmal */
 .els-image input[type=number] {
-    width: 4.5em;
-    margin: 0 .2rem 0 .3rem;
+    width: 3.8em;
+    margin-right: .15rem;
 }
 
-/* Bild unter "Seite": Dateiname mit Mülleimer, darunter Skalierung und Untertitel */
+.els-image-width {
+    display: flex;
+    align-items: center;
+}
+
+/* Bild unter "Seite": Untertitel (breit wie beim Link), Dateiname (nur lesbar), größte Breite in % und Mülleimer */
 .els-image {
     display: flex;
     flex-direction: column;
@@ -1774,11 +1784,15 @@ div.rh-where {
 .els-image-row {
     display: flex;
     align-items: center;
-    gap: .4rem;
+    gap: .5rem;
+    align-self: stretch;
 }
 
-.els-image input[type=text] {
-    width: 100%;
+.els-image .els-image-name {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink-soft);
+    background: var(--paper);
 }
 
 .els-tab input[type=text], .els-tab input[type=number], .els-tab select, .els-list select, .els-skip input,
