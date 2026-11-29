@@ -602,23 +602,21 @@ fragt, ob trotzdem übernommen wird. Die Originaldatei bleibt im Upload-Ordner.
 
 Der Katalog zeigt alle vewendeten Akkorde des Giarrenbuchs. Der Katalog wird automatisch generiert und aktualisiert.
 
-#### ❌ Patterns-Katalog 
-
-❌ Noch nicht vollständig umgesetzt! 
+#### Patterns-Katalog
 
 Der Katalog zeigt alle vewendeten Pattern des Giarrenbuchs.
 
 Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz.
 Großbuchstabe = betont.
 
-- **Strumming Patterns:**   
-  `d` = Plektrum abwärts, `u` =  Plektrum aufwärts, `x` = gedämpft, `.` = klingen lassen, Großbuchstabe = betont.    
+- **Strumming Patterns:** \
+  `d` = Plektrum abwärts, `u` =  Plektrum aufwärts, `x` = gedämpft, `.` = klingen lassen, Großbuchstabe = betont. \    
   Beispiel: `D.duD.du` ist Folk mit Betonung auf 1 und 3.
 
-- **Picking Patterns**:   
-  Fingersatz nach der festen Regel aus den Gitarrenschulen: `p` = Daumen auf dem tiefen Bass (tiefste Saite des 
-  Akkords), `q` = Daumen auf dem zweiten Bass, `i` = g-Saite, `m` = b-Saite, `a` = e-Saite. `x` = gedämpft, 
-  `.` = klingen lassen, Großbuchstabe betont, ohne Leerzeichen = zeitgleich.      
+- **Picking Patterns**: \
+  Fingersatz: `p` = Daumen auf dem tiefen Bass (tiefste Saite des Akkords), `q` = Daumen auf dem zweiten Bass, 
+  `i` = g-Saite, `m` = b-Saite, `a` = e-Saite. `x` = gedämpft, `.` = klingen lassen, Großbuchstabe betont, 
+  ohne Leerzeichen = zeitgleich. \
   Beispiel: `p i q m p i q m` ist Travis-Picking.
 
 #### Griffbrett

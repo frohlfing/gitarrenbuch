@@ -8,7 +8,7 @@ import {escapeHtml} from '../lib/format.js';
 import {chordsTrack, hasStrings, isWip, parseScore, trackName} from '../lib/notation.js';
 import {deriveBar, TECHNIQUES} from '../lib/patterns.js';
 import {sectionParts} from '../lib/rhythmhint.js';
-import {patternGridHtml} from '../ui/sheetview.js';
+import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
 import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
 
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
@@ -116,6 +116,8 @@ export function pickPattern(editor, technique) {
                     where(r) ? ` · ${escapeHtml(where(r))}` : ''}</span>
             </button>
         `).join('') || '<p class="efield-hint">In dieser Spur gibt es hier keinen Rhythmus.</p>';
+        // Die Raster als SVG wie überall (gesetzt sind sie jetzt).
+        for (const table of list.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
     };
     draw();
     return new Promise(resolve => {

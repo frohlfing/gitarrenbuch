@@ -22,7 +22,8 @@ function songsTooltip(songs) {
 
 /**
  * Zeigt die Patterns aller Songs (Strumming und Picking Patterns, api/patterns.php) zum Ansehen und Drucken, analog
- * zu den Griffbildern. Je Pattern nur das Raster; die Titel der Songs, die es verwenden, stehen im Tooltip.
+ * zu den Griffbildern. Je Pattern nur das Raster, als SVG wie im Leadsheet; die Titel der Songs, die es verwenden,
+ * stehen im Tooltip.
  * @returns {Promise<void>}
  */
 export async function showPatternCatalog() {
@@ -55,7 +56,7 @@ export async function showPatternCatalog() {
         const loadingPatterns = import('../lib/patterns.js');
         const loadingSheetView = import('../ui/sheetview.js');
         const {TECHNIQUES} = await loadingPatterns;
-        const {patternGridHtml} = await loadingSheetView;
+        const {gridToSvg, patternGridHtml} = await loadingSheetView;
         const {patterns} = await loadPatterns();
         // Filter für das Genre: nur Werte, die es gibt.
         const genreSel = /** @type {HTMLSelectElement} */ (document.getElementById('patGenreSel'));
@@ -97,6 +98,8 @@ export async function showPatternCatalog() {
                 ` : '';
             }).join('') || `<p class="empty">${patterns.length ? 'Kein Pattern passt zu diesem Filter.'
                 : 'Noch kein Leadsheet hat Patterns (Leadsheet-Editor, Reiter „Strumming“ bzw. „Picking“).'}</p>`;
+            // Die Raster als SVG wie im Leadsheet (gesetzt sind sie jetzt; alle Gruppen offen).
+            for (const table of list.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
             updateToggle();
         };
         genreSel.addEventListener('change', draw);

@@ -514,10 +514,6 @@ div.rh-where {
     width: 16rem;
 }
 
-.rh-edit .pgrid td[data-cell] {
-    cursor: pointer;
-}
-
 .dialog .rh-edit input[type=text] {
     width: 10rem;
     padding: 0 .5rem;
@@ -858,14 +854,14 @@ div.rh-where {
     height: 1.6rem;
 }
 
-/* Plektrumzeichen wie im Pattern-Raster (.pgrid), etwas kleiner */
+/* Plektrumzeichen wie im Pattern-Raster (.pgrid) */
 .tm-grid .smufl {
     font-size: 26px;
     pointer-events: none;
 }
 
 .tm-grid .smufl-pickdown {
-    top: -.167em;
+    top: -.176em;
 }
 
 .tm-grid > .tm-count {
@@ -1976,7 +1972,6 @@ div.rh-where {
     margin-top: .8rem;
 }
 
-/* Die Vorschau ist ein Container: Die Seite rechnet ihre Größen in cqw, so ist sie verkleinert wie gedruckt. */
 .els-preview {
     flex: 1;
     min-height: 0;
@@ -1985,6 +1980,12 @@ div.rh-where {
     border: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
     border-radius: 6px;
     padding: .6rem;
+}
+
+/* Die Seiten der Vorschau stehen in einem Container: Die Seite rechnet ihre Größen in cqw, so ist sie verkleinert wie
+   gedruckt. Nicht die Vorschau selbst, denn deren cqw schließt die Bildlaufleiste ein: Die Seite wäre schmaler als
+   100cqw, Schrift und Linien im Verhältnis größer als die Tabs (die sich nach der Seitenbreite richten). */
+.els-sheet {
     container-type: inline-size;
 }
 
@@ -2204,10 +2205,6 @@ div.rh-where {
     opacity: .35;
 }
 
-.els-pattern .pgrid td[data-cell] {
-    cursor: pointer;
-}
-
 /* Akkordzeile über dem Raster: ein Feld je Rasterplatz, darf breiter als die Spalte sein */
 .pgrid .pgrid-chord-input {
     width: 2.6em;
@@ -2239,20 +2236,29 @@ div.rh-where {
     margin-bottom: .8rem;
 }
 
+/* So breit, dass drei Picking Patterns im 4/4-Takt (in Achteln) nebeneinander passen; der Platz für die
+   Scrollleiste ist immer frei, sonst bräche das dritte um, sobald sie erscheint. */
+.dialog:has(.pp-list) {
+    max-width: min(750px, 100%);
+}
+
 .pp-list {
     display: flex;
     flex-wrap: wrap;
     gap: .6rem;
     max-height: min(60vh, 520px);
     overflow: auto;
+    scrollbar-gutter: stable;
 }
 
+/* So breit wie das Raster: Der Hinweis darunter (Takte, Abschnitte) bricht um, statt die Karte zu verbreitern */
 .pp-item {
     display: flex;
     flex-direction: column;
     align-items: flex-start;
     gap: .3rem;
-    padding: .5rem .6rem;
+    width: min-content;
+    padding: .5rem;
     border: 1px solid var(--rule);
     border-radius: 6px;
     background: var(--card);

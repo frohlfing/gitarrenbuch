@@ -320,17 +320,15 @@ header p.sub {
     padding: .55rem .7rem;
 }
 
+/* Raster unten in der Karte: In einer Zeile gleich hoher Karten liegen die Zählzeiten auf einer Höhe */
 .pattern-card .pgrid {
     max-width: 100%;
+    margin-top: auto;
 }
 
 .pattern-list {
     align-items: stretch;
     padding-top: .5rem;
-}
-
-.pattern-card .pgrid {
-    margin-top: auto;
 }
 
 .pattern-filter {

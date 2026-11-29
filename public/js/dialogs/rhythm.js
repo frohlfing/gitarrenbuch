@@ -29,7 +29,7 @@ import {
 } from '../lib/notation.js';
 import {chordTimeline, deriveBar, fillBar, gripFor, similarity, slotCount,} from '../lib/patterns.js';
 import {editPattern} from './leadsheet.js';
-import {patternGridHtml} from '../ui/sheetview.js';
+import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
 import {countAt, rhythmHint, sectionParts} from '../lib/rhythmhint.js';
 
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
@@ -788,7 +788,11 @@ export class RhythmDialog {
                 warnings.length > 6 ? ` und ${warnings.length - 6} weitere` : ''}.</p>` : ''}
       </div>`;
         }).join('');
-        for (const [k, table] of [...this.box.querySelectorAll('table.pgrid')].entries()) table.dataset.rhRow = String(k);
+        // Das Raster als SVG wie im Leadsheet, anklickbar über ihre Trefferflächen; die Nummer des Rhythmus trägt sie.
+        for (const [k, table] of [...this.box.querySelectorAll('table.pgrid')].entries()) {
+            table.dataset.rhRow = String(k);
+            gridToSvg(/** @type {HTMLTableElement} */ (table));
+        }
         const n = this.rows.length;
         document.getElementById('rhCount').textContent = `${n} ${n === 1 ? 'Rhythmus' : 'Rhythmen'}`;
         (/** @type {HTMLButtonElement} */ (document.getElementById('rhMerge'))).disabled =
@@ -855,9 +859,9 @@ export class RhythmDialog {
             return;
         }
         const cell = /** @type {?HTMLElement} */ (target.closest('[data-cell]'));
-        const table = /** @type {?HTMLElement} */ (target.closest('table[data-rh-row]'));
-        if (!cell || !table) return;
-        const pattern = this.rows[Number(table.dataset.rhRow)].pattern;
+        const grid = /** @type {?Element} */ (target.closest('[data-rh-row]'));
+        if (!cell || !grid) return;
+        const pattern = this.rows[Number(grid.getAttribute('data-rh-row'))].pattern;
         pattern.strokes = editPattern(pattern, cell.dataset.cell, Number(cell.dataset.slot));
         this.changed = true;
         this.render();

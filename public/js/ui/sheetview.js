@@ -800,7 +800,7 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
 
 /**
  * Setzt das Blatt nach dem Layout und lässt es in view stehen (die Seiten als .ls-page; view muss ein Container
- * sein, siehe CSS .els-preview bzw. #lsPrint). Entschieden wird hier nichts mehr: Die Spalten kommen aus dem
+ * sein, siehe CSS .els-sheet bzw. #lsPrint). Entschieden wird hier nichts mehr: Die Spalten kommen aus dem
  * Layout. Gemessen wird nur, ob jede Seite auf ein DIN-A4-Blatt passt.
  * @param {HTMLElement} view Behälter
  * @param {LeadsheetParts} parts Seiten aus generateLeadsheet()
@@ -1096,7 +1096,7 @@ export async function printSongLeadsheet(alphaTab, tex, data, head) {
     markWip(score, sheet.wip);
     const chordCatalog = await loadChordCatalog().catch(() => null);
     // Unsichtbar, aber mit Breite und als Container: Die Seite rechnet in cqw, gemessen wird beim Setzen. Die Regeln
-    // der Vorschau (.els-preview, css/editor.css) gibt es auf der Playerseite nicht.
+    // der Vorschau (.els-sheet, css/editor.css) gibt es auf der Playerseite nicht.
     const view = document.createElement('div');
     view.style.cssText = 'position:absolute; left:-20000px; top:0; width:800px; visibility:hidden;'
         + ' container-type:inline-size;';
@@ -1105,6 +1105,7 @@ export async function printSongLeadsheet(alphaTab, tex, data, head) {
         layoutLeadsheet(view, generateLeadsheet(alphaTab, score, sheet, chordCatalog, head), sheet.layout);
         await fillSheetTabs(view, new SheetTabs(alphaTab), tex, sheet);
         fitTextPages(view, sheet.layout);
+        gridsToSvg(view);
         printLeadsheet(view, [head.artist, head.title].filter(Boolean).join(' - ') || 'Leadsheet');
     } finally {
         view.remove();
@@ -1147,6 +1148,196 @@ export function printLeadsheet(view, title) {
         img.addEventListener('error', done, {once: true});
     }))).then(ready);
     return box;
+}
+
+/**
+ * Ersetzt auf den gesetzten Seiten jedes Raster eines Patterns durch seine SVG (gridSvg()): So skalieren die Patterns
+ * wie die Tabs mit dem Blatt, in der Vorschau wie im Druck. Gesetzt wird das Raster dafür in Papiergröße (eine
+ * unsichtbare Seite, 210 mm breit): In der kleineren Vorschau rundet der Browser Schriftmaße und Grundlinien auf ganze
+ * Pixel, das stünde vergrößert auf dem Papier und hinge von der Breite der Vorschau ab. Als letzter Schritt nach
+ * fitTextPages(); deren Messung in der Vorschau weicht davon nur um Bruchteile eines Pixels ab.
+ * @param {HTMLElement} view Vorschau mit den gesetzten Seiten (.ls-page)
+ * @returns {void}
+ */
+export function gridsToSvg(view) {
+    const tables = /** @type {HTMLTableElement[]} */ ([...view.querySelectorAll('.ls-page table.pgrid')]);
+    if (!tables.length) return;
+    const paper = document.createElement('div');
+    paper.style.cssText = 'position:absolute; left:-20000px; top:0; width:210mm; container-type:inline-size;';
+    paper.innerHTML = '<div class="ls-page"></div>';
+    document.body.append(paper);
+    const page = /** @type {HTMLElement} */ (paper.firstElementChild);
+    try {
+        for (const table of tables) {
+            const copy = /** @type {HTMLTableElement} */ (table.cloneNode(true));
+            page.append(copy);
+            const svg = gridSvg(copy, page);
+            copy.remove();
+            if (svg) table.outerHTML = svg;
+        }
+    } finally {
+        paper.remove();
+    }
+}
+
+/** Bedienelemente im Raster (Akkordfelder, Mülleimer): Sie bleiben HTML und liegen über der SVG (gridToSvg()). */
+const GRID_CONTROLS = 'input, button, select, textarea';
+
+/**
+ * Ersetzt ein Raster außerhalb des Blatts durch seine SVG in px (gridSvg()): in den Dialogen "Patterns" und "Pattern
+ * auswählen" und zum Bearbeiten (Leadsheet-Editor, "Rhythmus ableiten"). Anklickbar bleibt es über die Trefferflächen der SVG (data-cell,
+ * data-slot wie in der Tabelle). Bedienelemente darin (Akkordfelder, Mülleimer) bleiben HTML: Sie kommen mit der SVG
+ * in einen Behälter (.pgrid .pgrid-box, damit ihre Regeln weiter greifen) und liegen an ihrer Stelle darüber.
+ * @param {HTMLTableElement} table gesetztes Raster (zu sehen)
+ * @returns {void}
+ */
+export function gridToSvg(table) {
+    const svg = gridSvg(table);
+    if (!svg) return;
+    const controls = [...table.querySelectorAll(GRID_CONTROLS)];
+    if (!controls.length) {
+        table.outerHTML = svg;
+        return;
+    }
+    const box = table.getBoundingClientRect();
+    const placed = controls.map(control => ({control, r: control.getBoundingClientRect()}));
+    const wrap = document.createElement('div');
+    wrap.className = 'pgrid pgrid-box';
+    wrap.innerHTML = svg;
+    for (const {control, r} of placed) {
+        Object.assign(/** @type {HTMLElement} */ (control).style, {
+            position: 'absolute', margin: '0', boxSizing: 'border-box',
+            left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+        });
+        wrap.append(control);
+    }
+    table.replaceWith(wrap);
+}
+
+/**
+ * Zeichnet ein gesetztes Raster eines Patterns (.pgrid, patternGridHtml()) als SVG nach. Gesetzt wird nichts neu:
+ * Lage und Größe jeder Zelle und jedes Zeichens, Schrift und Farbe kommen aus dem Raster, wie es auf der Seite steht.
+ * Übernommen werden Hintergrundfarben, Rahmen (Schlagstriche), einfarbige Verläufe (die Saitenlinien, an ihrer
+ * Position und in ihrer Größe) und die Texte (auch die Zeichen der Notenschrift) auf ihrer Grundlinie, nicht die
+ * Bedienelemente (GRID_CONTROLS). Nur die Finger auf den Saiten stehen genauer als gesetzt: mittig auf der Saite.
+ * Jede Zelle mit data-cell bekommt eine Trefferfläche (.pgrid-hit) mit ihren data-Attributen und ihrem Tooltip, unter
+ * der Zeichnung (die selbst keine Klicks annimmt). Klassen und data-Attribute der Tabelle trägt die SVG, so greifen
+ * Regeln für ihren Platz (z. B. margin-top: auto in einer Karte) weiter. Mit Seite ist die SVG in cqw so breit wie das
+ * Raster im Verhältnis zur Seite; im Druckbehälter (#lsPrint, Container in Papierbreite) wächst sie mit dem Blatt wie
+ * die Tabs. Ohne Seite so breit wie das Raster in px.
+ * @param {HTMLTableElement} table gesetztes Raster (nicht unbedingt zu sehen)
+ * @param {?HTMLElement} [page] Seite (.ls-page), auf der 100cqw gemessen wird
+ * @returns {string} SVG; leer, wenn das Raster nicht gesetzt ist (dann bleibt die Tabelle)
+ */
+function gridSvg(table, page = null) {
+    const box = table.getBoundingClientRect();
+    // 100cqw, gemessen auf der Seite (im Druckbehälter die Papierbreite).
+    let pageWidth = 0;
+    if (page) {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'all:unset; display:block; width:100cqw; height:0';
+        page.append(probe);
+        pageWidth = probe.getBoundingClientRect().width;
+        probe.remove();
+    }
+    if (!box.width || (page && !pageWidth)) return '';
+    const num = v => Number(v.toFixed(3));
+    const parts = [];
+    const rect = (x, y, width, height, fill) => {
+        if (width > 0 && height > 0) parts.push(`<rect x="${num(x)}" y="${num(y)}" width="${num(width)}" height="${
+            num(height)}" fill="${fill}"/>`);
+    };
+    const transparent = color => !color || color === 'transparent' || /rgba\(.*,\s*0\)$/.test(color);
+    const data = el => [...el.attributes].filter(a => a.name.startsWith('data-'))
+        .map(a => ` ${a.name}="${escapeHtml(a.value)}"`).join('');
+    const hits = [];
+    // Nur Bedienelemente im Raster bleiben weg, nicht eines, in dem das Raster steht (Knopf in "Pattern auswählen").
+    const inControl = el => {
+        const control = el?.closest(GRID_CONTROLS);
+        return !!control && table.contains(control);
+    };
+    // Finger genau mittig auf die Saite: die Mitte seiner x-Höhe auf die Mitte der Zelle (dort liegt die Saite). Beim
+    // Setzen rundet der Browser die Schriftmaße auf ganze Pixel, so stünde er je nach Größe bis zu .7px daneben; hier
+    // die ungerundeten Maße der Schrift. Um so viel rückt der Finger samt Hintergrund (je span: Verschiebung in px).
+    /** @type {Map<Element, number>} */
+    const shift = new Map();
+    const measure = document.createElement('canvas').getContext('2d');
+    for (const span of table.querySelectorAll('.pgrid-string td > span')) {
+        const cell = /** @type {HTMLElement} */ (span.parentElement).getBoundingClientRect();
+        const style = getComputedStyle(span);
+        const mark = document.createElement('span');
+        mark.style.cssText = 'all:unset; display:inline-block; width:0; height:0; vertical-align:baseline';
+        span.prepend(mark);
+        const baseline = mark.getBoundingClientRect().top;
+        mark.remove();
+        measure.font = `${style.fontWeight} 100px ${style.fontFamily}`;
+        const xHeight = measure.measureText('x').actualBoundingBoxAscent * parseFloat(style.fontSize) / 100;
+        shift.set(span, cell.top + cell.height / 2 + xHeight / 2 - baseline);
+    }
+    for (const el of [table, ...table.querySelectorAll('*')]) {
+        if (inControl(el)) continue;
+        // Nicht nach visibility: Beim Druck von der Playerseite ist das ganze Blatt unsichtbar gesetzt.
+        const style = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const x = r.left - box.left, y = r.top - box.top + (shift.get(el) ?? 0);
+        if (el instanceof HTMLElement && el.dataset.cell !== undefined) {
+            hits.push(`<rect class="pgrid-hit" x="${num(x)}" y="${num(y)}" width="${num(r.width)}" height="${
+                num(r.height)}" fill="transparent"${data(el)}>${el.title ? `<title>${escapeHtml(el.title)}</title>`
+                : ''}</rect>`);
+        }
+        if (!transparent(style.backgroundColor)) rect(x, y, r.width, r.height, style.backgroundColor);
+        // Einfarbiger Verlauf als Linie (Saiten): Größe und Lage aus background-size/-position (px oder Prozent).
+        const line = style.backgroundImage.match(/^linear-gradient\((rgba?\([^)]*\)), \1\)$/);
+        if (line) {
+            const [w, h] = style.backgroundSize.split(' ').map((v, i) => v.endsWith('%')
+                ? parseFloat(v) / 100 * (i ? r.height : r.width) : parseFloat(v));
+            const [px, py] = style.backgroundPosition.split(' ').map(v => v.endsWith('%') ? parseFloat(v) / 100 : 0);
+            rect(x + (r.width - w) * px, y + (r.height - h) * py, w, h, line[1]);
+        }
+        for (const side of ['Top', 'Right', 'Bottom', 'Left']) {
+            const width = parseFloat(style[`border${side}Width`]);
+            if (!width || style[`border${side}Style`] === 'none') continue;
+            const color = style[`border${side}Color`];
+            if (side === 'Top') rect(x, y, r.width, width, color);
+            if (side === 'Bottom') rect(x, y + r.height - width, r.width, width, color);
+            if (side === 'Left') rect(x, y, width, r.height, color);
+            if (side === 'Right') rect(x + r.width - width, y, width, r.height, color);
+        }
+    }
+    // Texte: links an ihrer Stelle, auf ihrer Grundlinie (gemessen an einer leeren Marke davor).
+    const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+    const texts = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.data.replace(/[\s​]/g, '') && !inControl(node.parentElement)) {
+            texts.push(/** @type {Text} */ (node));
+        }
+    }
+    for (const node of texts) {
+        const parent = /** @type {HTMLElement} */ (node.parentElement);
+        const style = getComputedStyle(parent);
+        // Ohne Leerraum an den Enden (im HTML zusammengefallen, in der SVG stünde er da).
+        const start = node.data.search(/[^\s​]/);
+        const text = node.data.slice(start).replace(/[\s​]+$/, '');
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + text.length);
+        const r = range.getBoundingClientRect();
+        if (!r.width) continue;
+        // Ohne die Regeln des Rasters (z. B. für .pgrid-string span), nur eine Marke auf der Grundlinie.
+        const mark = document.createElement('span');
+        mark.style.cssText = 'all:unset; display:inline-block; width:0; height:0; vertical-align:baseline';
+        parent.insertBefore(mark, node);
+        const baseline = mark.getBoundingClientRect().top + (shift.get(parent) ?? 0);
+        mark.remove();
+        parts.push(`<text x="${num(r.left - box.left)}" y="${num(baseline - box.top)}" font-family="${
+            escapeHtml(style.fontFamily)}" font-size="${style.fontSize}" font-weight="${style.fontWeight}" font-style="${
+            style.fontStyle}" fill="${style.color}" xml:space="preserve">${escapeHtml(text)}</text>`);
+    }
+    const width = page ? `${num(box.width / pageWidth * 100)}cqw` : `${num(box.width)}px`;
+    return `<svg class="pgrid-svg ${escapeHtml(table.className)}" viewBox="0 0 ${num(box.width)} ${num(box.height)
+        }" style="display:block; width:${width}; height:auto; overflow:visible" role="img"${data(table)
+        } xmlns="http://www.w3.org/2000/svg">${hits.join('')}<g pointer-events="none">${parts.join('')}</g></svg>`;
 }
 
 

@@ -421,23 +421,6 @@ a {
     .dialog-wide .close, .dialog-wide .ov-tools {
         display: none !important;
     }
-
-    /* Die Saitenlinien der Picking Patterns sind Hintergründe; ohne diese Angabe druckt der Browser sie nicht. */
-    .pgrid-string td:not(.pgrid-label) {
-        print-color-adjust: exact;
-        -webkit-print-color-adjust: exact;
-        background: linear-gradient(#666, #666) center / 100% 1px no-repeat !important;
-    }
-
-    .pgrid-string span {
-        print-color-adjust: exact;
-        -webkit-print-color-adjust: exact;
-        background: #fff !important;
-    }
-
-    .pgrid td.pgrid-beat {
-        border-left-color: #999;
-    }
 }
 
 @media (max-width: 520px) {
@@ -488,9 +471,10 @@ a {
 }
 
 /* Plektrum-Zeichen: Das Abwärtszeichen (Dach) ist nur zwei Drittel so hoch wie das Aufwärtszeichen (V). Im Raster der
-   Patterns hängen beide wie in alphaTab oben an einer Linie, auf den Knöpfen stehen sie um die Mitte, etwas größer. */
+   Patterns hängen beide wie in alphaTab oben an einer Linie (alphaTab setzt das Dach .176em höher), auf den Knöpfen
+   stehen sie um die Mitte, etwas größer. */
 .pgrid .smufl-pickdown {
-    top: -.167em;
+    top: -.176em;
 }
 
 .form-field .hint.hint-warn {
@@ -580,7 +564,8 @@ kbd {
     outline-offset: 2px;
 }
 
-/* Patterns als Raster (patternGridHtml() in ui/sheetview.js): Zählzeiten, Betonung, Anschläge bzw. Schritte, Finger */
+/* Patterns als Raster (patternGridHtml() in ui/sheetview.js): Zählzeiten, Betonung, Anschläge bzw. Schritte, Finger.
+   Gesetzt wird die Tabelle, zu sehen ist nur ihre SVG (gridSvg()): Die Regeln bestimmen Lage, Schrift und Farben. */
 .pgrid {
     border-collapse: collapse;
     font-size: .8rem;
@@ -617,9 +602,25 @@ kbd {
     padding-top: .15rem;
 }
 
+/* Unter den Plektrumzeichen etwas dichter: Die Zeile darüber ist zum Anklicken hoch (auf dem Blatt siehe player.css) */
+.pgrid-strum .pgrid-count td {
+    padding-top: 0;
+}
+
 .pgrid-strum .pgrid-token td {
     height: 1.7rem;
     vertical-align: middle;
+}
+
+/* Die Zeichen bestimmen die Höhe der Zeile nicht (sie ist fest): leer, Abschlag oder x gleich hoch, und alle stehen
+   gleich, wie groß die Zeile auch ist */
+.pgrid-strum .pgrid-token td > * {
+    line-height: 0;
+}
+
+/* Leere Zellen bekommen dieselbe Textzeile wie belegte */
+.pgrid-strum .pgrid-token td::after {
+    content: "\200b";
 }
 
 .pgrid-accent td {
@@ -628,9 +629,10 @@ kbd {
     height: 1rem;
 }
 
+/* Plektrumzeichen im Verhältnis zur Rasterschrift so groß wie in den Tabs: alphaTab zeichnet sie mit 75 % der
+   Notenschrift, auf dem Blatt 17,28 pt bei 8,5 pt Rasterschrift */
 .pgrid .smufl {
-    font-size: 30px;
-    pointer-events: none;
+    font-size: 2.033em;
 }
 
 .pgrid-token td {
@@ -646,29 +648,45 @@ kbd {
     font-size: .72rem;
 }
 
+/* Zeilenhöhe auf ganze Pixel gerundet, sonst stehen die Saitenlinien der SVG ungleich scharf (gridSvg()) */
 .pgrid-string td:not(.pgrid-label) {
-    height: 1.05rem;
+    position: relative;
+    height: round(1.05rem, 1px);
     padding: 0 .15rem;
     background: linear-gradient(var(--rule), var(--rule)) center / 100% 1px no-repeat;
 }
 
+/* Der Finger steht mittig in der Zelle, unabhängig von ihrer Schrift und Zeilenhöhe, und vergrößert sie nicht. Mittig
+   auf der Saite steht die Mitte der Kleinbuchstaben (halbe x-Höhe), nicht die der Schriftbox: In der Monospace-Schrift
+   liegt sie .085em tiefer (Ober- und Unterlänge .92/.25em, x-Höhe .5em), der Finger also so viel höher. */
 .pgrid-string span {
-    display: inline-block;
+    position: absolute;
+    left: 50%;
+    top: calc(50% - .085em);
+    transform: translate(-50%, -50%);
     min-width: .9rem;
     padding: 0 .1rem;
     background: var(--card);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-weight: 600;
     line-height: 1;
+    text-align: center;
 }
 
-/* Raster im Katalog-Formular: Zellen anklickbar (editPattern() in dialogs/leadsheet.js) */
-.pgrid-edit td[data-cell] {
+/* Bearbeitbares Raster als SVG (gridToSvg() in ui/sheetview.js): Trefferflächen der Zellen unter der Zeichnung
+   (editPattern() in dialogs/leadsheet.js) */
+.pgrid-hit {
     cursor: pointer;
 }
 
-.pgrid-edit td[data-cell]:hover {
-    background-color: var(--accent-soft);
+.pgrid-hit:hover {
+    fill: var(--accent-soft);
+}
+
+/* Behälter für SVG und Bedienelemente darüber (Akkordfelder, Mülleimer) */
+.pgrid-box {
+    position: relative;
+    width: fit-content;
 }
 
 .pgrid-edit.pgrid-strum .pgrid-token td {
@@ -686,16 +704,8 @@ kbd {
     font-size: .8rem;
 }
 
-.pgrid-preview {
-    min-height: 3.2rem;
-    padding: .3rem .4rem;
-    border: 1px dashed var(--rule);
-    border-radius: 6px;
-    overflow-x: auto;
-}
-
 .pgrid-mute {
-    font-size: 1.25rem;
+    font-size: 1.4em;
     font-weight: 600;
     line-height: 1;
 }
@@ -703,7 +713,7 @@ kbd {
 /* Gedämpft (×) oben bündig mit den Plektrumzeichen daneben */
 .pgrid-token .pgrid-mute {
     position: relative;
-    top: -.35em;
+    top: -.25em;
 }
 
 .mark-levels {

@@ -19,6 +19,8 @@ import {
     generateLeadsheet,
     layoutLeadsheet,
     fitTextPages,
+    gridsToSvg,
+    gridToSvg,
     patternGridHtml,
     printLeadsheet,
     sectionBars,
@@ -424,6 +426,11 @@ export class LeadsheetTab {
         <button type="button" role="tab" data-ls-action="listTab" data-ls-tab="${key}"
           aria-selected="${key === this.listTab}">${label}</button>`).join('')}</div>
       <div class="els-panel" role="tabpanel">${panels[this.listTab][1]()}</div>`;
+        // Die Raster der Patterns als SVG wie auf dem Blatt, anklickbar über ihre Trefferflächen (gridClick()); die
+        // Akkordfelder liegen darüber.
+        for (const table of list.querySelectorAll('.els-pattern table.pgrid')) {
+            gridToSvg(/** @type {HTMLTableElement} */ (table));
+        }
         (/** @type {HTMLElement} */ (list.querySelector('.els-panel'))).scrollTop = top;
         const instructions = /** @type {?HTMLTextAreaElement} */ (list.querySelector('[data-ls="instructions"]'));
         // Vorschau beim Tippen (übernommen wird beim Verlassen des Felds, ein Schritt für "Rückgängig").
@@ -436,29 +443,44 @@ export class LeadsheetTab {
     /**
      * Zeichnet die Vorschau rechts neu (generateLeadsheet(), layoutLeadsheet()), nur bei offenem Dialog; darunter
      * steht, ob das Blatt passt. Gemessen wird erst, wenn alphaTab die Tabs gezeichnet hat; bei mehreren Aufrufen gilt
-     * nur der Letzte.
+     * nur der Letzte. Bis das neue Blatt fertig ist, bleibt das vorige zu sehen.
      * @param {Partial<Sheet>} [draft] Angaben, die noch nicht übernommen sind (Anmerkung beim Tippen)
      * @returns {Promise<void>} fertig, wenn die Vorschau samt Tabs steht
      */
     async renderPreview(draft = {}) {
         const ed = this.editor;
         const tab = this.tab;
-        const view = /** @type {?HTMLElement} */ (tab?.querySelector('.els-preview'));
-        if (!view || !ed.score || !this.draft) return;
+        // Gesetzt wird in den Container der Seiten, gescrollt wird die Vorschau darum.
+        const view = /** @type {?HTMLElement} */ (tab?.querySelector('.els-sheet'));
+        const scroller = /** @type {?HTMLElement} */ (tab?.querySelector('.els-preview'));
+        if (!view || !scroller || !ed.score || !this.draft) return;
         const sheet = {...this.draft, ...draft};
-        const top = view.scrollTop;
+        const top = scroller.scrollTop;
         const song = findSong(ed.player.slug);
         const parts = generateLeadsheet(ed.alphaTab, ed.score, sheet, this.chordCatalog,
             {title: song?.title ?? '', artist: song?.artist ?? '', slug: ed.player.slug,
                 cover: song?.files.includes('cover') ? coverUrl(song) : ''});
         const run = this.previewRun = (this.previewRun ?? 0) + 1;
-        layoutLeadsheet(view, parts, sheet.layout);
-        this.sheetTabs ??= new SheetTabs(ed.alphaTab);
-        const filled = fillSheetTabs(view, this.sheetTabs, ed.tex, sheet);
-        view.scrollTop = top;
-        await filled;
-        if (run !== this.previewRun) return;
-        const fit = fitTextPages(view, sheet.layout);
+        // Gesetzt wird unsichtbar neben der Seite, gleich breit, und erst das fertige Blatt kommt in die Vorschau:
+        // Zwischenstände (das Bild, das das Einpassen gleich wieder herausnimmt, Text vor den Tabs) blitzen so nicht auf.
+        const stage = document.createElement('div');
+        stage.className = 'els-sheet';
+        stage.setAttribute('aria-hidden', 'true');
+        stage.style.cssText = `position:absolute; left:-20000px; top:0; width:${view.clientWidth}px;`;
+        document.body.append(stage);
+        /** @type {import('../ui/sheetview.js').TextFit} */
+        let fit;
+        try {
+            layoutLeadsheet(stage, parts, sheet.layout);
+            this.sheetTabs ??= new SheetTabs(ed.alphaTab);
+            await fillSheetTabs(stage, this.sheetTabs, ed.tex, sheet);
+            if (run !== this.previewRun) return;
+            fit = fitTextPages(stage, sheet.layout);
+            gridsToSvg(stage);
+            view.replaceChildren(...stage.childNodes);
+        } finally {
+            stage.remove();
+        }
         const capo = capoMismatch(ed.score);
         const warn = capo.length ? `Capo ungleich (${capo.map(c => `${c.track} ${c.capo}`).join(', ')}); auf dem Blatt `
             + 'steht der Capo der Akkordspur.' : '';
@@ -480,7 +502,7 @@ export class LeadsheetTab {
         ].filter(Boolean);
         cuts.innerHTML = notes.join(' · ');
         cuts.title = cuts.textContent;
-        view.scrollTop = top;
+        scroller.scrollTop = top;
     }
 
     /**
@@ -697,7 +719,7 @@ export class LeadsheetTab {
                 // Gedruckt wird die Vorschau, frisch gezeichnet.
                 // Erst drucken, wenn alphaTab die Tabs gezeichnet hat.
                 this.renderPreview().then(() => {
-                    const view = /** @type {?HTMLElement} */ (this.tab?.querySelector('.els-preview'));
+                    const view = /** @type {?HTMLElement} */ (this.tab?.querySelector('.els-sheet'));
                     const score = ed.score;
                     const song = findSong(ed.player.slug);
                     if (view && score) printLeadsheet(view, [song?.artist, song?.title].filter(Boolean).join(' - ') || 'Leadsheet');

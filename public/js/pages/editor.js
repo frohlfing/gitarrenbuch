@@ -1458,7 +1458,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 </div>
             </div>
             <div class="els-side">
-                <div class="els-preview" aria-label="Vorschau Leadsheet"><div class="ls-page"></div></div>
+                <div class="els-preview" aria-label="Vorschau Leadsheet"><div class="els-sheet"><div class="ls-page"></div></div></div>
                 <div class="els-cuts" aria-live="polite"></div>
             </div>
         `;

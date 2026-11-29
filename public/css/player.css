@@ -1226,14 +1226,6 @@
     padding: .05em .15em;
 }
 
-:is(.ls-page, .ls-size) .pgrid .smufl {
-    font-size: 2.6em;
-}
-
-:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td {
-    height: 1.9em;
-}
-
 /* Die Zeile für die Betonung steht in jedem Strumming Pattern (konstante Höhe), auch ohne Betonung */
 :is(.ls-page, .ls-size) .pgrid-accent td {
     height: 1.1em;
@@ -1247,18 +1239,20 @@
     content: "\200b";
 }
 
-/* Die Zeichen bestimmen die Höhe der Zeile nicht (sie ist fest, siehe oben): leer, Abschlag oder x gleich hoch */
-:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td > * {
-    line-height: 0;
-}
-
-/* Leere Zellen bekommen dieselbe Textzeile wie belegte */
-:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td::after {
-    content: "\200b";
-}
-
 :is(.ls-page, .ls-size) .pgrid-count td, :is(.ls-page, .ls-size) .pgrid-count td.pgrid-strong, :is(.ls-page, .ls-size) .pgrid-pick .pgrid-label {
     font-size: .9em;
+}
+
+/* Die Plektrumzeichen sitzen in der Mitte der Zeile: Die Höhe gibt 4 pt Abstand zur Betonung darüber und 4,87 pt Lücke
+   bis zu den Zählzeiten, so viel wie unter den Tabs (Liedtext bis Zählzeit) und unter einem Picking Pattern. */
+:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td {
+    height: 1.38em;
+}
+
+/* Zählzeiten unter einem Picking Pattern so weit unter dem Daumen p (Unterlänge) wie unter den Tabs unter dem Liedtext:
+   4,87 pt Lücke statt 2,00 pt, also 2,87 pt (.375em der Zählzeiten) mehr Innenabstand oben. */
+:is(.ls-page, .ls-size) .pgrid-pick .pgrid-count td {
+    padding-top: .425em;
 }
 
 /* Saiten wie in den Tabs: auf dem Papier 8,32 pt Abstand, Linie 0,75 pt in rgb(165,165,165) (alphaTab bei der Größe
@@ -1281,13 +1275,11 @@
     background: linear-gradient(#a5a5a5, #a5a5a5) center / 100% var(--ls-string-line) no-repeat;
 }
 
-/* Am Bildschirm auf ganze Pixel gerundet, sonst rundet er die Saitenlinien mal nach oben, mal nach unten und die
-   Abstände schwanken. Im Druck genau. */
-@media screen {
-    :is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label) {
-        height: round(var(--ls-string), 1px);
-        line-height: round(var(--ls-string), 1px);
-    }
+/* Die SVG (gridSvg()) übernimmt die Lage der Saiten aus dem Raster, auch für den Druck. Auf dem Blatt deshalb genau
+   wie die Tabs; im Dialog auf ganze Pixel gerundet, dort stehen die Linien am Bildschirm so gleich scharf. */
+.ls-size .pgrid-string td:not(.pgrid-label) {
+    height: round(var(--ls-string), 1px);
+    line-height: round(var(--ls-string), 1px);
 }
 
 /* Mittig statt an der Grundlinie: die kleinere Saitenbeschriftung würde die Zeile sonst höher schieben */
@@ -1299,13 +1291,6 @@
 
 :is(.ls-page, .ls-size) .pgrid-string td.pgrid-label {
     line-height: 1;
-}
-
-/* Der Finger ragt über die Zeile hinaus, ohne sie zu vergrößern (Rand nach außen so groß wie er selbst) */
-:is(.ls-page, .ls-size) .pgrid-string span {
-    line-height: 1;
-    vertical-align: middle;
-    margin-block: -.5em;
 }
 
 /* Finger in der Größe der Schrift (nicht in rem): breiter als die leere Spalte würde er sie verbreitern */
@@ -1322,10 +1307,6 @@
 /* Leere Zellen bekommen dieselbe Textzeile wie die mit Finger: Saitenzeilen leer oder belegt gleich hoch */
 :is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label)::after {
     content: "\200b";
-}
-
-:is(.ls-page, .ls-size) .pgrid-mute {
-    font-size: 1.4em;
 }
 
 .ls-tab h4.ls-pattern-h {
@@ -1429,7 +1410,9 @@
 }
 
 /* Zählzeiten unter den Tabs wie unter den Patterns (.pgrid-count): gleiche Schrift, Größe und Farbe. Die Größe in
-   Einheiten der Zeichnung, die auf dem Blatt auf etwa 62 % verkleinert steht. */
+   Einheiten der Zeichnung, die auf dem Blatt auf etwa 62 % verkleinert steht; px sind hier keine Bildschirmpixel, ein
+   Bruchteil ist also gewollt. */
+/*noinspection CssFloatPxLength*/
 .ls-at-count {
     font-family: inherit;
     font-size: 12.3px;
