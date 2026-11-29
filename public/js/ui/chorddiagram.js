@@ -17,7 +17,7 @@ const STRING_GAP = 16;
 const FRET_GAP = 20;
 
 /** Linker Rand (Platz für die Bundangabe). */
-const LEFT = 22;
+const LEFT = 26;
 
 /** Oberer Rand (Akkordname, Kennzeichen x und o). */
 const TOP = 40;
@@ -49,14 +49,14 @@ export function chordDiagramSvg(name, grip) {
         parts.push(`<line x1="${x(0)}" y1="${TOP + f * FRET_GAP}" x2="${x(strings - 1)}" y2="${TOP + f * FRET_GAP}" stroke-width="${w}"/>`);
     }
     if (first > 1) {
-        parts.push(`<text class="fret-label" x="${LEFT - 6}" y="${y(first) + 4}" text-anchor="end" font-size="11"
+        parts.push(`<text class="fret-label" x="${LEFT - 10}" y="${y(first) + 5}" text-anchor="end" font-size="14"
       fill="currentColor">${first}</text>`);
     }
     // Kennzeichen über dem Sattel, Barré, Fingerpunkte.
     frets.forEach((f, i) => {
-        if (f < 0) parts.push(`<text x="${x(i)}" y="${TOP - 6}" text-anchor="middle" font-size="12"
+        if (f < 0) parts.push(`<text x="${x(i)}" y="${TOP - 5}" text-anchor="middle" font-size="16"
       fill="currentColor">×</text>`);
-        if (f === 0) parts.push(`<circle cx="${x(i)}" cy="${TOP - 10}" r="4" fill="none"/>`);
+        if (f === 0) parts.push(`<circle cx="${x(i)}" cy="${TOP - 10}" r="5" fill="none"/>`);
     });
     // Barré (barreOf()): von der tiefsten Saite im Barré-Bund bis einschließlich der e-Saite.
     const barre = barreOf(frets);

@@ -411,18 +411,17 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   }],
   "tabs": [{ "from": 0, "to": 3, "track": "Picking", "label": "Intro" }],
   "cuts": [{ "from": 40, "to": 47, "text": "wiederholen und leiser werden" }],
-  "chords": { "G": false, "G*": true },
+  "chords": { "G": false },
   "links": [{ "label": "Original", "url": "https://www.youtube.com/watch?v=…", "qr": true }],
   "instructions": "Markdown",
   "sectionNotes": { "Chorus 3": "…Oh my little sister…" },
-  "layout": { 
-    "twoPages": true, 
-    "columns": false, 
-    "font": 12, 
-    "compactTabs": false, 
-    "smallChords": false,
+  "layout": {
+    "twoPages": true,
+    "columns": false,
+    "compactTabs": false,
     "tabCounts": false,
-    "mergeSections": true
+    "tabChords": true,
+    "tabLyrics": false
   },
   "barsPerRow": 4
 }
@@ -441,20 +440,22 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
  der Name der Spur, `label` die Beschriftung, wahlweise `subtitle` der Untertitel unter der Tab (Standard: `[]`).
 - `cuts`: Takte, die in "Text & Akkorde" nicht ausgeschrieben werden; an ihrer Stelle steht `text` (leer: nichts)
   (Standard: `[]`).
-- `chords`: Griffbilder, die von der Regel abweichen (`true` zeigen, `false` ausblenden) (Standard: `{}`).
+- `chords`: ausgeblendete Griffbilder (Akkordname → `false`); alle übrigen stehen auf dem Blatt (Standard: `{}`).
 - `links`: auf dem Blatt als QR-Code (`qr`, Standard `true`) oder als Text. Links ohne Adresse fallen beim Speichern
   weg (Standard: `[]`).
-- `sectionNotes`: Kommentar je Abschnitt, der wegen "Gleiche Abschnittsnamen nur einmal" nicht ausgeschrieben wird
-  (voller Name → Text, steht hinter "-/-") (Standard: `{}`).
+- `sectionNotes`: Kommentar je Abschnitt, der nicht ausgeschrieben wird, weil ein Abschnitt gleichen Namens schon
+  dasteht (voller Name → Text, steht hinter "-/-") (Standard: `{}`).
 - `instructions`: Hinweise zur Spielweise für Seite 1 (Markdown, höchstens 5000 Zeichen) (Standard: `""`).
-- `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Leadsheet-Editor):
+- `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Leadsheet-Editor, Reiter "Seite" und "Tabulatur"):
    - `twoPages`: zwei Seiten (Standard: `false`)
    - `columns`: Text zweispaltig (Standard: `false`)
-   - `font`: Schrift in pt, `12`, `11`, `10` oder `9` (Standard: `12`)
    - `compactTabs`: Tabs zusammenfassen (Standard: `false`)
-   - `smallChords`: Griffbilder klein (Standard: `false`)
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
-   - `mergeSections`: gleiche Abschnittsnamen nur einmal (-/-) (Standard: `true`)
+   - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
+   - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
+
+  Fest sind: Schrift 10 pt, gleiche Abschnittsnamen nur einmal (-/-), Griffbilder, Patterns und Tabs mittig,
+  Liedtext als Block mittig, Überschriften mit Linie über die ganze Breite.
 - `barsPerRow`: Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (1 bis 12) (Standard: `0`, Umbruch nur an
   den Abschnitten).
 
@@ -831,33 +832,36 @@ ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 
 #### Leadsheet-Editor (Toolbar)
 
-Seitenaufteilung bei zwei Seiten, der Reihe nach:
-1. Passt alles, steht die Spielanleitung auf Seite 1 und der Liedtext auf Seite 2.
-2. Ist Seite 1 zu voll, auf Seite 2 aber Platz, rutscht das letzte Element von Seite 1 (Bild, Taktfolge, Patterns,
-   Akkorde, Anmerkung) auf Seite 2 vor den Liedtext; reicht das nicht, das nächste, bis Seite 1 passt. Von der
-   Tabulatur rutscht jede Taktfolge einzeln, die Überschrift "Tabulatur" mit der ersten. Das Bild kommt zurück auf
-   Seite 1, wenn dort danach Platz ist.
-3. Ist der Liedtext zu lang für Seite 2, dient Seite 1 als Überlauf, sofern dort Platz ist (siehe unten, Schritt 1) –
-   aber nur, wenn nichts gerutscht ist: Der Liedtext beginnt immer nach der Tabulatur.
-4. Danach greifen die Maßnahmen des Einpassens.
+Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es nötig ist (fitTextPages() in
+`ui/sheetview.js`). Die Tabulatur bleibt immer stehen.
 
-Das Bild (Reiter "Info") ist ein Lückenfüller: Wird es eng, wird es kleiner, bis auf 20 % der Seitenbreite; passt es
-auch so nicht, fällt es weg (rote Warnung "Kein Platz für das Bild").
+1. Bei zwei Seiten: Passt alles, steht die Spielanleitung auf Seite 1 und der Liedtext auf Seite 2.
+2. Bei zwei Seiten: Ist Seite 1 zu voll, auf Seite 2 aber Platz, rutscht das letzte Element von Seite 1 (Bild,
+   Taktfolge, Patterns, Akkorde, Anmerkung) auf Seite 2 vor den Liedtext; reicht das nicht, das nächste, bis Seite 1
+   passt. Von der Tabulatur rutscht jede Taktfolge einzeln, die Überschrift "Tabulatur" mit der ersten. Das Bild kommt
+   zurück auf Seite 1, wenn dort danach Platz ist.
+3. Das Bild (Reiter "Seite") ist ein Lückenfüller: Passt eine Seite nicht oder bliebe unter dem Bild weniger Platz als
+   darüber, wird es in Schritten von 5 % kleiner, bis auf 20 % der Seitenbreite. Passt es so nicht auf Seite 1, kommt
+   es bei zwei Seiten ans Ende von Seite 2 (nach dem Liedtext) und wird dort genauso eingepasst; der Liedtext wird dafür
+   nie gekürzt. Passt es auch dort nicht, fällt es weg.
+4. Die Abstände zwischen den Teilen von Seite 1 werden knapp (0,6 statt 1,3 em).
+5. Nur bei zwei Seiten und wenn nichts gerutscht ist: Seite 1 dient als Überlauf, die ersten Abschnitte des Liedtexts
+   rücken unten auf Seite 1 (so wenige wie nötig). Der Liedtext beginnt immer nach der Tabulatur.
+6. Die letzten Verse stehen ohne Akkorde da, von hinten nach vorn; die erste behält sie immer.
+7. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos ("Solo", "Instrumental", "Interlude") und
+   Wiederholungen davon ("Chord -/-").
+8. Gekürzte Fassung: Verse fallen weg, von hinten (nie die erste); im Kopf des Blatts "(Gekürzte Fassung)".
 
-Einpassen: Passt "Text & Akkorde" nicht auf seine Seite (bei zwei Seiten Seite 2), versucht der Leadsheet-Editor:
-0. Die Abstände zwischen den Teilen von Seite 1 werden knapp (nur so lange es nötig ist).
-1. Nur bei zwei Seiten: Die ersten Abschnitte rücken unten auf Seite 1 (am unteren Rand, so wenige wie nötig).
-2. Die letzten Strophen stehen ohne Akkorde da, von hinten nach vorn; die erste behält sie immer. Hinweis links unten:
-   "Letzte Verse ohne Akkorde".
-3. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos ("Solo", "Instrumental", "Interlude") und
-   Wiederholungen davon ("Chord -/-"). Rote Warnung links unten, z. B. "Solo übersprungen".
-4. Gekürzte Fassung: Strophen fallen weg, von hinten (nie die erste). Rote Warnung "Verse 3 übersprungen", im Kopf des
-   Blatts "(Gekürzte Fassung)".
+Danach rücken Abschnitte, die nicht mehr auf Seite 1 müssen, wieder auf Seite 2, und die Abstände werden wieder
+üblich, wenn es damit passt. Steht der Text ganz auf Seite 2, werden die Abstände auf Seite 1 gleichmäßig größer (bis
+1,4 em), um ihren freien Platz zu nutzen. Steht das Bild als letztes auf seiner Seite, hat es oben und unten gleich
+viel Abstand.
 
-Danach rücken Abschnitte, die nicht mehr auf Seite 1 müssen, wieder auf Seite 2. Steht der Text ganz auf Seite 2,
-werden die Abstände auf Seite 1 gleichmäßig größer (höchstens doppelt so groß), um ihren freien Platz zu nutzen; mit
-"Manuell setzen" (Reiter "Seite") gilt der eingetragene Abstand fest. Die Maßnahmen stehen unten rechts in einer
-Zeile: rot "Übersprungen: Verse 3, Outro" (je Maßnahme der erste Abschnitt), sonst "Letzte Verse ohne Akkorde".
+Immer gilt: Von Abschnitten mit gleichem Namen (ohne Nummer) steht nur der erste ganz da, die übrigen gekürzt als
+"Name -/-", Verse ausgenommen. Kurze Taktfolgen stehen nebeneinander.
+
+Die Maßnahmen stehen unten rechts in einer Zeile: rot "Aufgrund Platzmangel ausgeblendet: Bild, Verse 3, Outro" (je
+Maßnahme der erste Abschnitt), sonst "Letzte Verse ohne Akkorde".
 
 #### Abschnitte vergleichen (Menü "Bereinigen")
 

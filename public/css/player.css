@@ -903,8 +903,8 @@
 }
 
 /* Seite DIN A4 (Breite : Höhe = 210 : 297), immer hell wie Papier; eine gestrichelte Linie zeigt das Seitenende.
-   Die Grundschrift --ls-pt in pt setzt das Einpassen (layoutLeadsheet() in ui/sheetview.js): Die Seite ist 595,28 pt breit,
-   1 pt also 0,168cqw; alle anderen Größen sind in em und wachsen mit. */
+   Grundschrift 10 pt: Die Seite ist 595,28 pt breit, 1 pt also 0,168cqw; alle anderen Größen sind in em und wachsen
+   mit. */
 .ls-page {
     --ink: #1b1b1b;
     --ink-soft: #666;
@@ -918,7 +918,7 @@
     padding: 6cqw 7cqw;
     background: #fff;
     color: var(--ink);
-    font-size: calc(var(--ls-pt) * .168cqw);
+    font-size: calc(10 * .168cqw);
     line-height: 1.3;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .25);
 }
@@ -1047,8 +1047,15 @@
     color: var(--ink);
 }
 
-.ls-small .ls-chords .chord-diagram {
-    width: 3.8em;
+/* Akkordname so groß wie die Überschriften der Patterns und Taktfolgen (h4.ls-pattern-h, .9em): in SVG-Einheiten,
+   das Griffbild ist 118 Einheiten breit (ui/chorddiagram.js). Er ragt ein wenig über das Griffbild hinaus. */
+.ls-chords .chord-diagram {
+    overflow: visible;
+    margin-top: .1em;
+}
+
+.ls-chords .chord-diagram .cd-name {
+    font-size: 21px; /* .9em × 118 / 5em */
 }
 
 /* Anmerkung: gleich unter dem Kopf */
@@ -1126,6 +1133,12 @@
 
 .ls-patterns-row .ls-pattern > :last-child {
     margin-top: auto;
+}
+
+/* Picking Pattern ohne eigene Überschrift: etwas Luft unter der gemeinsamen (die Saitenzeile e steht sonst knapp unter
+   der Linie). Als Innenabstand, damit das Raster in einer Reihe trotzdem unten bündig bleibt. */
+.ls-pattern:not(:has(> h4.ls-pattern-h)):has(> .pgrid-pick) {
+    padding-top: .2em;
 }
 
 /* Überschrift eines einzelnen Patterns, kleiner als die gemeinsame */
@@ -1245,78 +1258,31 @@
     margin-top: 0;
 }
 
-/* Probeweise Darstellung (ui/sheettest.js, Reiter "Seite"): je Feld eine Klasse auf der Seite, Werte als Variablen.
-   Hier die Standardwerte; layoutLeadsheet() in ui/sheetview.js setzt die eingegebenen inline auf die Seite. */
-.ls-page {
-    --t-chord-h: 6.5em;
-    --t-chord-name: 14;
-    --t-heading: 1em;
-    --t-head-gap: .25em;
-    --t-notes-gap: 1.3em;
-    --t-lyrics: 1em;
-    --t-title: 2.1em;
-    --t-artist: 1.25em;
-    --t-title-gap: 0em;
-    --t-footer: 9.5;
-}
-
-.ls-page.t-chord-h .ls-chords .chord-diagram {
-    width: auto;
-    height: var(--t-chord-h);
-}
-
-.ls-page.t-chord-name .chord-diagram .cd-name {
-    font-size: calc(var(--t-chord-name) * 1px);
-}
-
-.ls-page.t-heading h3.ls-h {
-    font-size: var(--t-heading);
-}
-
-.ls-page.t-heading-line h3.ls-chords-head, .ls-page.t-heading-line .ls-patterns > h3.ls-h,
-.ls-page.t-heading-line h3.ls-tabs-head {
+/* Überschriften über Akkorden, Patterns und Tabulatur: Linie über die ganze Breite, Abstand zum Inhalt darunter */
+.ls-page h3.ls-chords-head, .ls-page .ls-patterns > h3.ls-h, .ls-page h3.ls-tabs-head {
     border-bottom: 1px solid var(--ink);
     padding-bottom: .1em;
+    margin-bottom: 1em;
 }
 
-.ls-page.t-lyrics .ls-text {
-    font-size: var(--t-lyrics);
+/* Griffbilder, Patterns und Tabs mittig (die Überschriften bleiben links) */
+.ls-chords, .ls-patterns-row, .ls-tabs {
+    justify-content: center;
 }
 
-.ls-page.t-title .ls-head h1 {
-    font-size: var(--t-title);
+/* Text nach anderen Teilen (eine Seite, nach Gerutschtem oder als Überlauf unten auf Seite 1): etwas mehr Abstand */
+.ls-text-first, .ls-page > .ls-text-wrap:not(:first-child) {
+    padding-top: 1em;
 }
 
-.ls-page.t-artist .ls-artist {
-    font-size: var(--t-artist);
-}
-
-.ls-page.t-title-gap .ls-artist {
-    margin-top: var(--t-title-gap);
-}
-
-.ls-page.t-footer .ls-foot, .ls-page.t-footer .ls-date {
-    font-size: calc(var(--t-footer) * .168cqw);
-}
-
-.ls-page.t-head-gap h3.ls-chords-head, .ls-page.t-head-gap .ls-patterns > h3.ls-h,
-.ls-page.t-head-gap h3.ls-tabs-head {
-    margin-bottom: var(--t-head-gap);
-}
-
-/* Anmerkung: eigener Abstand über ihr und zum Teil danach (statt des allgemeinen Abstands) */
-.ls-page.t-notes-gap .ls-md, .ls-page.t-notes-gap .ls-md + * {
-    margin-top: var(--t-notes-gap);
-}
-
-/* Liedtext als Block mittig, die Zeilen darin weiter linksbündig */
-.ls-page.t-lyrics-center .ls-text {
+/* Liedtext als Block mittig, die Zeilen darin linksbündig; zweispaltig über die ganze Breite */
+.ls-text {
     width: fit-content;
     margin-inline: auto;
 }
 
-.ls-page.t-center .ls-chords, .ls-page.t-center .ls-patterns-row, .ls-page.t-center .ls-tabs {
-    justify-content: center;
+.ls-cols2 .ls-text {
+    width: auto;
 }
 
 /* Fußzeile mit dem Hinweis auf alphaTab und dessen offiziellem Logo statt des Vermerks unter jeder Zeichnung
@@ -1413,8 +1379,11 @@
     margin-bottom: .2em;
 }
 
+/* Akkorde über dem Text schwarz und fett statt dunkelrot: spart Farbe beim Drucken. */
 .ls-text .tv-chord {
     font-size: .9em;
+    color: #000;
+    font-weight: 700;
 }
 
 .ls-text .tv-line {
@@ -1489,6 +1458,10 @@
         margin: 0;
         padding: 0;
         background: #fff !important;
+    }
+
+    .ls-credit {
+        display: none;
     }
 }
 

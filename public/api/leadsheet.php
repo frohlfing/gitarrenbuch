@@ -220,22 +220,16 @@ function validate_leadsheet(array $data): array
 }
 
 /**
- * Layout ohne Angabe (wie DEFAULT_LAYOUT in js/lib/sheetmodel.js): eine Seite, einspaltig, 12 pt, gleiche Abschnitte
- * nur einmal.
- * @var array<string, bool|int>
+ * Layout ohne Angabe (wie DEFAULT_LAYOUT in js/lib/sheetmodel.js): eine Seite, einspaltig.
+ * @var array<string, bool>
  */
-const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'font' => 12, 'compactTabs' => false, 'smallChords' => false, 'tabCounts' => false, 'tabChords' => true, 'tabLyrics' => false, 'mergeSections' => true, 'gap' => 0];
-
-/**
- * Schriftgrößen des Blatts in pt (wie FONT_SIZES in js/lib/sheetmodel.js).
- * @var int[]
- */
-const LEADSHEET_FONTS = [12, 11, 10, 9];
+const LEADSHEET_LAYOUT = ['twoPages' => false, 'columns' => false, 'compactTabs' => false, 'tabCounts' => false,
+    'tabChords' => true, 'tabLyrics' => false];
 
 /**
  * Prüft das Layout aus einem Request; fehlende Angaben bekommen die Vorgabe.
  * @param mixed $layout Wert von "layout" im Body
- * @return array<string, bool|int|float> vollständiges Layout
+ * @return array<string, bool> vollständiges Layout
  */
 function leadsheet_layout(mixed $layout): array
 {
@@ -246,18 +240,12 @@ function leadsheet_layout(mixed $layout): array
         json_error(400, 'layout muss ein Objekt sein');
     }
     $result = LEADSHEET_LAYOUT;
-    foreach (LEADSHEET_LAYOUT as $key => $preset) {
+    foreach (array_keys(LEADSHEET_LAYOUT) as $key) {
         if (!array_key_exists($key, $layout)) {
             continue;
         }
         $value = $layout[$key];
-        // gap: Abstand in em, 0 automatisch, sonst ab 0,3 (wie GAP_RANGE in js/lib/sheetmodel.js).
-        $valid = match ($key) {
-            'font' => in_array($value, LEADSHEET_FONTS, true),
-            'gap' => (is_int($value) || is_float($value)) && ($value == 0 || $value >= 0.3),
-            default => is_bool($value),
-        };
-        if (!$valid) {
+        if (!is_bool($value)) {
             json_error(400, "layout.$key ist ungültig");
         }
         $result[$key] = $value;

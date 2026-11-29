@@ -1498,7 +1498,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         box.addEventListener('overlayshow', () => this.leadsheetTab.render());
         // Klicks ins Raster eines Patterns (die Zellen haben kein data-ls-action).
         box.addEventListener('click', e => this.leadsheetTab.gridClick(/** @type {HTMLElement} */ (e.target)));
-        // Überschrift und Untertitel der Taktfolgen zeigt die Vorschau schon beim Tippen.
+        // Text- und Zahlenfelder zeigt die Vorschau schon beim Tippen.
         box.addEventListener('input', e => this.leadsheetTab.typing(/** @type {HTMLElement} */ (e.target)));
         // Reiter schon beim Drücken merken: Übernimmt ein Feld dabei seine Eingabe, zeichnet das die Liste neu und der
         // Klick ginge verloren; so zeigt sie gleich den neuen Reiter.

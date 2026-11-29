@@ -1751,37 +1751,18 @@ div.rh-where {
     font-size: .85rem;
 }
 
-/* Kontrollkästchen über den Taktfolgen (Reiter "Tabs") */
+/* Kontrollkästchen über den Taktfolgen (Reiter "Tabulatur") */
 .els-layout + .els-tabs-list, .els-layout + .ebar-actions {
     margin-top: .8rem;
 }
 
-.els-layout select {
-    margin-left: .3rem;
-}
-
-/* Zahlenfelder unter "Seite" (Abstand, probeweise Darstellung) und beim Bild: schmal */
-.els-layout input[type=number], .els-image input[type=number] {
+/* Skalierung des Bilds: schmal */
+.els-image input[type=number] {
     width: 4.5em;
     margin: 0 .2rem 0 .3rem;
 }
 
-/* Abstand automatisch: Das Feld zeigt den Wert nur an */
-.els-layout input[type=number]:disabled {
-    color: var(--ink-soft);
-    background: var(--paper, #f4f4f4);
-}
-
-.els-layout .efield-check label {
-    margin-left: .6rem;
-}
-
-/* Standardwert hinter einem Feld: auf Höhe des Felds */
-.els-layout .efield-check .efield-hint {
-    margin: 0 0 0 .3rem;
-}
-
-/* Bild unter "Info": Dateiname mit Mülleimer, darunter Skalierung und Untertitel */
+/* Bild unter "Seite": Dateiname mit Mülleimer, darunter Skalierung und Untertitel */
 .els-image {
     display: flex;
     flex-direction: column;
@@ -1801,7 +1782,7 @@ div.rh-where {
 }
 
 .els-tab input[type=text], .els-tab input[type=number], .els-tab select, .els-list select, .els-skip input,
-.els-layout input[type=number], .els-image input {
+.els-image input {
     font: inherit;
     font-size: .85rem;
     padding: .25rem .4rem;
@@ -1849,6 +1830,16 @@ div.rh-where {
 }
 
 .els-list .ebar-actions {
+    margin-top: .5rem;
+}
+
+/* Knopf direkt unter einer Überschrift (Reiter "Seite": "+ Link", "+ Bild"): so nah wie das Feld unter "Anmerkung" */
+.els-list h4 + .ebar-actions {
+    margin-top: 0;
+}
+
+/* Kontrollkästchen unter einer Überschrift (Reiter "Seite": "Liedtext"): ohne Rahmen wirkt der Abstand sonst knapp */
+.els-list h4 + .els-layout {
     margin-top: .5rem;
 }
 

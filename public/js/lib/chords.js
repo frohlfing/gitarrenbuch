@@ -300,10 +300,3 @@ export function normalizeChords(alphaTab, score, chordCatalog, preferOwn = false
         for (const [beat, name] of beats) beat.chordId = name;
     }
 }
-
-/**
- * Gängige Akkorde (offene Akkorde und ihre 7er): Für sie gibt es auf dem Leadsheet kein Griffbild, außer der Song
- * greift sie anders als der Akkord-Katalog. Das Transponieren in notation.js nutzt sie nicht.
- */
-export const COMMON_CHORDS = ['C', 'D', 'E', 'G', 'A', 'Am', 'Dm', 'Em', 'C7', 'D7', 'E7', 'G7', 'A7', 'Am7', 'Dm7',
-    'Em7'];

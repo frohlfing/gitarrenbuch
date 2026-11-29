@@ -6,7 +6,6 @@
 
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
 import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
-import {COMMON_CHORDS} from '../lib/chords.js';
 import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabOnWip, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
@@ -16,7 +15,6 @@ import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
 import {escapeHtml} from '../lib/format.js';
 import {loadChordCatalog, uploadUrl} from '../lib/api.js';
-import {sheetTestStyle} from './sheettest.js';
 
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
 /** @typedef {import('../lib/patterns.js').DerivedPattern} DerivedPattern */
@@ -207,20 +205,18 @@ export function countGrid(mb, times) {
 
 /**
  * Griffbilder des Songs in der Reihenfolge des ersten Anschlags, mit der Entscheidung, ob sie auf das Blatt kommen.
- * Regel: Akkorde, die nicht gängig sind (COMMON_CHORDS), und gängige mit eigenem Griff (anders als der Standardgriff
- * des Katalogs, z. B. "G*" in "Kokain"); sheet.chords weicht davon ab.
+ * Regel: alle; sheet.chords weicht davon ab.
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben
  * @param {?import('../lib/chords.js').ChordCatalog} chordCatalog Akkord-Katalog (Standardgriff zuerst), null ohne
- * @returns {{name: string, grip: string, auto: boolean, shown: boolean}[]} auto: nach der Regel
+ * @returns {{name: string, grip: string, shown: boolean}[]}
  */
 export function sheetChords(score, sheet, chordCatalog) {
     // Ohne eigenen Griff in den Noten gilt der Standardgriff des Katalogs; ohne beides gibt es kein Griffbild.
     return buildTextModel(score).chords.flatMap(({name, grip}) => {
         const standard = chordCatalog?.[name.toLowerCase()]?.[0] ?? '';
         if (!grip && !standard) return [];
-        const auto = !COMMON_CHORDS.includes(name) || !!grip && !!standard && standard !== grip;
-        return [{name, grip: grip || standard, auto, shown: sheet.chords[name] ?? auto}];
+        return [{name, grip: grip || standard, shown: sheet.chords[name] ?? true}];
     });
 }
 
@@ -639,10 +635,9 @@ export function collapseSections(list, notes = {}) {
  * nach "Chorus 1"): Für sie bietet der Leadsheet-Editor einen Kommentar an (Sheet.sectionNotes).
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben für das Leadsheet
- * @returns {{name: string, like: string}[]} leer, wenn gleiche Abschnittsnamen ausgeschrieben werden
+ * @returns {{name: string, like: string}[]}
  */
 export function skippedSections(score, sheet) {
-    if (!sheet.layout.mergeSections) return [];
     const {skipped} = collapseSections(applyCuts(buildTextModel(score).sections, score, sheet.cuts));
     const seen = new Set();
     return skipped.filter(s => s.name.toLowerCase() !== s.like.toLowerCase() && !seen.has(s.name) && seen.add(s.name));
@@ -721,23 +716,22 @@ export function applyCuts(list, score, cuts) {
 }
 
 /**
- * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, auf Wunsch gleiche Abschnittsnamen nur
- * einmal (collapseSections()), ohne die ersetzten Takte (applyCuts()).
+ * "Text & Akkorde": als eigene Seite oder als Teil unter der Anleitung, gleiche Abschnittsnamen nur einmal
+ * (collapseSections()), ohne die ersetzten Takte (applyCuts()).
  * @param {Score} score Noten
  * @param {boolean} [own] eigene Seite: mit Titel und Interpret in der Fußzeile links
- * @param {boolean} [merge] gleiche Abschnittsnamen nur einmal ausschreiben
  * @param {SheetCut[]} [cuts] Takte, die durch einen Hinweis ersetzt sind
  * @param {Object<string, string>} [notes] Kommentar je nicht ausgeschriebenem Abschnitt (Sheet.sectionNotes)
  * @param {SongHead} [head] Titel und Interpret (aus song.json; ohne Angabe die der Noten)
  * @returns {{html: string, merged: {name: string, count: number}[]}}
  */
-export function renderLyricsPage(score, own = false, merge = true, cuts = [], notes = {}, head = {
+export function renderLyricsPage(score, own = false, cuts = [], notes = {}, head = {
     title: score.title,
     artist: score.artist
 }) {
     const model = buildTextModel(score);
     const sections = applyCuts(model.sections, score, cuts);
-    const {sections: list, merged} = merge ? collapseSections(sections, notes) : {sections, merged: []};
+    const {sections: list, merged} = collapseSections(sections, notes);
     const html = `${own ? `<div class="ls-foot"><strong>${escapeHtml(head.title || 'Ohne Titel')}</strong>${
         head.artist ? ` <span class="ls-soft">${escapeHtml(head.artist)}</span>` : ''}</div>` : ''}
     <div class="ls-text">${renderTextView({...model, sections: list})}</div>`;
@@ -794,7 +788,7 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
             head
         })
         + image + credit;
-    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
+    const text = renderLyricsPage(score, layout.twoPages, sheet.cuts, sheet.sectionNotes, head);
     // Datum klein unten rechts auf der letzten Seite.
     const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}</div>`;
     const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;
@@ -808,19 +802,16 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
 
 /**
  * Setzt das Blatt nach dem Layout und lässt es in view stehen (die Seiten als .ls-page; view muss ein Container
- * sein, siehe CSS .els-preview bzw. #lsPrint). Entschieden wird hier nichts mehr: Schrift, Spalten und Größe der
- * Griffbilder kommen aus dem Layout. Gemessen wird nur, ob jede Seite auf ein DIN-A4-Blatt passt.
+ * sein, siehe CSS .els-preview bzw. #lsPrint). Entschieden wird hier nichts mehr: Die Spalten kommen aus dem
+ * Layout. Gemessen wird nur, ob jede Seite auf ein DIN-A4-Blatt passt.
  * @param {HTMLElement} view Behälter
  * @param {LeadsheetParts} parts Seiten aus generateLeadsheet()
  * @param {SheetLayout} layout Layout aus den Angaben
  * @returns {number[]} je Seite ihre Länge in Seiten, wenn sie nicht passt (sonst 0)
  */
 export function layoutLeadsheet(view, parts, layout) {
-    // Probeweise Darstellung (Reiter "Seite", ui/sheettest.js): Klassen und CSS-Variablen auf jeder Seite.
-    const test = sheetTestStyle();
     view.innerHTML = parts.pages.map(p => `${p.label ? `<div class="ls-page-label">${escapeHtml(p.label)}</div>` : ''}
-    <div class="ls-page${layout.smallChords ? ' ls-small' : ''}${p.text && layout.columns ? ' ls-cols2' : ''}${test.classes}"
-      style="--ls-pt:${layout.font};${test.style}">${p.html}</div>`).join('');
+    <div class="ls-page${p.text && layout.columns ? ' ls-cols2' : ''}">${p.html}</div>`).join('');
     return measureLeadsheet(view);
 }
 
@@ -828,7 +819,7 @@ export function layoutLeadsheet(view, parts, layout) {
 const SOLO_GROUPS = /^(solo|instrumental|interlude)/;
 
 /** Abstand zwischen den Teilen des Blatts (--ls-gap in css/player.css) in em: üblich, knapp, höchstens. */
-const GAP = {normal: 1.3, tight: .6, max: 2.6};
+const GAP = {normal: 1.3, tight: .6, max: 1.4};
 
 /** Kleinste Breite des Bilds auf Seite 1 in % der Seite: Passt es auch so nicht, fällt es weg (fitTextPages()). */
 const IMAGE_MIN_WIDTH = 20;
@@ -855,9 +846,54 @@ function spreadGaps(page) {
     const free = pageHeight(page) - parseFloat(style.paddingBottom) - bottom - 4;
     if (free <= 0) return;
     const em = parseFloat(style.fontSize);
-    const extra = Math.min(free / parts.length, (GAP.max - GAP.normal) * em);
+    // Steht das Bild unten, zählt die Lücke unter ihm mit (centerImage() mittelt sie danach).
+    const image = /** @type {?HTMLElement} */ (page.querySelector(':scope > .ls-image'));
+    const count = parts.length + (imageFree(image) === null ? 0 : 1);
+    const extra = Math.min(free / count, (GAP.max - GAP.normal) * em);
     const cqw = pageHeight(page) / 141.43;
     page.style.setProperty('--ls-gap', `calc(${GAP.normal}em + ${(extra / cqw).toFixed(3)}cqw)`);
+}
+
+/**
+ * Steht das Bild als letztes auf seiner Seite, kommt es in die Mitte des freien Platzes: gleicher Abstand zum Teil
+ * darüber wie zur Fußzeile.
+ * @param {HTMLElement} view Behälter mit den gesetzten Seiten
+ * @returns {void}
+ */
+function centerImage(view) {
+    const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
+    const free = imageFree(image);
+    if (!image || free === null || free <= 0) return;
+    const above = parseFloat(getComputedStyle(image).marginTop);
+    const cqw = pageHeight(/** @type {HTMLElement} */ (image.closest('.ls-page'))) / 141.43;
+    image.style.marginTop = `${((above + free + IMAGE_SLACK) / 2 / cqw).toFixed(3)}cqw`;
+}
+
+/** Reserve unter dem Bild in Pixeln (Rundung), wie bei spreadGaps(). */
+const IMAGE_SLACK = 4;
+
+/**
+ * Freier Platz unter dem Bild bis zur Fußzeile, wenn es als letztes auf seiner Seite steht.
+ * @param {?HTMLElement} image Bild (.ls-image)
+ * @returns {?number} Pixel; null, wenn nach dem Bild noch etwas kommt
+ */
+function imageFree(image) {
+    const page = /** @type {?HTMLElement} */ (image?.closest('.ls-page'));
+    if (!image || !page) return null;
+    const flow = [...page.children].filter(el => getComputedStyle(el).position !== 'absolute');
+    if (flow.at(-1) !== image) return null;
+    return pageHeight(page) - parseFloat(getComputedStyle(page).paddingBottom) - (image.offsetTop + image.offsetHeight)
+        - IMAGE_SLACK;
+}
+
+/**
+ * Ob unter dem Bild so viel Platz bleibt wie darüber (sonst stünde es an der Fußzeile an).
+ * @param {HTMLElement} image Bild (.ls-image)
+ * @returns {boolean}
+ */
+function imageRoom(image) {
+    const free = imageFree(image);
+    return free === null || free >= parseFloat(getComputedStyle(image).marginTop);
 }
 
 /**
@@ -869,7 +905,6 @@ function spreadGaps(page) {
  * @property {string[]} cut weggelassene Strophen (gekürzte Fassung)
  * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (pageUnits())
  * @property {boolean} [image] das Bild ist weggefallen (kein Platz, auch nicht in der kleinsten Größe)
- * @property {number} [gap] Abstand zwischen den Teilen von Seite 1 in em, wie er am Ende gilt (gapEm())
  */
 
 /**
@@ -886,8 +921,7 @@ function spreadGaps(page) {
  * 4. Gekürzte Fassung: Strophen fallen weg, von hinten (nie die erste); im Kopf steht dann "(Gekürzte Fassung)".
  * Zum Schluss rücken Abschnitte, die nicht mehr auf Seite 1 müssen, zurück auf Seite 2; die übrigen stehen am unteren
  * Rand von Seite 1. Steht der Text ganz auf Seite 2, nutzen größere Abstände auf Seite 1 deren freien Platz
- * (spreadGaps()). Ist der Abstand von Hand gesetzt (layout.gap), gilt er fest. Erst aufrufen, wenn die Tabs
- * gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 frei ist.
+ * (spreadGaps()). Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 frei ist.
  * @param {HTMLElement} view Behälter mit den gesetzten Seiten
  * @param {SheetLayout} layout Layout aus den Angaben
  * @returns {TextFit}
@@ -900,16 +934,14 @@ export function fitTextPages(view, layout) {
     const own = layout.twoPages ? second : first;
     const text = own?.querySelector('.ls-text');
     if (!text) {
-        if (first) result.gap = gapEm(first);
+        centerImage(view);
         return result;
     }
     const fits = page => page.scrollHeight <= pageHeight(page) * FIT_SLACK;
-    // Von Hand gesetzter Abstand: gilt fest, das Einpassen ändert ihn nicht.
-    const fixed = layout.gap > 0;
     const setGap = value => first.style.setProperty('--ls-gap', value);
-    const resetGap = () => fixed ? setGap(`${layout.gap}em`) : first.style.removeProperty('--ls-gap');
+    const resetGap = () => first.style.removeProperty('--ls-gap');
     const done = () => {
-        result.gap = gapEm(first);
+        centerImage(view);
         return result;
     };
     resetGap();
@@ -952,18 +984,24 @@ export function fitTextPages(view, layout) {
             result.moved = (result.moved ?? 0) + 1;
         }
         alignTabTitles(view);
-        // Das Bild füllt nur Lücken: Ist es mitgerutscht und auf Seite 1 jetzt Platz, kommt es dorthin zurück (ans Ende).
+        // Das Bild füllt nur Lücken: Ist es mitgerutscht und auf Seite 1 jetzt Platz, kommt es dorthin zurück (ans Ende),
+        // sonst ans Ende von Seite 2 (nach dem Liedtext).
         const moved = /** @type {?HTMLElement} */ (own.querySelector(':scope > .ls-image'));
         if (moved) {
             first.append(moved);
-            if (!fits(first)) own.querySelector('.ls-text-wrap')?.before(moved);
+            if (!fits(first)) own.append(moved);
         }
     }
-    // Das Bild füllt nur eine Lücke: Wird es eng, wird es kleiner, bis IMAGE_MIN_WIDTH; passt es dann noch nicht,
-    // fällt es weg.
+    // Das Bild füllt nur eine Lücke: Wird es eng (auch wenn unter ihm weniger Platz bliebe als darüber), wird es
+    // kleiner, bis IMAGE_MIN_WIDTH. Passt es auf Seite 1 dann noch nicht, versucht es dasselbe bei zwei Seiten am Ende
+    // von Seite 2 (nach dem Liedtext, der dafür nie gekürzt wird); passt es auch dort nicht, fällt es weg.
     const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
-    for (let width = Number(image?.dataset.width); image && (!fits(own) || !fits(first)); width -= 5) {
-        if (width < IMAGE_MIN_WIDTH) {
+    const full = Number(image?.dataset.width);
+    for (let width = full; image && (!fits(own) || !fits(first) || !imageRoom(image)); width -= 5) {
+        if (width < IMAGE_MIN_WIDTH && layout.twoPages && image.parentElement !== own) {
+            own.append(image);
+            width = full;
+        } else if (width < IMAGE_MIN_WIDTH) {
             image.remove();
             result.image = true;
             break;
@@ -971,11 +1009,11 @@ export function fitTextPages(view, layout) {
         image.style.width = `${width}%`;
     }
     if (fits(own)) {
-        if (layout.twoPages && !fixed) spreadGaps(first);
+        if (layout.twoPages) spreadGaps(first);
         return done();
     }
     // 0. Knappe Abstände auf Seite 1.
-    if (!fixed) setGap(`${GAP.tight}em`);
+    setGap(`${GAP.tight}em`);
     const block = document.createElement('div');
     block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
     block.innerHTML = '<div class="ls-text"></div>';
@@ -1045,8 +1083,8 @@ export function fitTextPages(view, layout) {
     // Passt es auch mit dem üblichen Abstand, gilt der wieder (knapp nur, wenn es nötig ist); steht kein Text auf
     // Seite 1, nutzen größere Abstände ihren freien Platz.
     resetGap();
-    if (!fixed && (!fits(own) || !fits(first))) setGap(`${GAP.tight}em`);
-    else if (!fixed && layout.twoPages && !result.first) spreadGaps(first);
+    if (!fits(own) || !fits(first)) setGap(`${GAP.tight}em`);
+    else if (layout.twoPages && !result.first) spreadGaps(first);
     if (result.first) {
         // Abstand über dem Text bis zum unteren Rand, in cqw wie die Seite, damit er auch im Druck unten steht.
         const cqw = pageHeight(first) / 141.43;
@@ -1074,20 +1112,6 @@ function pageUnits(page) {
         }
     }
     return units;
-}
-
-/**
- * Abstand zwischen den Teilen von Seite 1, wie er gerade gesetzt ist (--ls-gap), in em der Seite.
- * @param {HTMLElement} page Seite 1
- * @returns {number} auf eine Nachkommastelle gerundet
- */
-function gapEm(page) {
-    const probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute; visibility:hidden; height:var(--ls-gap)';
-    page.append(probe);
-    const gap = probe.offsetHeight / parseFloat(getComputedStyle(page).fontSize);
-    probe.remove();
-    return Math.round(gap * 10) / 10;
 }
 
 /**
@@ -1230,6 +1254,9 @@ const MARK_COLOR = '#d32f2f';
 
 /** Zusätzlicher Abstand unter jeder Zeile für die Zählzeiten (px in der Zeichnung). */
 const COUNT_SPACE = 14;
+
+/** Zusätzlicher Abstand der Zählzeiten unter der Tab, wenn darüber der Liedtext steht (sonst berühren sie sich). */
+const LYRICS_COUNT_GAP = 6;
 
 /** Angaben über den Noten, die auf der Tab-Stelle nichts verloren haben (stehen im Kopf des Blatts). */
 const HIDDEN_ELEMENTS = ['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic',
@@ -1502,6 +1529,7 @@ export class SheetTabs {
         const width = options.width ?? RENDER_WIDTH;
         const plan = this.prepare(tex, tab, options);
         if (!plan) return '<p class="ls-soft">Keine Spur mit Saiten.</p>';
+        const lyrics = !!options.lyrics && !options.single;
         // Unsichtbar, aber mit Breite: alphaTab zeichnet nur in ein Element, das Platz einnimmt.
         const host = document.createElement('div');
         host.style.cssText = `position:absolute; left:-20000px; top:0; width:${width}px; visibility:hidden;`;
@@ -1517,7 +1545,7 @@ export class SheetTabs {
                 resources: {barNumberColor: plan.renumbered || options.single ? '#00000000' : '#666666'},
                 // Ein einzelner Takt füllt die Breite (sonst stünde er schmal links).
                 justifyLastSystem: !!options.single,
-                ...options.counts ? {systemPaddingBottom: 10 + COUNT_SPACE} : {},
+                ...options.counts ? {systemPaddingBottom: 10 + COUNT_SPACE + (lyrics ? LYRICS_COUNT_GAP : 0)} : {},
             },
             notation: {rhythmMode: 'ShowWithBars'},
         });
@@ -1529,7 +1557,7 @@ export class SheetTabs {
             if (options.single || !options.chords) {
                 api.settings.notation.elements.set(alphaTab.NotationElement.EffectChordNames, false);
             }
-            if (options.lyrics && !options.single) api.settings.notation.elements.set(alphaTab.NotationElement.EffectLyrics, true);
+            if (lyrics) api.settings.notation.elements.set(alphaTab.NotationElement.EffectLyrics, true);
             // Texte in der Schrift der Seite statt Georgia/Arial (wie im Player), Akkordnamen gerade und fett.
             const {Font, FontStyle, FontWeight} = alphaTab.model;
             const fonts = api.settings.display.resources.elementFonts;
@@ -1547,7 +1575,8 @@ export class SheetTabs {
                 });
                 api.renderScore(plan.score, [plan.track]);
             });
-            return this.compose(host, options.counts ? this.counts(api) : '', width);
+            const below = lyrics ? LYRICS_COUNT_GAP : 0;
+            return this.compose(host, options.counts ? this.counts(api, below) : '', width, below);
         } finally {
             api.destroy();
             host.remove();
@@ -1559,9 +1588,10 @@ export class SheetTabs {
      * @param {HTMLElement} host Behälter, in den alphaTab gezeichnet hat
      * @param {string} extra weitere SVG-Elemente (Zählzeiten)
      * @param {number} width Breite der Zeichnung
+     * @param {number} [below] zusätzlicher Abstand der Zählzeiten (counts())
      * @returns {string} SVG
      */
-    compose(host, extra, width) {
+    compose(host, extra, width, below = 0) {
         const box = host.getBoundingClientRect();
         let height = 0;
         let inner = '';
@@ -1586,7 +1616,7 @@ export class SheetTabs {
         const glyph = host.querySelector('svg .at');
         const size = glyph ? getComputedStyle(glyph).fontSize : '34px';
         // Platz für die Zählzeiten unter der letzten Zeile.
-        if (extra) height += COUNT_SPACE;
+        if (extra) height += COUNT_SPACE + below;
         return `<svg class="ls-at-svg" viewBox="0 0 ${width} ${Math.ceil(height)}" role="img" style="--at-glyph:${size}" xmlns="http://www.w3.org/2000/svg">${inner}${extra}</svg>`;
     }
 
@@ -1594,14 +1624,15 @@ export class SheetTabs {
      * Zählzeiten unter jeder Zeile: je Takt die Zeichen aus countGrid(), an der Stelle ihres Schlags; zwischen zwei
      * gezeichneten Schlägen gleichmäßig nach der Zeit verteilt.
      * @param {import('../../../types/alphatab').AlphaTabApi} api alphaTab nach dem Zeichnen
+     * @param {number} [below] zusätzlicher Abstand unter der Zeile (Platz für den Liedtext darüber)
      * @returns {string} SVG-Elemente
      */
-    counts(api) {
+    counts(api, below = 0) {
         const lookup = api.boundsLookup ?? api.renderer.boundsLookup;
         const score = api.score;
         let svg = '';
         for (const system of lookup?.staffSystems ?? []) {
-            const y = system.visualBounds.y + system.visualBounds.h + 9;
+            const y = system.visualBounds.y + system.visualBounds.h + 9 + below;
             for (const masterBar of system.bars) {
                 const bar = masterBar.bars[0];
                 if (!bar) continue;

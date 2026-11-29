@@ -65,7 +65,7 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @property {SheetPattern[]} patterns Patterns des Songs
  * @property {SheetTab[]} tabs Tab-Stellen
  * @property {SheetCut[]} cuts Takte, die in Text & Akkorde durch einen Hinweis ersetzt sind
- * @property {Object<string, boolean>} chords Griffbilder: Abweichungen von der Regel (Akkordname → zeigen)
+ * @property {Object<string, boolean>} chords ausgeblendete Griffbilder (Akkordname → false); die übrigen stehen auf dem Blatt
  * @property {SheetLink[]} links Links
  * @property {string} instructions Hinweise zur Spielweise (Markdown)
  * @property {?SheetImage} image Bild als Lückenfüller auf Seite 1; null ohne
@@ -82,31 +82,19 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
  * @typedef {Object} SheetLayout
  * @property {boolean} twoPages Spielanleitung und Text & Akkorde je auf einer eigenen Seite
  * @property {boolean} columns Text & Akkorde zweispaltig
- * @property {number} font Grundschrift in pt (einer aus FONT_SIZES)
  * @property {boolean} compactTabs Wiederholungen in den Tabs zusammenfassen (tabUnits())
- * @property {boolean} smallChords Griffbilder kleiner
  * @property {boolean} tabCounts Zählzeiten unter den Tabs
  * @property {boolean} tabChords Akkordnamen über den Tabs
  * @property {boolean} tabLyrics Liedtext unter den Tabs
- * @property {number} gap Abstand zwischen den Teilen von Seite 1 in em (GAP_RANGE); 0: automatisch (fitTextPages())
- * @property {boolean} mergeSections gleiche Abschnittsnamen nur einmal ausschreiben (collapseSections())
  */
 
-/** Wählbare Grundschrift auf dem Blatt in pt, größte zuerst (Überschriften und Akkorde sind relativ dazu). */
-export const FONT_SIZES = [12, 11, 10, 9];
-
 /**
- * Layout ohne Angabe: alles auf einer Seite, einspaltig, größte Schrift; gleiche Abschnitte stehen nur einmal da
- * (das verliert nichts und war schon immer so).
+ * Layout ohne Angabe: alles auf einer Seite, einspaltig.
  * @type {SheetLayout}
  */
 export const DEFAULT_LAYOUT = {
-    twoPages: false, columns: false, font: FONT_SIZES[0], compactTabs: false,
-    smallChords: false, tabCounts: false, tabChords: true, tabLyrics: false, mergeSections: true, gap: 0
+    twoPages: false, columns: false, compactTabs: false, tabCounts: false, tabChords: true, tabLyrics: false
 };
-
-/** Von Hand wählbarer Abstand (nach oben offen) zwischen den Teilen des Blatts in em (SheetLayout.gap). */
-export const GAP_RANGE = {min: .3, step: .1};
 
 /**
  * Bringt die Angaben in die feste Form (fehlende Felder leer, Tab-Stellen nach Takt sortiert).
@@ -169,10 +157,7 @@ export function normalizeSheet(data) {
     const layout = {...DEFAULT_LAYOUT};
     for (const [key, preset] of Object.entries(DEFAULT_LAYOUT)) {
         const value = data?.layout?.[key];
-        const valid = key === 'font' ? FONT_SIZES.includes(value)
-            : key === 'gap' ? value === 0 || value >= GAP_RANGE.min
-                : typeof value === typeof preset;
-        if (valid) layout[key] = value;
+        if (typeof value === typeof preset) layout[key] = value;
     }
     const wip = Array.isArray(data?.wip) ? [...new Set(data.wip.filter(n => typeof n === 'string' && n))] : [];
     const barsPerRow = Number.isInteger(data?.barsPerRow) && data.barsPerRow > 0 ? data.barsPerRow : 0;

@@ -9,7 +9,7 @@
 
 import * as edit from '../lib/notation.js';
 import {hasStrings, isWip, parseScore, trackName} from '../lib/notation.js';
-import {FONT_SIZES, GAP_RANGE, sectionGroup, sections, tabTrack} from '../lib/sheetmodel.js';
+import {sectionGroup, sections, tabTrack} from '../lib/sheetmodel.js';
 import {
     barCellHtml,
     capoMismatch,
@@ -36,7 +36,6 @@ import {findSong} from '../lib/songs.js';
 import {creditHtml} from '../ui/credit.js';
 import {escapeHtml} from '../lib/format.js';
 import {svgIcon} from '../ui/icons.js';
-import {saveSheetTest, sheetTestHtml} from '../ui/sheettest.js';
 import {openUploads} from './uploads.js';
 
 /** Endungen der Bilder, die als Bild auf das Blatt können (Sheet.image). */
@@ -139,8 +138,8 @@ export class LeadsheetTab {
         this.chordCatalog = null;
 
         /**
-         * Gewählter Reiter links: Seite, Tabs, Griffbilder, Strumming, Picking oder Info.
-         * @type {'page'|'tabs'|'chords'|'strumming'|'picking'|'notes'}
+         * Gewählter Reiter links: Seite, Akkorde, Strumming, Picking oder Tabulatur.
+         * @type {'page'|'chords'|'strumming'|'picking'|'tabs'}
          */
         this.listTab = 'page';
 
@@ -150,13 +149,7 @@ export class LeadsheetTab {
          */
         this.draft = null;
 
-        /**
-         * Abstand zwischen den Teilen von Seite 1, den das Einpassen zuletzt gewählt hat (em, für das Feld "Abstand").
-         * @type {string}
-         */
-        this.autoGap = '';
-
-        /** Zeitgeber für die Vorschau beim Tippen in Überschrift oder Untertitel einer Taktfolge (typing()). */
+        /** Zeitgeber für die Vorschau beim Tippen in einem Feld (typing()). */
         this.typingTimer = 0;
 
         /** Zeitgeber für die Vorschau beim Tippen der Anmerkung. */
@@ -188,6 +181,18 @@ export class LeadsheetTab {
         if (!this.draft) return;
         fn(this.draft);
         this.render();
+    }
+
+    /**
+     * Ändert den Entwurf aus einem Textfeld und zeichnet nur die Vorschau neu: Das Feld zeigt den Wert schon, und eine
+     * neu gezeichnete Liste schluckte den Klick ins nächste Feld (change kommt erst, wenn der Fokus schon weg ist).
+     * @param {function(Sheet): *} fn Änderung; darf den Entwurf direkt ändern
+     * @returns {void}
+     */
+    changeText(fn) {
+        if (!this.draft) return;
+        fn(this.draft);
+        void this.renderPreview();
     }
 
     /**
@@ -322,8 +327,7 @@ export class LeadsheetTab {
             `;
         }).join('');
         const chords = sheetChords(score, sheet, this.chordCatalog).map(c => `
-            <label class="els-chord${c.shown ? '' : ' els-off'}" title="${c.auto ? 'Selten oder eigener Griff: vorgeschlagen'
-                : 'Gängiger Akkord: nicht vorgeschlagen'}">
+            <label class="els-chord${c.shown ? '' : ' els-off'}">
             ${chordDiagramSvg(c.name, c.grip)}
             <input type="checkbox" data-ls="chordShown" data-ls-chord="${escapeHtml(c.name)}"${c.shown ? ' checked' : ''} aria-label="Griffbild ${escapeHtml(c.name)} auf dem Blatt">
             </label>
@@ -346,18 +350,6 @@ export class LeadsheetTab {
             <div class="els-layout">
                 ${check('twoPages', 'Auf 2 Seiten drucken', 'Seite 1 Spielanleitung, Seite 2 Text & Akkorde; sonst alles auf einer')}
                 ${check('columns', 'Text zweispaltig', 'Text & Akkorde in zwei Spalten')}
-                ${check('smallChords', 'Griffbilder klein', 'Griffbilder kleiner zeichnen')}
-                ${check('mergeSections', 'Gleiche Abschnittsnamen nur einmal', 
-                'Bei Abschnitte mit gleichen Namen (lfd. Nummer nicht berücksichtigt)\nwird nur der erste vollständig gezeigt, die restlichen mit -/- gekürzt,\nausgenommen Verse.')}
-                <label class="efield-check" title="Grundschrift auf dem Blatt">Schrift
-                    <select data-ls="layout" data-ls-key="font">${FONT_SIZES.map(pt => `<option value="${pt}"${
-                        pt === sheet.layout.font ? ' selected' : ''}>${pt} pt</option>`).join('')}</select></label>
-                <div class="efield-check" title="Abstand zwischen den Teilen von Seite 1 (Anmerkung, Akkorde, Patterns, Tabs) in em; sonst automatisch nach dem freien Platz">Abstand
-                    <input type="number" class="els-gap" data-ls="layout" data-ls-key="gap" min="${GAP_RANGE.min}"
-                      step="${GAP_RANGE.step}" value="${sheet.layout.gap || this.autoGap}"
-                      aria-label="Abstand in em"${sheet.layout.gap ? '' : ' disabled'}> em
-                    <label><input type="checkbox" data-ls="gapManual"${sheet.layout.gap ? ' checked' : ''}> Manuell setzen</label>
-                </div>
             </div>
         `;
         // Kommentar zu jedem Abschnitt, der nicht ausgeschrieben wird und anders heißt als der ausgeschriebene.
@@ -371,43 +363,17 @@ export class LeadsheetTab {
         // Je Teil ein Reiter; nur sein Inhalt rollt, die Liste selbst nicht (sonst zwei Scrollleisten übereinander).
         const panels = {
             page: ['Seite', () => `
-      ${layout}
-      ${skipped ? `<h4>Nicht ausgeschriebene Abschnitte</h4><div class="els-skips">${skipped}</div>` : ''}
-      <h4>Probeweise Darstellung</h4>
-      <p class="efield-hint">Zum Ausprobieren, für alle Songs in diesem Browser; leer: wie üblich.</p>
-      <div class="els-layout">${sheetTestHtml()}</div>`],
-            tabs: ['Tabs', () => `
-      <div class="els-layout">
-        ${check('compactTabs', 'Wiederholungen zusammenfassen', 'Gleiche Takte direkt hintereinander nur einmal, mit '
-            + 'Wiederholungszeichen')}
-        ${check('tabCounts', 'Zählzeiten unter den Tabs', '1 + 2 + … unter den Notenhälsen der Tabs')}
-        ${check('tabChords', 'Mit Akkorden', 'Akkordnamen über den Tabs, aus allen Spuren')}
-        ${check('tabLyrics', 'Mit Liedtext', 'Liedtext unter den Tabs, aus der Textspur')}
-      </div>
-      ${tabs ? `<div class="els-tabs-list">${tabs}</div>` : ''}
-      <div class="ebar-actions">
-        <button type="button" class="ebtn ebtn-text" data-ls-action="tabAdd"
-          title="Neue Taktfolge als Tab auf dem Blatt (anschließend an die letzte)">+ Taktfolge</button>
-      </div>`],
-            chords: ['Griffbilder', () => `
-      ${chords ? `<div class="els-chords">${chords}</div>` : '<p class="efield-hint">Der Song hat keine Akkorde mit '
-            + 'Griff.</p>'}`],
-            strumming: [`Strumming${patternCount('strumming') ? ` <span class="efield-hint">${patternCount('strumming')}</span>` : ''}`,
-                () => patternPanel('strumming')],
-            picking: [`Picking${patternCount('picking') ? ` <span class="efield-hint">${patternCount('picking')}</span>` : ''}`,
-                () => patternPanel('picking')],
-            notes: ['Info', () => `
-      <h4>Links</h4>
+      <h4>Anmerkung</h4>
+      <textarea data-ls="instructions" rows="5" spellcheck="true" aria-label="Anmerkung" placeholder="Markdown"
+        title="# Überschrift, **fett**, *kursiv*, - Aufzählung, 1. Liste, [Link](https://…)"
+        >${escapeHtml(sheet.instructions)}</textarea>
+      <h4>QR-Code</h4>
       ${links}
       <div class="ebar-actions">
         <button type="button" class="ebtn ebtn-text" data-ls-action="linkAdd">+ Link</button>
         ${youtube && !sheet.links.some(l => l.url === youtube) ? `<button type="button" class="ebtn ebtn-text"
           data-ls-action="linkYoutube" title="${escapeHtml(youtube)}">+ YouTube-Link aus den Stammdaten</button>` : ''}
       </div>
-      <h4>Anmerkung</h4>
-      <textarea data-ls="instructions" rows="5" spellcheck="true" aria-label="Anmerkung" placeholder="Markdown"
-        title="# Überschrift, **fett**, *kursiv*, - Aufzählung, 1. Liste, [Link](https://…)"
-        >${escapeHtml(sheet.instructions)}</textarea>
       <h4>Bild</h4>
       ${sheet.image ? `<div class="els-image">
         <div class="els-image-row">
@@ -421,7 +387,30 @@ export class LeadsheetTab {
       </div>` : `<div class="ebar-actions">
         <button type="button" class="ebtn ebtn-text" data-ls-action="imageAdd"
           title="Ein Bild aus den Uploads als Lückenfüller auf Seite 1 vor dem Liedtext">+ Bild</button>
-      </div>`}`],
+      </div>`}
+      ${skipped ? `<h4>Nicht ausgeschriebene Abschnitte</h4><div class="els-skips">${skipped}</div>` : ''}
+      <h4>Liedtext</h4>
+      ${layout}`],
+            chords: ['Akkorde', () => `
+      ${chords ? `<div class="els-chords">${chords}</div>` : '<p class="efield-hint">Der Song hat keine Akkorde mit '
+            + 'Griff.</p>'}`],
+            strumming: [`Strumming${patternCount('strumming') ? ` <span class="efield-hint">${patternCount('strumming')}</span>` : ''}`,
+                () => patternPanel('strumming')],
+            picking: [`Picking${patternCount('picking') ? ` <span class="efield-hint">${patternCount('picking')}</span>` : ''}`,
+                () => patternPanel('picking')],
+            tabs: ['Tabulatur', () => `
+      <div class="els-layout">
+        ${check('compactTabs', 'Wiederholungen zusammenfassen', 'Gleiche Takte direkt hintereinander nur einmal, mit '
+            + 'Wiederholungszeichen')}
+        ${check('tabCounts', 'Zählzeiten unter den Tabs', '1 + 2 + … unter den Notenhälsen der Tabs')}
+        ${check('tabChords', 'Mit Akkorden', 'Akkordnamen über den Tabs, aus allen Spuren')}
+        ${check('tabLyrics', 'Mit Liedtext', 'Liedtext unter den Tabs, aus der Textspur')}
+      </div>
+      ${tabs ? `<div class="els-tabs-list">${tabs}</div>` : ''}
+      <div class="ebar-actions">
+        <button type="button" class="ebtn ebtn-text" data-ls-action="tabAdd"
+          title="Neue Taktfolge als Tab auf dem Blatt (anschließend an die letzte)">+ Taktfolge</button>
+      </div>`],
         };
         const top = list.querySelector('.els-panel')?.scrollTop ?? 0;
         list.innerHTML = `
@@ -430,19 +419,6 @@ export class LeadsheetTab {
           aria-selected="${key === this.listTab}">${label}</button>`).join('')}</div>
       <div class="els-panel" role="tabpanel">${panels[this.listTab][1]()}</div>`;
         (/** @type {HTMLElement} */ (list.querySelector('.els-panel'))).scrollTop = top;
-        // Leere Zahlenfelder: Pfeile (Knopf oder Taste) zählen vom Standardwert im Platzhalter aus, nicht von 0.
-        for (const field of /** @type {NodeListOf<HTMLInputElement>} */ (list.querySelectorAll('input[type=number]'))) {
-            const fromDefault = () => {
-                if (field.value === '' && field.placeholder) field.value = field.placeholder;
-            };
-            // Nur auf den Pfeilknöpfen (rechter Rand), nicht beim Klick ins Feld.
-            field.addEventListener('pointerdown', e => {
-                if (e.offsetX > field.clientWidth - 20) fromDefault();
-            });
-            field.addEventListener('keydown', e => {
-                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') fromDefault();
-            });
-        }
         const instructions = /** @type {?HTMLTextAreaElement} */ (list.querySelector('[data-ls="instructions"]'));
         // Vorschau beim Tippen (übernommen wird beim Verlassen des Felds, ein Schritt für "Rückgängig").
         instructions?.addEventListener('input', () => {
@@ -477,10 +453,6 @@ export class LeadsheetTab {
         await filled;
         if (run !== this.previewRun) return;
         const fit = fitTextPages(view, sheet.layout);
-        // Der Abstand, den das Einpassen gewählt hat, steht im leeren Feld "Abstand" (Reiter "Seite").
-        this.autoGap = fit.gap ? String(fit.gap) : '';
-        const gapField = /** @type {?HTMLInputElement} */ (tab.querySelector('[data-ls-key="gap"]'));
-        if (gapField?.disabled) gapField.value = this.autoGap;
         const capo = capoMismatch(ed.score);
         const warn = capo.length ? `Capo ungleich (${capo.map(c => `${c.track} ${c.capo}`).join(', ')}); auf dem Blatt `
             + 'steht der Capo der Akkordspur.' : '';
@@ -488,11 +460,11 @@ export class LeadsheetTab {
         // Maßnahme der erste Abschnitt: Strophen vor Abschnitten ohne Text), sonst ob Strophen ohne Akkorde sind.
         // Seite 1 als Überlauf ist kein Hinweis wert.
         const cuts = /** @type {HTMLElement} */ (tab.querySelector('.els-cuts'));
-        const skipped = [fit.cut[0], fit.skipped[0]].filter(Boolean);
+        const hidden = [fit.image ? 'Bild' : '', fit.cut[0], fit.skipped[0]].filter(Boolean);
         const notes = [
             warn ? `<span class="edit-warn">${escapeHtml(warn)}</span>` : '',
-            fit.image ? '<span class="edit-warn">Kein Platz für das Bild</span>' : '',
-            skipped.length ? `<span class="edit-warn">Übersprungen: ${escapeHtml(skipped.join(', '))}</span>`
+            hidden.length
+                ? `<span class="edit-warn">Aufgrund Platzmangel ausgeblendet: ${escapeHtml(hidden.join(', '))}</span>`
                 : fit.plain.length ? 'Letzte Verse ohne Akkorde' : '',
         ].filter(Boolean);
         cuts.innerHTML = notes.join(' · ');
@@ -509,29 +481,65 @@ export class LeadsheetTab {
     pickListTab(target) {
         const button = /** @type {?HTMLElement} */ (target.closest('[data-ls-action="listTab"]'));
         if (!button || button.dataset.lsTab === this.listTab) return;
-        this.listTab = /** @type {'page'|'tabs'|'chords'|'strumming'|'picking'|'notes'} */ (button.dataset.lsTab);
+        this.listTab = /** @type {'page'|'chords'|'strumming'|'picking'|'tabs'} */ (button.dataset.lsTab);
         const panel = this.tab?.querySelector('.els-panel');
         if (panel) panel.scrollTop = 0;
     }
 
     /**
-     * Tastenschlag in Überschrift oder Untertitel einer Taktfolge, der Überschrift eines Patterns oder dem Untertitel
-     * des Bilds: gleich in den Entwurf und kurz danach in die Vorschau (die Liste links bleibt, wie sie ist; übernommen
-     * wird beim Verlassen des Felds wie sonst, apply()).
+     * Tastenschlag in einem Text- oder Zahlenfeld (Überschriften, Untertitel, Links, Anmerkungen der Abschnitte,
+     * Akkorde über dem Pattern, Bildgröße): gleich in den Entwurf und kurz danach in die Vorschau. Die Liste links
+     * bleibt, wie sie ist; übernommen wird beim Verlassen des Felds wie sonst (apply()). Ausgenommen sind Felder, deren
+     * Eingabe erst ganz gelesen werden muss (Takte der Taktfolge, Anschläge des Patterns).
      * @param {HTMLElement} input Feld
      * @returns {void}
      */
     typing(input) {
-        if (!(input instanceof HTMLInputElement)) return;
-        const [list, field] = {
-            tabLabel: ['tabs', 'label'], tabSubtitle: ['tabs', 'subtitle'], patternWhen: ['patterns', 'when'],
-            imageCaption: ['image', 'caption']
-        }[input.dataset?.ls ?? ''] ?? [];
-        /** @type {?Object<string, *>} Taktfolge, Pattern oder Bild im Entwurf */
-        const item = list === 'image' ? this.draft?.image
-            : list ? this.draft?.[list][Number(input.dataset.lsIndex)] : null;
-        if (!item) return;
-        item[field] = input.value.trim();
+        if (!(input instanceof HTMLInputElement) || !this.draft) return;
+        const draft = this.draft;
+        const k = Number(input.dataset.lsIndex);
+        const value = input.value.trim();
+        switch (input.dataset.ls) {
+            case 'tabLabel':
+                if (draft.tabs[k]) draft.tabs[k].label = value;
+                break;
+            case 'tabSubtitle':
+                if (draft.tabs[k]) draft.tabs[k].subtitle = value;
+                break;
+            case 'patternWhen':
+                if (draft.patterns[k]) draft.patterns[k].when = value;
+                break;
+            case 'imageCaption':
+                if (draft.image) draft.image.caption = value;
+                break;
+            case 'imageWidth':
+                if (!draft.image || !(Number(value) >= 10)) return;
+                draft.image.width = Math.min(100, Number(value));
+                break;
+            case 'linkLabel':
+            case 'linkUrl':
+                if (draft.links[k]) draft.links[k][input.dataset.ls === 'linkLabel' ? 'label' : 'url'] = value;
+                break;
+            case 'sectionNote': {
+                const name = input.dataset.lsSection ?? '';
+                if (value) draft.sectionNotes[name] = value;
+                else delete draft.sectionNotes[name];
+                break;
+            }
+            case 'patternChord': {
+                const at = Number(input.closest('[data-ls-pattern]')?.getAttribute('data-ls-pattern'));
+                const line = Number(input.dataset.lsLine);
+                const slot = Number(input.dataset.lsSlot);
+                const lines = draft.patterns[at]?.chords;
+                if (!lines?.[line]) return;
+                lines[line] = lines[line].filter(c => c.slot !== slot);
+                if (value) lines[line].push({slot, name: value});
+                lines[line].sort((x, y) => x.slot - y.slot);
+                break;
+            }
+            default:
+                return;
+        }
         clearTimeout(this.typingTimer);
         this.typingTimer = window.setTimeout(() => void this.renderPreview(), 250);
     }
@@ -548,14 +556,14 @@ export class LeadsheetTab {
         switch (input.dataset.ls) {
             case 'sectionNote': {
                 const name = input.dataset.lsSection;
-                this.change(sheet => {
+                this.changeText(sheet => {
                     if (value) sheet.sectionNotes[name] = value;
                     else delete sheet.sectionNotes[name];
                 });
                 return;
             }
             case 'patternWhen':
-                this.change(sheet => {
+                this.changeText(sheet => {
                     if (sheet.patterns[k]) sheet.patterns[k].when = value;
                 });
                 return;
@@ -566,7 +574,7 @@ export class LeadsheetTab {
                 const at = Number(input.closest('[data-ls-pattern]')?.getAttribute('data-ls-pattern'));
                 const line = Number(input.dataset.lsLine);
                 const slot = Number(input.dataset.lsSlot);
-                this.change(sheet => {
+                this.changeText(sheet => {
                     const lines = sheet.patterns[at]?.chords;
                     if (!lines?.[line]) return;
                     lines[line] = lines[line].filter(c => c.slot !== slot);
@@ -602,31 +610,30 @@ export class LeadsheetTab {
                 });
                 return;
             case 'tabSubtitle':
-                this.change(sheet => {
+                this.changeText(sheet => {
                     if (!sheet.tabs[k]) return;
                     if (value) sheet.tabs[k].subtitle = value;
                     else delete sheet.tabs[k].subtitle;
                 });
                 return;
             case 'tabLabel':
-                this.change(sheet => {
+                this.changeText(sheet => {
                     sheet.tabs[k].label = value;
                 });
                 return;
             case 'chordShown': {
-                // Gespeichert wird nur die Abweichung von der Regel.
+                // Alle Griffbilder stehen auf dem Blatt; gespeichert werden nur die ausgeblendeten.
                 const name = input.dataset.lsChord;
-                const auto = sheetChords(ed.score, this.draft, this.chordCatalog).find(c => c.name === name)?.auto;
                 input.blur();
                 this.change(sheet => {
-                    if (input.checked === auto) delete sheet.chords[name];
-                    else sheet.chords[name] = input.checked;
+                    if (input.checked) delete sheet.chords[name];
+                    else sheet.chords[name] = false;
                 });
                 return;
             }
             case 'linkLabel':
             case 'linkUrl':
-                this.change(sheet => {
+                this.changeText(sheet => {
                     if (sheet.links[k]) sheet.links[k][input.dataset.ls === 'linkLabel' ? 'label' : 'url'] = value;
                 });
                 return;
@@ -634,37 +641,12 @@ export class LeadsheetTab {
                 const key = input.dataset.lsKey;
                 input.blur();
                 this.change(sheet => {
-                    if (key === 'gap') {
-                        // Leer: automatisch; sonst mindestens GAP_RANGE.min, nach oben offen.
-                        const gap = Number(String(value).replace(',', '.'));
-                        sheet.layout.gap = value === '' || !gap ? 0
-                            : Math.round(Math.max(GAP_RANGE.min, gap) * 10) / 10;
-                        return;
-                    }
-                    sheet.layout[key] = key === 'font' ? Number(value) : /** @type {HTMLInputElement} */ (input).checked;
-                });
-                return;
-            }
-            case 'sheetTest': {
-                // Probeweise Darstellung: im Browser gespeichert, nicht im Entwurf.
-                const el = /** @type {HTMLInputElement} */ (input);
-                saveSheetTest(el.dataset.lsKey ?? '', el.type === 'checkbox' ? el.checked
-                    : el.value === '' ? null : Number(el.value));
-                void this.renderPreview();
-                return;
-            }
-            case 'gapManual': {
-                // Manuell: der gerade gezeigte Abstand wird fest und das Feld änderbar; sonst wieder automatisch.
-                const manual = /** @type {HTMLInputElement} */ (input).checked;
-                const field = /** @type {?HTMLInputElement} */ (this.tab?.querySelector('[data-ls-key="gap"]'));
-                if (field) field.disabled = !manual;
-                this.change(sheet => {
-                    sheet.layout.gap = manual ? Number(this.autoGap) || 1.3 : 0;
+                    sheet.layout[key] = input.checked;
                 });
                 return;
             }
             case 'imageCaption':
-                this.change(sheet => {
+                this.changeText(sheet => {
                     if (!sheet.image) return;
                     if (value) sheet.image.caption = value;
                     else delete sheet.image.caption;
@@ -677,8 +659,8 @@ export class LeadsheetTab {
                 return;
             case 'instructions':
                 clearTimeout(this.instructionsTimer);
-                this.change(sheet => {
-                    sheet.instructions = input.value.replace(/\s+$/, '');
+                this.changeText(sheet => {
+                    sheet.instructions =input.value.replace(/\s+$/, '');
                 });
         }
     }
@@ -776,7 +758,7 @@ export class LeadsheetTab {
                 });
                 return;
             case 'listTab':
-                this.listTab = /** @type {'page'|'tabs'|'chords'|'strumming'|'picking'|'notes'} */ (button.dataset.lsTab);
+                this.listTab = /** @type {'page'|'chords'|'strumming'|'picking'|'tabs'} */ (button.dataset.lsTab);
                 this.tab.querySelector('.els-panel')?.scrollTo(0, 0);
                 this.renderList();
                 return;
