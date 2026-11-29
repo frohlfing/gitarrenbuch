@@ -745,7 +745,7 @@ const SCROLL_GAP = 16;
 const SCROLL_POSITION = 0.12;
 
 /** Verzögerung, bevor "Noten werden gezeichnet" erscheint (ms); kürzeres Zeichnen soll nicht aufblitzen. */
-const RENDER_STATUS_DELAY = 400;
+const RENDER_STATUS_DELAY = 100;
 
 /** Wählbare Größen der Notendarstellung (Faktor). */
 export const SCALES = [0.5, 0.6, 0.75, 0.9, 1, 1.25, 1.5];
@@ -953,8 +953,8 @@ export class Player {
          */
         this.editor = null;
         root.innerHTML = `
-            <div class="score-status" data-ref="status">Noten werden geladen &hellip;</div>
-            <div class="score-wrap" data-ref="wrap"><div data-ref="at"></div>${creditHtml('player-credit', 'Score')}</div>
+            <div class="score-status" data-ref="status" hidden></div>
+            <div class="score-wrap score-pending" data-ref="wrap"><div data-ref="at"></div>${creditHtml('player-credit', 'Score')}</div>
             <div class="text-view" data-ref="text" hidden></div>
             <div class="mixer-dialog" data-ref="mixer" hidden></div>
             <div class="transport" data-ref="transport">
@@ -1031,6 +1031,9 @@ export class Player {
         this.defaults = song.trackDefaults ?? [];
         this.barsPerRow = song.leadsheet?.barsPerRow ?? 0;
         this.mix = this.loadMix();
+        // Die Noten erscheinen erst fertig gezeichnet (score-pending); die Meldung nur, wenn es länger dauert.
+        clearTimeout(this.renderStatusTimer);
+        this.renderStatusTimer = setTimeout(() => this.setStatus('Noten werden geladen &hellip;'), RENDER_STATUS_DELAY);
         // Nacheinander statt mit Promise.all: Dort verliert die IDE die Typen der einzelnen Ergebnisse.
         const alphaTab = await loadAlphaTab();
         const tex = await loadScoreText(song.slug);
@@ -1094,6 +1097,7 @@ export class Player {
         api.renderFinished.on(() => {
             clearTimeout(this.renderStatusTimer);
             this.setStatus('');
+            this.el.wrap.classList.remove('score-pending');
         });
         // Takte pro Zeile: nach jedem Zeichnen prüfen, ob sie Platz haben; ändert sich die Breite, neu versuchen.
         api.postRenderFinished.on(() => this.checkBarsPerRow());
@@ -1104,7 +1108,6 @@ export class Player {
             this.retryBarsPerRow();
         });
         this.barsObserver.observe(this.el.at);
-        api.soundFontLoad.on(e => this.setStatus(`Klänge werden geladen &hellip; ${Math.round(e.loaded / e.total * 100)} %`));
         api.playerReady.on(() => {
             this.applyLevels();
             this.el.play.disabled = false;
@@ -1385,12 +1388,15 @@ export class Player {
     }
 
     /**
-     * Zeigt eine Statusmeldung über den Noten an.
+     * Zeigt eine Statusmeldung über den Noten an; solange die Noten noch nicht zu sehen sind (score-pending), groß
+     * und mittig mit drehendem Ladesymbol.
      * @param {string} html Meldung (HTML), leer blendet sie aus
      * @returns {void}
      */
     setStatus(html) {
-        this.el.status.innerHTML = html;
+        const loading = !!html && this.el.wrap.classList.contains('score-pending');
+        this.el.status.classList.toggle('score-loading', loading);
+        this.el.status.innerHTML = loading ? `<span class="score-spinner" aria-hidden="true"></span>${html}` : html;
         this.el.status.hidden = !html;
     }
 

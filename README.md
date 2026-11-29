@@ -412,7 +412,7 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   "tabs": [{ "from": 0, "to": 3, "track": "Picking", "label": "Intro" }],
   "cuts": [{ "from": 40, "to": 47, "text": "wiederholen und leiser werden" }],
   "chords": { "G": false },
-  "links": [{ "label": "Original", "url": "https://www.youtube.com/watch?v=…", "qr": true }],
+  "links": [{ "label": "Original", "url": "https://www.youtube.com/watch?v=…" }],
   "instructions": "Markdown",
   "sectionNotes": { "Chorus 3": "…Oh my little sister…" },
   "layout": {
@@ -442,8 +442,8 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
 - `cuts`: Takte, die in "Text & Akkorde" nicht ausgeschrieben werden; an ihrer Stelle steht `text` (leer: nichts)
   (Standard: `[]`).
 - `chords`: ausgeblendete Griffbilder (Akkordname → `false`); alle übrigen stehen auf dem Blatt (Standard: `{}`).
-- `links`: auf dem Blatt als QR-Code (`qr`, Standard `true`) oder als Text. Links ohne Adresse fallen beim Speichern
-  weg (Standard: `[]`).
+- `links`: auf dem Blatt als QR-Code im Kopf, `label` steht darunter. Links ohne Adresse fallen beim Speichern weg
+  (Standard: `[]`).
 - `sectionNotes`: Kommentar je Abschnitt, der nicht ausgeschrieben wird, weil ein Abschnitt gleichen Namens schon
   dasteht (voller Name → Text, steht hinter "-/-") (Standard: `{}`).
 - `instructions`: Hinweise zur Spielweise für Seite 1 (Markdown, höchstens 5000 Zeichen) (Standard: `""`).
@@ -832,36 +832,36 @@ ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 
 #### Leadsheet-Editor (Toolbar)
 
+Ist "Abschnitte mit "-/-" kürzen" (Reiter "Seite") aktiviert, wird von Abschnitten mit gleichem Namen (Nummer nicht
+berücksichtigt) nur der erste ganz gezeigt, die übrigen gekürzt als "Name -/-", Verse ausgenommen. Bei Abschnitten,
+die durchnummeriert sind ("Chorus 1", "Chorus 2"), steht dahinter wahlweise ein Hinweis.
+
 Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es nötig ist (fitTextPages() in
-`ui/sheetview.js`). Die Tabulatur bleibt immer stehen.
+`ui/sheetview.js`):
 
-1. Bei zwei Seiten: Passt alles, steht die Spielanleitung auf Seite 1 und der Liedtext auf Seite 2.
-2. Bei zwei Seiten: Ist Seite 1 zu voll, auf Seite 2 aber Platz, rutscht das letzte Element von Seite 1 (Bild,
-   Taktfolge, Patterns, Akkorde, Anmerkung) auf Seite 2 vor den Liedtext; reicht das nicht, das nächste, bis Seite 1
-   passt. Von der Tabulatur rutscht jede Taktfolge einzeln, die Überschrift "Tabulatur" mit der ersten. Das Bild kommt
-   zurück auf Seite 1, wenn dort danach Platz ist.
-3. Das Bild (Reiter "Seite") ist ein Lückenfüller: Passt eine Seite nicht oder bliebe unter dem Bild weniger Platz als
-   darüber, wird es in Schritten von 5 % kleiner, bis auf 20 % der Seitenbreite. Passt es so nicht auf Seite 1, kommt
-   es bei zwei Seiten ans Ende von Seite 2 (nach dem Liedtext) und wird dort genauso eingepasst; der Liedtext wird dafür
-   nie gekürzt. Passt es auch dort nicht, fällt es weg.
-4. Die Abstände zwischen den Teilen von Seite 1 werden knapp (0,6 statt 1,3 em).
-5. Nur bei zwei Seiten und wenn nichts gerutscht ist: Seite 1 dient als Überlauf, die ersten Abschnitte des Liedtexts
-   rücken unten auf Seite 1 (so wenige wie nötig). Der Liedtext beginnt immer nach der Tabulatur.
-6. Die letzten Verse stehen ohne Akkorde da, von hinten nach vorn; die erste behält sie immer.
-7. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos ("Solo", "Instrumental", "Interlude") und
-   Wiederholungen davon ("Chord -/-").
-8. Gekürzte Fassung: Verse fallen weg, von hinten (nie die erste); im Kopf des Blatts "(Gekürzte Fassung)".
+1. Auf der ersten Seite steht die Spielanleitung (Header, Anmerkung, Akkorde, Patterns, Tabulatur), auf der zweiten
+   der Liedtext.
+2. Läuft die erste Seite über, werden die Abstände zwischen den Teilen verkleinert.
+3. Läuft die erste Seite trotzdem über, rutschen Teile der Spielanleitung auf die zweite Seite vor den Liedtext, von
+   hinten einzeln: Erst die Taktfolgen, dann die Patterns; die Überschrift bleibt beim ersten Teil. Header, Anmerkung 
+   und Akkorde bleiben immer auf der ersten Seite.
+4. Läuft die zweite Seite über, nimmt die erste Seite Abschnitte des Liedtexts auf, sofern Platz ist und vorher
+   nichts von Seite 1 auf Seite 2 gerutscht ist.
+5. Wenn das nicht reicht, werden die letzten Abschnitte ohne Akkorde gedruckt, sofern ein Abschnitt mit gleichem
+   Namen (Nummer nicht berücksichtigt) die Akkorde noch zeigt.
+6. Wenn das nicht reicht, werden von hinten beginnend Abschnitte ohne Text ausgeblendet ("z.B. Solo", "Instrumental",
+   "Interlude") und ihre Wiederholungen ("Chord -/-").
+7. Wenn das nicht reicht, werden die letzten Verse ausgeblendet, im Header steht dann "(Gekürzte Fassung)". Der erste 
+   Verse bleibt immer sichtbar.
+8. Das Bild füllt zum Schluss den freien Platz auf der ersten Seite, bei Bedarf kleiner skaliert. Passt es dort nicht, 
+   kommt es ans Ende der zweiten Seite; passt es auch dort nicht, wird es nicht angezeigt.
 
-Danach rücken Abschnitte, die nicht mehr auf Seite 1 müssen, wieder auf Seite 2, und die Abstände werden wieder
-üblich, wenn es damit passt. Steht der Text ganz auf Seite 2, werden die Abstände auf Seite 1 gleichmäßig größer (bis
-1,4 em), um ihren freien Platz zu nutzen. Steht das Bild als letztes auf seiner Seite, hat es oben und unten gleich
-viel Abstand.
+Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 4 werden übersprungen, das Bild kann nur
+auf die eine Seite.
 
-Immer gilt: Von Abschnitten mit gleichem Namen (ohne Nummer) steht nur der erste ganz da, die übrigen gekürzt als
-"Name -/-", Verse ausgenommen. Kurze Taktfolgen stehen nebeneinander.
-
-Die Maßnahmen stehen unten rechts in einer Zeile: rot "Aufgrund Platzmangel ausgeblendet: Bild, Verse 3, Outro" (je
-Maßnahme der erste Abschnitt), sonst "Letzte Verse ohne Akkorde".
+Unten links im Editor nennt eine Warnung, was ausgeblendet ist (Schritte 6 bis 8): "Aufgrund Platzmangel ausgeblendet: 
+Bild, Verse 3, Outro". Ist nichts ausgeblendet, nennt sie, was ohne Akkorde steht (Schritt 5): "Aufgrund Platzmangel 
+ohne Akkorde: Verse 2, Verse 3".
 
 #### Abschnitte vergleichen (Menü "Bereinigen")
 

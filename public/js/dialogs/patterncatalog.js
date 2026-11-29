@@ -7,9 +7,22 @@ import {escapeHtml} from '../lib/format.js';
 import {loadPatterns} from '../lib/api.js';
 import {openOverlay} from '../ui/overlay.js';
 
+/** So viele Songs nennt der Tooltip eines Patterns höchstens, danach "und … weitere …". */
+const TOOLTIP_SONGS = 15;
+
+/**
+ * Tooltip eines Patterns: die Songs, die es verwenden, je Zeile einer; bei mehr als TOOLTIP_SONGS der Rest gezählt.
+ * @param {string[]} songs Titel der Songs
+ * @returns {string}
+ */
+function songsTooltip(songs) {
+    const rest = songs.length - TOOLTIP_SONGS;
+    return (rest > 1 ? [...songs.slice(0, TOOLTIP_SONGS), `und ${rest} weitere …`] : songs).join('\n');
+}
+
 /**
  * Zeigt die Patterns aller Songs (Strumming und Picking Patterns, api/patterns.php) zum Ansehen und Drucken, analog
- * zu den Griffbildern. Je Pattern die Zahl der Songs, die es verwenden, und deren Titel im Tooltip.
+ * zu den Griffbildern. Je Pattern nur das Raster; die Titel der Songs, die es verwenden, stehen im Tooltip.
  * @returns {Promise<void>}
  */
 export async function showPatternCatalog() {
@@ -18,7 +31,6 @@ export async function showPatternCatalog() {
         <p class="ov-meta">Strumming und Picking Patterns aus den Leadsheets der Songs</p>
         <div class="ov-tools">
             <div class="controls pattern-filter" id="patternFilter" hidden>
-                <select id="patTsSel" aria-label="Nach Taktart filtern"><option value="">Alle Taktarten</option></select>
                 <select id="patGenreSel" aria-label="Nach Genre filtern"><option value="">Alle Genres</option></select>
             </div>
             <button class="btn" type="button" id="toggleChords">Alle zuklappen</button>
@@ -45,54 +57,48 @@ export async function showPatternCatalog() {
         const {TECHNIQUES} = await loadingPatterns;
         const {patternGridHtml} = await loadingSheetView;
         const {patterns} = await loadPatterns();
-        // Filter für Taktart und Genre: nur Werte, die es gibt.
-        const fill = (select, values, all) => {
-            select.innerHTML = `<option value="">${all}</option>` + values.map(v =>
-                `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
-        };
-        const tsSel = /** @type {HTMLSelectElement} */ (document.getElementById('patTsSel'));
+        // Filter für das Genre: nur Werte, die es gibt.
         const genreSel = /** @type {HTMLSelectElement} */ (document.getElementById('patGenreSel'));
-        fill(tsSel, [...new Set(patterns.map(p => p.timeSignature))].sort((a, b) => a.localeCompare(b, 'de', {numeric: true})),
-            'Alle Taktarten');
         const genres = [...new Set(patterns.flatMap(p => p.genres))].sort((a, b) => a.localeCompare(b, 'de'));
-        fill(genreSel, genres, 'Alle Genres');
-        genreSel.hidden = !genres.length;
-        document.getElementById('patternFilter').hidden = false;
+        genreSel.innerHTML = '<option value="">Alle Genres</option>' + genres.map(g =>
+            `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('');
+        document.getElementById('patternFilter').hidden = !genres.length;
+        const signatures = [...new Set(patterns.map(p => p.timeSignature))]
+            .sort((a, b) => a.localeCompare(b, 'de', {numeric: true}));
         const draw = () => {
-            const shown = patterns.filter(p => (!tsSel.value || p.timeSignature === tsSel.value)
-                && (!genreSel.value || p.genres.includes(genreSel.value)));
-            list.innerHTML = Object.entries(TECHNIQUES).map(([technique, label]) => {
-                // Die Reihenfolge des Servers bleibt: die häufigsten zuerst.
-                const group = shown.filter(p => p.technique === technique);
-                if (!group.length) return '';
-                // Je Bauart eine Zeile, damit Patterns mit einer Zeile mehr (beide Bässe beim Picking Pattern) nicht
-                // neben Patterns ohne stehen; in der Zeile gleich hohe Karten, das Raster unten, sodass Titel und
-                // Zählzeiten auf einer Höhe liegen. Strumming Patterns halten immer Platz für die Betonung frei.
+            const shown = patterns.filter(p => !genreSel.value || p.genres.includes(genreSel.value));
+            // Je Taktart eine Gruppe, darin erst die Strumming, dann die Picking Patterns.
+            list.innerHTML = signatures.map(ts => {
+                const parts = Object.entries(TECHNIQUES).map(([technique, label]) => {
+                    // Die Reihenfolge des Servers bleibt: die häufigsten zuerst.
+                    const group = shown.filter(p => p.timeSignature === ts && p.technique === technique);
+                    if (!group.length) return '';
+                    // Je Bauart eine Zeile, damit Patterns mit einer Zeile mehr (beide Bässe beim Picking Pattern)
+                    // nicht neben Patterns ohne stehen; in der Zeile gleich hohe Karten, das Raster unten, sodass die
+                    // Zählzeiten auf einer Höhe liegen. Strumming Patterns halten immer Platz für die Betonung frei.
 
-                /** @type {Map<boolean, typeof group>} */
-                const byRow = new Map();
-                for (const p of group) {
-                    const key = technique === 'picking' && /p/i.test(p.steps ?? '') && /q/i.test(p.steps ?? '');
-                    byRow.set(key, [...(byRow.get(key) ?? []), p]);
-                }
-                return `
-                    <details class="chord-root" open>
-                        <summary>${escapeHtml(label)}s</summary>
+                    /** @type {Map<boolean, typeof group>} */
+                    const byRow = new Map();
+                    for (const p of group) {
+                        const key = technique === 'picking' && /p/i.test(p.steps ?? '') && /q/i.test(p.steps ?? '');
+                        byRow.set(key, [...(byRow.get(key) ?? []), p]);
+                    }
+                    return `<h3 class="pattern-technique">${escapeHtml(label)}s</h3>
                         ${[...byRow].map(([both, row]) => `<div class="chord-root-list pattern-list">${row.map(p => `
-                        <section class="chord-group pattern-card" title="${escapeHtml(p.songs.join('\n'))}">
-                            <!-- Das Raster steht nur dabei, wenn es nicht der Normalfall (Achtel) ist. -->
-                            <h3>${p.count} Song${p.count === 1 ? '' : 's'}</h3>
-                            <div class="pattern-meta">${escapeHtml(p.timeSignature)}${p.grid === 16 ? ' · Sechzehntel' : ''}</div>
-                            ${p.genres.length ? `<div class="pattern-meta">${escapeHtml(p.genres.join(', '))}</div>` : ''}
+                        <section class="chord-group pattern-card ls-size" title="${escapeHtml(songsTooltip(p.songs))}">
                             ${patternGridHtml(p, false, technique === 'strumming' || both)}
-                        </section>`).join('')}</div>`).join('')}
+                        </section>`).join('')}</div>`).join('')}`;
+                }).join('');
+                return parts ? `
+                    <details class="chord-root" open>
+                        <summary>${escapeHtml(ts)}</summary>
+                        ${parts}
                     </details>
-                `;
+                ` : '';
             }).join('') || `<p class="empty">${patterns.length ? 'Kein Pattern passt zu diesem Filter.'
                 : 'Noch kein Leadsheet hat Patterns (Leadsheet-Editor, Reiter „Strumming“ bzw. „Picking“).'}</p>`;
             updateToggle();
         };
-        tsSel.addEventListener('change', draw);
         genreSel.addEventListener('change', draw);
         draw();
     } catch (err) {

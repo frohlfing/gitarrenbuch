@@ -418,11 +418,46 @@
     flex: none;
 }
 
+/* Bis alphaTab die Noten zum ersten Mal gezeichnet hat, bleibt ihr Platz leer (Player.load()). */
+.score-wrap.score-pending {
+    visibility: hidden;
+}
+
 .score-status {
     text-align: center;
     color: var(--ink-soft);
     padding: 1rem;
     font-size: .9rem;
+}
+
+/* Beim Laden des Songs: mittig mit drehendem Ladesymbol, solange die Noten noch nicht zu sehen sind */
+.score-status.score-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding: 4rem 1rem;
+    font-size: 1rem;
+    font-style: italic;
+}
+
+.score-status[hidden] {
+    display: none;
+}
+
+.score-spinner {
+    width: 44px;
+    height: 44px;
+    border: 4px solid var(--rule);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: busy-turn .9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .score-spinner {
+        animation-duration: 2.5s;
+    }
 }
 
 /* Eigener Stacking-Kontext: alphaTab gibt Cursor und Auswahl hohe z-index-Werte, die sonst über Kopfzeile und Overlay lägen. */
@@ -1023,7 +1058,7 @@
 
 /* Abstand zwischen den Teilen des Blatts, überall gleich: Kopf, Anmerkung, Akkorde, Patterns, Tabs, Text & Akkorde */
 .ls-page {
-    --ls-gap: 1.3em;
+    --ls-gap: 1.4em;
 }
 
 .ls-page h3.ls-chords-head {
@@ -1079,15 +1114,6 @@
 
 .ls-md a {
     color: inherit;
-}
-
-.ls-links {
-    display: flex;
-    flex-direction: column;
-    gap: .1em;
-    margin: .6em 0;
-    font-size: .9em;
-    word-break: break-all;
 }
 
 .ls-page-label {
@@ -1186,25 +1212,30 @@
     max-width: 100%;
 }
 
-.ls-page .pgrid {
+/* Patterns wie auf dem Blatt (10 pt), auch außerhalb (.ls-size: Dialog "Patterns" der Übersichtsseite) */
+.ls-size {
+    font-size: 10pt;
+}
+
+:is(.ls-page, .ls-size) .pgrid {
     font-size: .85em;
 }
 
-.ls-page .pgrid td {
+:is(.ls-page, .ls-size) .pgrid td {
     min-width: 1.6em;
     padding: .05em .15em;
 }
 
-.ls-page .pgrid .smufl {
+:is(.ls-page, .ls-size) .pgrid .smufl {
     font-size: 2.6em;
 }
 
-.ls-page .pgrid-strum .pgrid-token td {
+:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td {
     height: 1.9em;
 }
 
 /* Die Zeile für die Betonung steht in jedem Strumming Pattern (konstante Höhe), auch ohne Betonung */
-.ls-page .pgrid-accent td {
+:is(.ls-page, .ls-size) .pgrid-accent td {
     height: 1.1em;
     line-height: 1;
     padding-bottom: .35em;
@@ -1212,45 +1243,45 @@
 }
 
 /* Leere Zellen bekommen dieselbe Textzeile wie die mit Betonungszeichen (sonst wächst die Zeile mit dem Zeichen) */
-.ls-page .pgrid-accent td::after {
+:is(.ls-page, .ls-size) .pgrid-accent td::after {
     content: "\200b";
 }
 
 /* Die Zeichen bestimmen die Höhe der Zeile nicht (sie ist fest, siehe oben): leer, Abschlag oder x gleich hoch */
-.ls-page .pgrid-strum .pgrid-token td > * {
+:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td > * {
     line-height: 0;
 }
 
 /* Leere Zellen bekommen dieselbe Textzeile wie belegte */
-.ls-page .pgrid-strum .pgrid-token td::after {
+:is(.ls-page, .ls-size) .pgrid-strum .pgrid-token td::after {
     content: "\200b";
 }
 
-.ls-page .pgrid-count td, .ls-page .pgrid-count td.pgrid-strong, .ls-page .pgrid-pick .pgrid-label {
+:is(.ls-page, .ls-size) .pgrid-count td, :is(.ls-page, .ls-size) .pgrid-count td.pgrid-strong, :is(.ls-page, .ls-size) .pgrid-pick .pgrid-label {
     font-size: .9em;
 }
 
-.ls-page .pgrid-string td:not(.pgrid-label) {
+:is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label) {
     height: 1.15em;
 }
 
 /* Finger in der Größe der Schrift (nicht in rem): breiter als die leere Spalte würde er sie verbreitern */
-.ls-page .pgrid-string span {
+:is(.ls-page, .ls-size) .pgrid-string span {
     min-width: 1em;
     padding: 0 .1em;
 }
 
 /* Spalten der Strumming Patterns so breit wie ein Plektrumzeichen, damit es sie nicht verbreitert */
-.ls-page .pgrid-strum td {
+:is(.ls-page, .ls-size) .pgrid-strum td {
     min-width: 2.3em;
 }
 
 /* Leere Zellen bekommen dieselbe Textzeile wie die mit Finger: Saitenzeilen leer oder belegt gleich hoch */
-.ls-page .pgrid-string td:not(.pgrid-label)::after {
+:is(.ls-page, .ls-size) .pgrid-string td:not(.pgrid-label)::after {
     content: "\200b";
 }
 
-.ls-page .pgrid-mute {
+:is(.ls-page, .ls-size) .pgrid-mute {
     font-size: 1.4em;
 }
 

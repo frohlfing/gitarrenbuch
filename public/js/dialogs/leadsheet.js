@@ -462,16 +462,21 @@ export class LeadsheetTab {
         const capo = capoMismatch(ed.score);
         const warn = capo.length ? `Capo ungleich (${capo.map(c => `${c.track} ${c.capo}`).join(', ')}); auf dem Blatt `
             + 'steht der Capo der Akkordspur.' : '';
-        // Was das Einpassen getan hat, links unten in einer Zeile. Wurde etwas übersprungen, steht nur das da (rot, je
-        // Maßnahme der erste Abschnitt: Strophen vor Abschnitten ohne Text), sonst ob Strophen ohne Akkorde sind.
-        // Seite 1 als Überlauf ist kein Hinweis wert.
+        // Was das Einpassen getan hat, links unten in einer Zeile (rot): was ausgeblendet ist (Bild, Abschnitte in der
+        // Reihenfolge des Songs), sonst welche Abschnitte ohne Akkorde stehen. Rutschen und Abstände sind keinen Hinweis
+        // wert.
         const cuts = /** @type {HTMLElement} */ (tab.querySelector('.els-cuts'));
-        const hidden = [fit.image ? 'Bild' : '', fit.cut[0], fit.skipped[0]].filter(Boolean);
+        const gone = new Set([...fit.skipped, ...fit.cut]);
+        const order = buildTextModel(ed.score).sections.map(s => s.name);
+        const hidden = [fit.image ? 'Bild' : '', ...order.filter((name, i) => gone.has(name)
+            && order.indexOf(name) === i)].filter(Boolean);
+        const plain = [...new Set(fit.plain)];
         const notes = [
             warn ? `<span class="edit-warn">${escapeHtml(warn)}</span>` : '',
             hidden.length
                 ? `<span class="edit-warn">Aufgrund Platzmangel ausgeblendet: ${escapeHtml(hidden.join(', '))}</span>`
-                : fit.plain.length ? 'Letzte Verse ohne Akkorde' : '',
+                : plain.length
+                ? `<span class="edit-warn">Aufgrund Platzmangel ohne Akkorde: ${escapeHtml(plain.join(', '))}</span>` : '',
         ].filter(Boolean);
         cuts.innerHTML = notes.join(' · ');
         cuts.title = cuts.textContent;
@@ -785,14 +790,14 @@ export class LeadsheetTab {
             case 'linkAdd':
                 // Neue Zeile zum Ausfüllen; ohne Adresse lässt der Server sie beim Speichern weg.
                 this.change(sheet => {
-                    sheet.links.push({label: '', url: '', qr: true});
+                    sheet.links.push({label: '', url: ''});
                 });
                 (/** @type {?HTMLInputElement} */ ([...this.tab?.querySelectorAll('[data-ls="linkLabel"]') ?? []].at(-1)))?.focus();
                 return;
             case 'linkYoutube': {
                 const url = findSong(ed.player.slug)?.sources?.youtube ?? '';
                 if (url) this.change(sheet => {
-                    sheet.links.push({label: 'YouTube', url, qr: true});
+                    sheet.links.push({label: 'YouTube', url});
                 });
                 return;
             }

@@ -23,7 +23,7 @@ function chordDisplayName(key) {
 export async function showChordCatalog() {
     openOverlay(`
         <h2>Akkorde</h2>
-        <p class="ov-meta">Die Akkorde der Songs nach Grundton, häufigster Griff zuerst</p>
+        <p class="ov-meta">Die Akkorde der Songs</p>
         <div class="ov-tools">
             <button class="btn" type="button" id="toggleChords">Alle zuklappen</button>
             <button class="btn" type="button" id="printChords">Drucken</button>
@@ -59,7 +59,6 @@ export async function showChordCatalog() {
                     ${grips.map(grip => `
                     <figure>
                         ${chordDiagramSvg(name, grip)}
-                        <figcaption>${escapeHtml(grip)}</figcaption>
                     </figure>`).join('')}
                 </section>
             `);

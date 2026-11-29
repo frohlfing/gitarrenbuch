@@ -264,15 +264,9 @@ header p.sub {
     margin: 0 auto;
 }
 
-.chord-root {
-    margin-bottom: .8rem;
-}
-
 .chord-root summary {
     cursor: pointer;
     padding: .3rem 0;
-    font-size: 1.1rem;
-    font-weight: 600;
     border-bottom: 1px solid var(--rule);
 }
 
@@ -289,8 +283,8 @@ header p.sub {
     gap: .2rem;
     padding: .4rem .5rem;
     background: var(--card);
-    border: 1px solid var(--rule);
-    border-radius: 8px;
+    /*border: 1px solid var(--rule);*/
+    /*border-radius: 8px;*/
     break-inside: avoid;
 }
 
@@ -300,33 +294,30 @@ header p.sub {
     color: var(--ink);
 }
 
-.chord-group figcaption {
-    /*font-size: .72rem;*/
-    font-size: .9rem;
-    color: var(--ink-soft);
-    font-family: monospace;
-    margin-left: 10px;
-    max-width: 114px;
+/* Griffbilder so groß wie auf dem Blatt (5em bei 10 pt, siehe .ls-chords in player.css) */
+.chord-group .chord-diagram {
+    width: 50pt;
+    height: auto;
+    overflow: visible;
 }
 
-/* Dialog "Patterns": je Pattern eine Karte mit Zahl der Songs, Angaben und dem Raster wie im Leadsheet */
+.chord-group .chord-diagram .cd-name {
+    font-size: 21px;
+}
+
+/* Überschrift "Strumming Patterns" bzw. "Picking Patterns" in einer Taktart */
+.pattern-technique {
+    margin: .7rem 0 0;
+    font-size: .95rem;
+}
+
+/* Dialog "Patterns": je Pattern eine Karte mit dem Raster wie im Leadsheet */
 .pattern-card {
     min-width: 13.5rem;
     flex-direction: column;
     align-items: flex-start;
     gap: .15rem;
     padding: .55rem .7rem;
-}
-
-.pattern-card h3 {
-    margin: 0;
-    font-size: 1rem;
-}
-
-.pattern-meta {
-    font-size: .78rem;
-    color: var(--ink-soft);
-    margin-bottom: .25rem;
 }
 
 .pattern-card .pgrid {
@@ -363,8 +354,8 @@ header p.sub {
 
 /* Druck: alles auf weißem Grund, ohne Bedienelemente; gedruckt wird nur der Dialog (Akkorde, Patterns, Griffbrett) */
 @media print {
-    /* Griffbrett-Dialog: kein Hinweis, keine Scrolleiste unter dem Griffbrett. */
-    .fb-hint {
+    /* Griffbrett-Dialog: nur Titel, Griffbrett und Legende, keine Scrolleiste unter dem Griffbrett. */
+    .dialog:has(.fb-page) > h2, .dialog:has(.fb-page) > .ov-meta, .fb-page > .tabs, .fb-page > .controls, .fb-hint {
         display: none !important;
     }
 
@@ -399,7 +390,6 @@ header p.sub {
     }
 
     .chord-group {
-        border-color: #999;
         page-break-inside: avoid;
     }
 }
@@ -432,6 +422,19 @@ header p.sub {
     }
 }
 
+/* Reiter des Griffbretts dicht unter "Drucken", darunter Abstand zu Grundton und Art */
+.catalog-list.fb-page {
+    padding-top: 0;
+}
+
+.fb-page > .tabs {
+    margin-top: 0;
+}
+
+.fb-page > .controls {
+    margin-top: .6rem;
+}
+
 .fb-title {
     margin: 0 0 .6rem;
     font-size: 1.1rem;
@@ -452,8 +455,6 @@ header p.sub {
     height: auto;
     display: block;
     background: var(--card);
-    border: 1px solid var(--rule);
-    border-radius: 8px;
 }
 
 .fretboard .fb-fret {
@@ -521,6 +522,10 @@ header p.sub {
 .fb-mode {
     display: inline-flex;
     gap: .3rem;
+}
+
+.fb-mode[hidden] {
+    display: none;
 }
 
 .fb-mode .btn[aria-pressed="true"] {

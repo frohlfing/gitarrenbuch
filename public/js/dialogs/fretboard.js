@@ -27,7 +27,7 @@ export function showFretboard() {
         <div class="ov-tools">
             <button class="btn" type="button" id="printChords">Drucken</button>
         </div>
-        <div class="catalog-list">
+        <div class="catalog-list fb-page">
             <div class="tabs" role="tablist" id="fbTabs">${STRUCTURES.map(g =>
                 `<button type="button" role="tab" data-group="${g.id}">${g.group}</button>`).join('')}
             </div>
@@ -50,7 +50,8 @@ export function showFretboard() {
     const board = document.getElementById('fretboard');
     const kindSel = /** @type {HTMLSelectElement} */ (document.getElementById('fbKind'));
     const tabs = [...document.querySelectorAll('#fbTabs button')];
-    const modes = [...document.querySelectorAll('.fb-mode button')];
+    const mode = /** @type {HTMLElement} */ (document.querySelector('.fb-mode'));
+    const modes = [...mode.querySelectorAll('button')];
     const hints = {
         chord: 'Ein Klick auf einen Grundton mit Ring umklammert einen Griff in Grundstellung: je Ton eine Saite, benachbarte '
             + 'Saiten, der tiefste Ton ist der Grundton, alles innerhalb von vier Bünden. Weitere Klicks zeigen die anderen Griffe '
@@ -62,7 +63,7 @@ export function showFretboard() {
         const view = structureOf(root, kind);
         document.getElementById('fbTitle').textContent = view.title;
         board.innerHTML = fretboardSvg(view.notes, root, {
-            intervals: showIntervals,
+            intervals: showIntervals && group.id !== 'note',
             alt: view.alt,
             shapes: view.shapes,
             active
@@ -80,6 +81,8 @@ export function showFretboard() {
         kindSel.innerHTML = group.items.map(i => `<option value="${i.id}">${i.label}</option>`).join('');
         kindSel.value = kind;
         kindSel.hidden = group.id === 'note';
+        // Bei einem Ton stehen immer die Notennamen (Intervalle gibt es dort nicht).
+        mode.hidden = group.id === 'note';
     };
     board.addEventListener('click', e => {
         const dot = (/** @type {Element} */ (e.target)).closest('.fb-pick');

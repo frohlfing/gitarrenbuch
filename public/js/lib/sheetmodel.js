@@ -42,7 +42,7 @@ import {chordsTrack, hasStrings, isWip} from './notation.js';
 
 /**
  * Link auf dem Blatt.
- * @typedef {{label: string, url: string, qr: boolean}} SheetLink
+ * @typedef {{label: string, url: string}} SheetLink
  */
 
 /**
@@ -136,7 +136,7 @@ export function normalizeSheet(data) {
     }
     const links = Array.isArray(data?.links) ? data.links
         .filter(l => typeof l?.url === 'string')
-        .map(l => ({label: String(l.label ?? ''), url: l.url, qr: l.qr !== false})) : [];
+        .map(l => ({label: String(l.label ?? ''), url: l.url})) : [];
     const instructions = typeof data?.instructions === 'string' ? data.instructions : '';
     const width = Number(data?.image?.width);
     const image = typeof data?.image?.file === 'string' && data.image.file

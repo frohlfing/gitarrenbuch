@@ -191,7 +191,7 @@ function validate_leadsheet(array $data): array
             /** @noinspection HttpUrlsUsage */
             json_error(400, 'Link ' . ($k + 1) . ': Adresse muss mit http:// oder https:// beginnen');
         }
-        $cleanLinks[] = ['label' => leadsheet_text($link['label'] ?? '', 'Link ' . ($k + 1) . ': label', 80), 'url' => $url, 'qr' => ($link['qr'] ?? true) !== false,];
+        $cleanLinks[] = ['label' => leadsheet_text($link['label'] ?? '', 'Link ' . ($k + 1) . ': label', 80), 'url' => $url,];
     }
 
     // Bild aus den Uploads (Dateiname) mit Breite in % der Seite; fehlt oder null: keins.

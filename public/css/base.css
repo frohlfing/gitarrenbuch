@@ -259,8 +259,10 @@ a {
     align-items: center;
 }
 
-/* Knöpfe in Dialogen, die keine Aktionsknöpfe unten sind: so hoch wie die Felder (34 px) */
-.btn.btn-34 {
+/* Knöpfe in Dialogen, die keine Aktionsknöpfe unten sind: so hoch wie die Felder (34 px); ebenso Knöpfe und
+   Auswahllisten oben in den Dialogen der Übersichtsseite (Akkorde, Patterns, Griffbrett) */
+.btn.btn-34, .dialog-wide .ov-tools .btn, .dialog-wide .controls .btn, .dialog-wide .controls select {
+    box-sizing: border-box;
     height: 34px;
     min-height: 34px;
     padding-top: 0;
@@ -622,7 +624,7 @@ kbd {
 
 .pgrid-accent td {
     font-weight: 700;
-    color: var(--accent-dark);
+    color: var(--ink);
     height: 1rem;
 }
 

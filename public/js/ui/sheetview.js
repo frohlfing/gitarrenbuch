@@ -295,7 +295,7 @@ export function qrSvg(url) {
 /**
  * Seite 1 "Spielanleitung": Kopf wie im Player (Cover, Titel, Interpret, Tonart, Taktart, Tempo, Capo, Tuning,
  * Feeling; rechts die QR-Codes), Anmerkung, Griffbilder ("Akkorde"), Strumming Patterns, Picking Patterns,
- * Taktfolgen, Links ohne QR-Code. Die Überschriften von Akkorden, Patterns und Taktfolgen sehen gleich aus (ls-h).
+ * Taktfolgen. Die Überschriften von Akkorden, Patterns und Taktfolgen sehen gleich aus (ls-h).
  * Die Größen sind relativ zur Breite der Seite (CSS .ls-page), so passt die verkleinerte Vorschau zum Ausdruck.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
@@ -340,7 +340,7 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
         Number(mb.tripletFeel) ? escapeHtml(TRIPLET_FEELS[Number(mb.tripletFeel)]) : '',
     ].filter(Boolean);
     const links = sheet.links.filter(l => l.url.trim());
-    const qrs = links.filter(l => l.qr).map(l => `
+    const qrs = links.map(l => `
         <figure class="ls-qr">${qrSvg(l.url)}
             <figcaption>${escapeHtml(l.label || 'Link')}</figcaption>
         </figure>
@@ -382,7 +382,6 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
             </div>
         `;
     }).join('');
-    const textLinks = links.filter(l => !l.qr);
     return `
         <div class="ls-head">
             ${head.cover ? `<img class="ls-cover" src="${escapeHtml(head.cover)}" alt="">` : ''}
@@ -397,8 +396,6 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
         ${chords ? `<h3 class="ls-h ls-chords-head">Akkorde</h3><div class="ls-chords">${chords}</div>` : ''}
         ${patterns}
         ${tabs ? `<h3 class="ls-h ls-tabs-head">Tabulatur</h3><div class="ls-tabs">${tabs}</div>` : ''}
-        ${textLinks.length ? `<p class="ls-links">${textLinks.map(l => `<span>${l.label ? `${escapeHtml(l.label)}: `
-            : ''}${escapeHtml(l.url)}</span>`).join('')}</p>` : ''}
     `;
 }
 
@@ -819,41 +816,11 @@ export function layoutLeadsheet(view, parts, layout) {
 /** Abschnitte ohne Text schon dem Namen nach (sectionGroup()). */
 const SOLO_GROUPS = /^(solo|instrumental|interlude)/;
 
-/** Abstand zwischen den Teilen des Blatts (--ls-gap in css/player.css) in em: üblich, knapp, höchstens. */
-const GAP = {normal: 1.3, tight: .6, max: 1.4};
+/** Abstand zwischen den Teilen des Blatts (--ls-gap in css/player.css) in em: üblich, knapp bei Platzmangel. */
+const GAP = {max: 1.4, tight: .6};
 
-/** Kleinste Breite des Bilds auf Seite 1 in % der Seite: Passt es auch so nicht, fällt es weg (fitTextPages()). */
+/** Kleinste Breite des Bilds in % der Seite: Passt es auch so nicht, fällt es weg (fitTextPages()). */
 const IMAGE_MIN_WIDTH = 20;
-
-/** Teile von Seite 1, über denen der Abstand --ls-gap steht. */
-const GAP_PARTS = ':scope > .ls-md, :scope > h3.ls-chords-head, :scope > .ls-patterns, :scope > h3.ls-tabs-head, '
-    + ':scope > .ls-image';
-
-/**
- * Verteilt den freien Platz auf Seite 1 auf die Abstände zwischen ihren Teilen (Text & Akkorde steht ganz auf Seite 2):
- * jeder gleich viel größer, höchstens GAP.max. In cqw wie die Seite, damit es im Druck genauso aussieht.
- * @param {HTMLElement} page Seite 1
- * @returns {void}
- */
-function spreadGaps(page) {
-    const parts = page.querySelectorAll(GAP_PARTS);
-    if (!parts.length) return;
-    const style = getComputedStyle(page);
-    // Unterkante des untersten Teils (ohne die absolut gesetzten wie die Fußzeile).
-    let bottom = -Infinity;
-    for (const el of /** @type {HTMLElement[]} */ ([...page.children])) {
-        if (getComputedStyle(el).position !== 'absolute') bottom = Math.max(bottom, el.offsetTop + el.offsetHeight);
-    }
-    const free = pageHeight(page) - parseFloat(style.paddingBottom) - bottom - 4;
-    if (free <= 0) return;
-    const em = parseFloat(style.fontSize);
-    // Steht das Bild unten, zählt die Lücke unter ihm mit (centerImage() mittelt sie danach).
-    const image = /** @type {?HTMLElement} */ (page.querySelector(':scope > .ls-image'));
-    const count = parts.length + (imageFree(image) === null ? 0 : 1);
-    const extra = Math.min(free / count, (GAP.max - GAP.normal) * em);
-    const cqw = pageHeight(page) / 141.43;
-    page.style.setProperty('--ls-gap', `calc(${GAP.normal}em + ${(extra / cqw).toFixed(3)}cqw)`);
-}
 
 /**
  * Steht das Bild als letztes auf seiner Seite, kommt es in die Mitte des freien Platzes: gleicher Abstand zum Teil
@@ -870,7 +837,7 @@ function centerImage(view) {
     image.style.marginTop = `${((above + free + IMAGE_SLACK) / 2 / cqw).toFixed(3)}cqw`;
 }
 
-/** Reserve unter dem Bild in Pixeln (Rundung), wie bei spreadGaps(). */
+/** Reserve unter dem Bild in Pixeln (Rundung). */
 const IMAGE_SLACK = 4;
 
 /**
@@ -898,31 +865,30 @@ function imageRoom(image) {
 }
 
 /**
- * Ergebnis des Einpassens von Text & Akkorde (fitTextPages()).
+ * Ergebnis des Einpassens (fitTextPages()).
  * @typedef {Object} TextFit
  * @property {number} first Zahl der Abschnitte auf Seite 1
- * @property {string[]} plain Strophen, die ihre Akkorde verloren haben (auch wenn sie danach ganz wegfielen)
+ * @property {string[]} plain Abschnitte ohne Akkorde, die noch auf dem Blatt stehen
  * @property {string[]} skipped weggelassene Abschnitte ohne Text (Solos, "Chord -/-")
- * @property {string[]} cut weggelassene Strophen (gekürzte Fassung)
- * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (pageUnits())
+ * @property {string[]} cut weggelassene Verse (gekürzte Fassung)
+ * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (moveLastPiece())
  * @property {boolean} [image] das Bild ist weggefallen (kein Platz, auch nicht in der kleinsten Größe)
  */
 
 /**
- * Passt Text & Akkorde ein, in dieser Reihenfolge, bis seine Seite passt (bei zwei Seiten Seite 2, sonst die eine):
- * Vorab, nur bei zwei Seiten: Ist Seite 1 zu voll und auf Seite 2 Platz, rutschen die letzten Teile von Seite 1
- * (pageUnits(); von der Tabulatur jede Taktfolge einzeln, die Überschrift mit der ersten) auf Seite 2 vor den Text,
- * bis Seite 1 passt. Danach wird das Bild kleiner
- * (Sheet.image), wenn eine der Seiten nicht passt, und fällt weg, wenn auch das nicht reicht.
- * 0. Die Abstände zwischen den Teilen von Seite 1 werden knapp (GAP.tight).
- * 1. Nur bei zwei Seiten und wenn nichts gerutscht ist: Seite 1 ist der Überlauf, die ersten Abschnitte rücken unten auf Seite 1, solange dort Platz
- *    ist.
- * 2. Die letzten Strophen ("Verse", "Strophe") stehen ohne Akkorde da, von hinten nach vorn, nie die erste.
- * 3. Abschnitte ohne Text fallen weg, von hinten nach vorn: Solos und Wiederholungen davon ("Chord -/-").
- * 4. Gekürzte Fassung: Strophen fallen weg, von hinten (nie die erste); im Kopf steht dann "(Gekürzte Fassung)".
- * Zum Schluss rücken Abschnitte, die nicht mehr auf Seite 1 müssen, zurück auf Seite 2; die übrigen stehen am unteren
- * Rand von Seite 1. Steht der Text ganz auf Seite 2, nutzen größere Abstände auf Seite 1 deren freien Platz
- * (spreadGaps()). Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 frei ist.
+ * Passt das Blatt ein (README, "Leadsheet-Editor"): Jede Maßnahme greift nur, solange es nötig ist.
+ * 1. Die Abstände zwischen den Teilen sind GAP.max; läuft Seite 1 über, GAP.tight.
+ * 2. Nur bei zwei Seiten: Läuft Seite 1 weiter über, rutschen ihre letzten Teile auf Seite 2 vor den Text
+ *    (moveLastPiece(): Taktfolgen, dann Patterns, je einzeln). Kopf, Anmerkung und Akkorde bleiben.
+ * 3. Nur bei zwei Seiten und wenn nichts gerutscht ist: Läuft Seite 2 über, rücken die ersten Abschnitte unten auf
+ *    Seite 1, solange dort Platz ist.
+ * 4. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
+ *    zeigt.
+ * 5. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
+ * 6. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
+ * 7. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
+ *    IMAGE_MIN_WIDTH; passt es nirgends, fällt es weg.
+ * Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 ist.
  * @param {HTMLElement} view Behälter mit den gesetzten Seiten
  * @param {SheetLayout} layout Layout aus den Angaben
  * @returns {TextFit}
@@ -931,188 +897,174 @@ export function fitTextPages(view, layout) {
     /** @type {TextFit} */
     const result = {first: 0, plain: [], skipped: [], cut: []};
     const [first, second] = /** @type {HTMLElement[]} */ ([...view.querySelectorAll('.ls-page')]);
+    if (!first) return result;
     // Seite mit Text & Akkorde: bei zwei Seiten die zweite, sonst die eine.
     const own = layout.twoPages ? second : first;
     const text = own?.querySelector('.ls-text');
-    if (!text) {
-        centerImage(view);
-        return result;
-    }
     const fits = page => page.scrollHeight <= pageHeight(page) * FIT_SLACK;
-    const setGap = value => first.style.setProperty('--ls-gap', value);
-    const resetGap = () => first.style.removeProperty('--ls-gap');
-    const done = () => {
-        centerImage(view);
-        return result;
-    };
-    resetGap();
-    // Seite 1 zu voll, auf Seite 2 aber Platz: Ihre letzten Teile rutschen auf Seite 2 vor den Text, einer nach dem
-    // anderen, bis Seite 1 passt; von der Tabulatur jede Taktfolge für sich, die Überschrift mit der ersten. Wird
-    // Seite 2 dadurch zu voll, greifen danach die Maßnahmen (Seite 1 dient dann nicht als Überlauf: Der Text beginnt
-    // immer nach dem, was gerutscht ist).
-    if (layout.twoPages && !fits(first) && fits(own)) {
-        // Oberstes gerutschtes Element auf Seite 2 (davor kommt das nächste).
-        let top = /** @type {HTMLElement} */ (own.querySelector('.ls-text-wrap'));
-        /** @type {?HTMLElement} Tabulatur auf Seite 2 */
-        let tabsBelow = null;
-        for (let unit = pageUnits(first).at(-1); unit && !fits(first); unit = pageUnits(first).at(-1)) {
-            const tabs = unit.find(el => el.matches('.ls-tabs'));
-            const last = tabs?.querySelector(':scope > .ls-tab:last-child');
-            if (tabs && last && tabs.children.length > 1) {
-                // Eine Taktfolge; die Überschrift bleibt bei den übrigen.
-                if (!tabsBelow) {
-                    tabsBelow = document.createElement('div');
-                    tabsBelow.className = 'ls-tabs';
-                    top.before(tabsBelow);
-                    top = tabsBelow;
-                }
-                tabsBelow.prepend(last);
-            } else if (tabs && tabsBelow) {
-                // Die erste Taktfolge samt Überschrift: zu den übrigen auf Seite 2.
-                if (last) tabsBelow.prepend(last);
-                tabs.remove();
-                for (const el of unit.filter(el => el !== tabs)) tabsBelow.before(el);
-                top = unit[0];
-            } else {
-                for (const el of [...unit].reverse()) {
-                    top.before(el);
-                    top = el;
-                }
-            }
+    const setGap = value => first.style.setProperty('--ls-gap', `${value}em`);
+    // Das Bild kommt erst zum Schluss dazu (7.).
+    const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
+    image?.remove();
+
+    // 1. Abstände.
+    setGap(GAP.max);
+    if (!fits(first)) setGap(GAP.tight);
+
+    // 2. Teile von Seite 1 auf Seite 2.
+    if (layout.twoPages && own) {
+        const shells = new Map();
+        let top = /** @type {HTMLElement} */ (own.firstElementChild);
+        while (!fits(first)) {
+            const moved = moveLastPiece(first, shells, top);
+            if (!moved) break;
+            top = moved;
+            result.moved = (result.moved ?? 0) + 1;
+        }
+        if (result.moved) {
+            alignTabTitles(view);
             // Die Fußzeile von alphaTab gehört auf die Seite mit den Tabs (sobald dort welche stehen).
             const credit = first.querySelector(':scope > .ls-credit');
             if (credit && own.querySelector(':scope > .ls-tabs')) own.append(credit);
-            result.moved = (result.moved ?? 0) + 1;
-        }
-        alignTabTitles(view);
-        // Das Bild füllt nur Lücken: Ist es mitgerutscht und auf Seite 1 jetzt Platz, kommt es dorthin zurück (ans Ende),
-        // sonst ans Ende von Seite 2 (nach dem Liedtext).
-        const moved = /** @type {?HTMLElement} */ (own.querySelector(':scope > .ls-image'));
-        if (moved) {
-            first.append(moved);
-            if (!fits(first)) own.append(moved);
         }
     }
-    // Das Bild füllt nur eine Lücke: Wird es eng (auch wenn unter ihm weniger Platz bliebe als darüber), wird es
-    // kleiner, bis IMAGE_MIN_WIDTH. Passt es auf Seite 1 dann noch nicht, versucht es dasselbe bei zwei Seiten am Ende
-    // von Seite 2 (nach dem Liedtext, der dafür nie gekürzt wird); passt es auch dort nicht, fällt es weg.
-    const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
-    const full = Number(image?.dataset.width);
-    for (let width = full; image && (!fits(own) || !fits(first) || !imageRoom(image)); width -= 5) {
-        if (width < IMAGE_MIN_WIDTH && layout.twoPages && image.parentElement !== own) {
-            own.append(image);
-            width = full;
-        } else if (width < IMAGE_MIN_WIDTH) {
-            image.remove();
-            result.image = true;
-            break;
-        }
-        image.style.width = `${width}%`;
-    }
-    if (fits(own)) {
-        if (layout.twoPages) spreadGaps(first);
-        return done();
-    }
-    // 0. Knappe Abstände auf Seite 1.
-    setGap(`${GAP.tight}em`);
+
     const block = document.createElement('div');
     block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
     block.innerHTML = '<div class="ls-text"></div>';
-    // Bei einer Seite gibt es keinen Überlauf: Der Block bleibt außerhalb des Blatts und leer; ebenso, wenn Teile auf
-    // Seite 2 gerutscht sind (der Text beginnt nach ihnen).
-    const overflow = layout.twoPages && !result.moved;
-    if (overflow) first.append(block);
     const upper = /** @type {HTMLElement} */ (block.firstElementChild);
-    const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
-
-    // 1. Seite 1 auffüllen.
-    for (let next = sectionsOf(text)[0]; overflow && next && !fits(own); next = sectionsOf(text)[0]) {
-        upper.append(next);
-        if (!fits(first)) {
-            text.prepend(next);
-            break;
+    if (text && !fits(own)) {
+        // 3. Seite 1 auffüllen.
+        const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
+        if (layout.twoPages && !result.moved) {
+            first.append(block);
+            for (let next = sectionsOf(text)[0]; next && !fits(own); next = sectionsOf(text)[0]) {
+                upper.append(next);
+                if (!fits(first)) {
+                    text.prepend(next);
+                    break;
+                }
+            }
         }
-    }
-    const all = () => [...sectionsOf(upper), ...sectionsOf(text)];
-    const groupOf = el => sectionGroup(el.dataset.name ?? '');
-    const verses = () => all().filter(el => VERSE_GROUPS.test(groupOf(el))).slice(1).reverse();
+        const all = () => [...sectionsOf(upper), ...sectionsOf(text)];
+        const groupOf = el => sectionGroup(el.dataset.name ?? '');
+        const chorded = el => !el.classList.contains('ls-nochords')
+            && [...el.querySelectorAll('.tv-chord')].some(c => c.textContent.trim());
 
-    // 2. Letzte Strophen ohne Akkorde.
-    for (const el of verses()) {
-        if (fits(own)) break;
-        el.classList.add('ls-nochords');
-        result.plain.unshift(el.dataset.name);
-    }
-
-    /**
-     * Lässt Abschnitte weg, der Reihe nach, bis Seite 2 passt.
-     * @param {HTMLElement[]} list Abschnitte
-     * @param {string[]} names hier landen ihre Namen
-     * @returns {void}
-     */
-    const drop = (list, names) => {
-        for (const el of list) {
-            if (fits(own)) return;
-            if (!names.includes(el.dataset.name)) names.push(el.dataset.name);
-            el.remove();
+        // 4. Die letzten Abschnitte ohne Akkorde, solange ein gleichnamiger sie noch zeigt.
+        for (const el of all().reverse()) {
+            if (fits(own)) break;
+            if (!chorded(el) || !all().some(o => o !== el && groupOf(o) === groupOf(el) && chorded(o))) continue;
+            el.classList.add('ls-nochords');
         }
-    };
 
-    // 3. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
-    const wordless = new Set(all().filter(el => SOLO_GROUPS.test(groupOf(el)) || el.querySelector('.tv-line')
-        && ![...el.querySelectorAll('.tv-syl')].some(syl => syl.textContent.trim())).map(groupOf));
-    drop(all().filter(el => wordless.has(groupOf(el))).reverse(), result.skipped);
+        /**
+         * Lässt Abschnitte weg, der Reihe nach, bis die Seite mit dem Text passt.
+         * @param {HTMLElement[]} list Abschnitte
+         * @param {string[]} names hier landen ihre Namen
+         * @returns {void}
+         */
+        const drop = (list, names) => {
+            for (const el of list) {
+                if (fits(own)) return;
+                if (!names.includes(el.dataset.name)) names.push(el.dataset.name);
+                el.remove();
+            }
+        };
 
-    // 4. Gekürzte Fassung: Strophen von hinten.
-    drop(verses(), result.cut);
-    if (result.cut.length) {
-        for (const title of view.querySelectorAll('.ls-head h1')) {
-            title.insertAdjacentHTML('beforeend', ' <span class="ls-short">(Gekürzte Fassung)</span>');
+        // 5. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
+        const wordless = new Set(all().filter(el => SOLO_GROUPS.test(groupOf(el)) || el.querySelector('.tv-line')
+            && ![...el.querySelectorAll('.tv-syl')].some(syl => syl.textContent.trim())).map(groupOf));
+        drop(all().filter(el => wordless.has(groupOf(el))).reverse(), result.skipped);
+
+        // 6. Gekürzte Fassung: Verse von hinten, nie der erste.
+        drop(all().filter(el => VERSE_GROUPS.test(groupOf(el))).slice(1).reverse(), result.cut);
+        if (result.cut.length) {
+            for (const title of view.querySelectorAll('.ls-head h1')) {
+                title.insertAdjacentHTML('beforeend', ' <span class="ls-short">(Gekürzte Fassung)</span>');
+            }
         }
-    }
 
-    // Was nicht mehr auf Seite 1 muss, zurück auf Seite 2.
-    for (let last = sectionsOf(upper).at(-1); last; last = sectionsOf(upper).at(-1)) {
-        text.prepend(last);
-        if (!fits(own)) {
-            upper.append(last);
-            break;
+        // Was nicht mehr auf Seite 1 muss, zurück auf Seite 2.
+        for (let last = sectionsOf(upper).at(-1); last; last = sectionsOf(upper).at(-1)) {
+            text.prepend(last);
+            if (!fits(own)) {
+                upper.append(last);
+                break;
+            }
         }
+        result.first = sectionsOf(upper).length;
+        result.plain = all().filter(el => el.classList.contains('ls-nochords')).map(el => el.dataset.name ?? '');
     }
-    result.first = sectionsOf(upper).length;
     if (!result.first) block.remove();
-    // Passt es auch mit dem üblichen Abstand, gilt der wieder (knapp nur, wenn es nötig ist); steht kein Text auf
-    // Seite 1, nutzen größere Abstände ihren freien Platz.
-    resetGap();
-    if (!fits(own) || !fits(first)) setGap(`${GAP.tight}em`);
-    else if (layout.twoPages && !result.first) spreadGaps(first);
+    // Ist jetzt wieder Platz, gilt der übliche Abstand.
+    setGap(GAP.max);
+    if (!fits(first) || !fits(own)) setGap(GAP.tight);
+
+    // 7. Das Bild: auf Seite 1 vor dem Text dort, sonst ans Ende von Seite 2, so groß wie es passt.
+    if (image) {
+        const full = Number(image.dataset.width);
+        const pages = layout.twoPages ? [first, own] : [first];
+        const placed = pages.some(page => {
+            const before = page !== first ? null : result.first ? block
+                : /** @type {?HTMLElement} */ (page.querySelector(':scope > .ls-text-wrap'));
+            if (before) before.before(image);
+            else page.append(image);
+            for (let width = full; width >= IMAGE_MIN_WIDTH; width -= 5) {
+                image.style.width = `${width}%`;
+                if (fits(first) && fits(own) && imageRoom(image)) return true;
+            }
+            image.remove();
+            return false;
+        });
+        if (!placed) result.image = true;
+    }
     if (result.first) {
         // Abstand über dem Text bis zum unteren Rand, in cqw wie die Seite, damit er auch im Druck unten steht.
         const cqw = pageHeight(first) / 141.43;
         const bottom = pageHeight(first) - parseFloat(getComputedStyle(first).paddingBottom);
         block.style.marginTop = `${Math.max(0, (bottom - block.offsetTop - block.offsetHeight) / cqw)}cqw`;
     }
-    return done();
+    centerImage(view);
+    return result;
 }
 
 /**
- * Teile von Seite 1, die als Ganzes auf Seite 2 rutschen können (fitTextPages()), in ihrer Reihenfolge: Anmerkung,
- * Akkorde (Überschrift mit Griffbildern), je Spielweise die Patterns, Tabulatur (Überschrift mit Tabs), Bild, Links.
- * Der Kopf bleibt.
- * @param {HTMLElement} page Seite 1
- * @returns {HTMLElement[][]} je Teil seine Elemente
+ * Lässt den letzten Teil von Seite 1, der rutschen darf, auf Seite 2 rutschen (fitTextPages()), vor das, was dort
+ * schon gerutscht ist: von der Tabulatur jede Taktfolge, dann von den Patterns (Picking vor Strumming) jedes
+ * einzeln; die Überschrift rutscht mit dem ersten. Kopf, Anmerkung und Akkorde bleiben.
+ * @param {HTMLElement} first Seite 1
+ * @param {Map<HTMLElement, HTMLElement>} shells je Gruppe auf Seite 1 ihr Gegenstück auf Seite 2
+ * @param {HTMLElement} top oberstes Element auf Seite 2 (davor kommt das Gerutschte)
+ * @returns {?HTMLElement} neues oberstes Element auf Seite 2; null, wenn nichts mehr rutschen kann
  */
-function pageUnits(page) {
-    /** @type {HTMLElement[][]} */
-    const units = [];
-    for (const el of /** @type {HTMLElement[]} */ ([...page.children])) {
-        if (el.matches('.ls-chords, .ls-tabs') && units.at(-1)?.[0].matches('h3.ls-chords-head, h3.ls-tabs-head')) {
-            units.at(-1).push(el);
-        } else if (el.matches('.ls-md, h3.ls-chords-head, h3.ls-tabs-head, .ls-patterns, .ls-image, .ls-links')) {
-            units.push([el]);
-        }
+function moveLastPiece(first, shells, top) {
+    const group = /** @type {?HTMLElement} */ ([...first.querySelectorAll(':scope > .ls-tabs, :scope > .ls-patterns')]
+        .at(-1));
+    if (!group) return null;
+    const tabs = group.matches('.ls-tabs');
+    // Kopf der Gruppe und der Behälter ihrer Stücke, auf Seite 1 und auf Seite 2.
+    const heading = /** @type {?HTMLElement} */ (tabs ? group.previousElementSibling : group.querySelector(':scope > h3'));
+    const items = tabs ? group : /** @type {HTMLElement} */ (group.querySelector(':scope > .ls-patterns-row'));
+    let shell = shells.get(group);
+    if (!shell) {
+        shell = document.createElement('div');
+        shell.className = group.className;
+        if (!tabs) shell.innerHTML = `<div class="${items.className}"></div>`;
+        top.before(shell);
+        shells.set(group, shell);
     }
-    return units;
+    const target = tabs ? shell : /** @type {HTMLElement} */ (shell.firstElementChild);
+    const piece = /** @type {?HTMLElement} */ (items.lastElementChild);
+    if (piece) target.prepend(piece);
+    if (items.children.length) return shell;
+    // Das letzte Stück: die Überschrift mit, die leere Gruppe weg.
+    if (heading?.matches('h3')) {
+        if (tabs) shell.before(heading);
+        else shell.prepend(heading);
+    }
+    group.remove();
+    return tabs && heading ? heading : shell;
 }
 
 /**
