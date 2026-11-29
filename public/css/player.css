@@ -1409,12 +1409,11 @@
     line-height: 1;
 }
 
-/* Zählzeiten unter den Tabs wie unter den Patterns (.pgrid-count): gleiche Schrift, Größe und Farbe. Die Größe in
-   Einheiten der Zeichnung, die auf dem Blatt auf etwa 62 % verkleinert steht; px sind hier keine Bildschirmpixel, ein
-   Bruchteil ist also gewollt. */
-/*noinspection CssFloatPxLength*/
+/* .ls-at-count steht ausschließlich an den Zählzeiten in der SVG der Tabs. Dort sind „px“ Einheiten der Zeichnung und
+ keine Bildschirmpixel. Die Warnung "Float px values may render differently" kann unterdrückt werden. */
 .ls-at-count {
     font-family: inherit;
+    /*noinspection CssNonIntegerLengthInPixels*/
     font-size: 12.3px;
     text-anchor: middle;
     fill: var(--ink-soft);
