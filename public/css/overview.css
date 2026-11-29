@@ -362,9 +362,6 @@ header p.sub {
     .dialog h3.fb-title {
         display: block !important;
         color: #000;
-        font-size: 1.1rem;
-        letter-spacing: 0;
-        text-transform: none;
     }
 
     .fb-scroll {
@@ -374,6 +371,18 @@ header p.sub {
     .catalog-list {
         padding: 0;
         max-width: none;
+    }
+
+    /* Eine Gruppe (Grundton bzw. Taktart) nicht über zwei Seiten, außer sie ist länger als eine Seite; dann
+       zumindest keine Überschrift allein am Seitenende. */
+    .chord-root {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+
+    .chord-root summary, .pattern-technique {
+        break-after: avoid;
+        page-break-after: avoid;
     }
 
     .chord-root summary {
@@ -435,14 +444,12 @@ header p.sub {
     margin-top: .6rem;
 }
 
-.fb-title {
-    margin: 0 0 .6rem;
-    font-size: 1.1rem;
-}
-
+/* Titel über dem Griffbrett: am Bildschirm wie im Druck */
 .dialog h3.fb-title {
-    text-transform: none;
+    color: var(--ink);
+    font-size: 1.1rem;
     letter-spacing: 0;
+    text-transform: none;
 }
 
 .fb-scroll {

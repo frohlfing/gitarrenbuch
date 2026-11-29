@@ -267,6 +267,13 @@ const FIRST_Y = 30;
 const BOARD_STRING_GAP = 30;
 const BOTTOM = FIRST_Y + BOARD_STRING_GAP * 5;
 
+/** Saitennamen links: Anfang und ungefähre Breite eines Buchstabens (Schrift 14). */
+const NAME_X = 6;
+const NAME_WIDTH = 7.5;
+
+/** Punkte der leeren Saiten: mittig zwischen Saitenname und Sattel (Strichbreite 5). */
+const OPEN_X = (NAME_X + NAME_WIDTH + NUT_X - 2.5) / 2;
+
 /** Bünde mit Markierungspunkt. */
 const MARKERS = [3, 5, 7, 9, 12, 15];
 
@@ -282,13 +289,13 @@ function fretX(fret) {
 }
 
 /**
- * Mitte eines Punkts: zwischen den Bundstäben, die leere Saite links vom Sattel.
+ * Mitte eines Punkts: zwischen den Bundstäben, die leere Saite zwischen Saitenname und Sattel (OPEN_X).
  * @param {FretPosition} position Stelle
  * @returns {{x: number, y: number}} Lage in der Zeichnung
  */
 function dotCenter({s, fret}) {
     return {
-        x: fret ? (fretX(fret - 1) + fretX(fret)) / 2 : NUT_X - 26,
+        x: fret ? (fretX(fret - 1) + fretX(fret)) / 2 : OPEN_X,
         y: FIRST_Y + BOARD_STRING_GAP * (STRINGS.length - 1 - s),
     };
 }
@@ -329,10 +336,10 @@ export function fretboardSvg(notes, root = -1, options = {}) {
         parts.push(`<line class="fb-string" style="stroke-width:${(1 + i * 0.35).toFixed(2)}" x1="${NUT_X}" y1="${y}" `
             + `x2="${WIDTH - 10}" y2="${y}"/>`);
     });
-    // Bundnummern
+    // Bundnummern, mit Abstand unter den Punkten der tiefen E-Saite (Radius 12)
     for (const fret of MARKERS) {
         const x = ((fretX(fret - 1) + fretX(fret)) / 2).toFixed(1);
-        parts.push(`<text class="fb-number" x="${x}" y="${BOTTOM + 22}" text-anchor="middle">${fret}</text>`);
+        parts.push(`<text class="fb-number" x="${x}" y="${BOTTOM + 32}" text-anchor="middle">${fret}</text>`);
     }
     // Klammer unter den Punkten: ein breiter, halbtransparenter Linienzug durch die Töne des gewählten Griffs bzw. der
     // Lage
@@ -365,8 +372,8 @@ export function fretboardSvg(notes, root = -1, options = {}) {
         }
     });
     // Namen der leeren Saiten ganz links
-    STRINGS.forEach((open, i) => parts.push(`<text class="fb-string-name" x="6" y="${FIRST_Y + BOARD_STRING_GAP * i + 4}">`
+    STRINGS.forEach((open, i) => parts.push(`<text class="fb-string-name" x="${NAME_X}" y="${FIRST_Y + BOARD_STRING_GAP * i + 4}">`
         + `${NOTE_NAMES[open % 12]}</text>`));
-    return `<svg class="fretboard" viewBox="0 0 ${WIDTH} ${BOTTOM + 34}" role="img" `
+    return `<svg class="fretboard" viewBox="0 0 ${WIDTH} ${BOTTOM + 42}" role="img" `
         + `aria-label="Griffbrett bis zum ${FRETS}. Bund">${parts.join('')}</svg>`;
 }
