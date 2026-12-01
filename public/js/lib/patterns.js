@@ -274,8 +274,20 @@ export function similarity(a, b) {
 }
 
 /**
+ * Ob ein Rasterplatz nach seiner Lage ein Aufschlag ist: jeder zweite, wenn das Raster feiner als die Zählzeit ist. Sonst
+ * liegt jeder Platz auf einer Zählzeit (Achtel in 6/8) und ist ein Abschlag.
+ * @param {number} slot Rasterplatz
+ * @param {number} grid Raster (8 oder 16)
+ * @param {number} den Nenner der Taktart
+ * @returns {boolean}
+ */
+export function isUpSlot(slot, grid, den) {
+    return grid > den && slot % 2 === 1;
+}
+
+/**
  * Leitet aus einem Takt das Pattern ab: Rasterplatz je Anschlag, Richtung aus dem Anschlagzeichen (sd/su; ein Brush
- * zählt nicht), ohne Zeichen nach der Lage (gerade Plätze ab, ungerade auf); betonte Noten ergeben Großbuchstaben.
+ * zählt nicht), ohne Zeichen nach der Lage (isUpSlot()); betonte Noten ergeben Großbuchstaben.
  * Gezupft: Finger nach der festen Regel aus der Saite (Basssaiten 4–6 Daumen, die tiefste im Takt p, andere q;
  * g-Saite i, b-Saite m, e-Saite a), Pausen auf einem Rasterplatz als x.
  * @param {Bar} bar Takt (aus frisch eingelesenen Noten)
@@ -310,7 +322,7 @@ export function deriveBar(bar, technique) {
             // klingt, nicht, wohin die Schlaghand geht (Guitar-Pro-Transkriptionen haben z. B. Brush ab auf einem
             // "und").
             const sign = beat.notes.every(n => n.isDead) ? 'x' : beat.pickStroke === DOWN ? 'd' : beat.pickStroke === UP ? 'u'
-                : slot % 2 ? 'u' : 'd';
+                : isUpSlot(slot, grid, mb.timeSignatureDenominator) ? 'u' : 'd';
             tokens[slot] = accent ? sign.toUpperCase() : sign;
         } else {
             // Finger nach der festen Regel: Basssaiten (4–6) Daumen, tiefste im Takt p, andere q; g i, b m, e a.
@@ -378,8 +390,8 @@ export function meterAccents(timeSignature, threes = false) {
 const DIVISIONS = [[1, ['#']], [2, ['#', '+']], [3, ['#', '+', '+']], [4, ['#', 'e', '+', 'a']],
     [6, ['#', '', '+', '', '+', '']]];
 
-/** Anschlagrichtung je Platz einer Unterteilung; ternär ab, ab, auf wie in 6/8. @type {Object<number, string>} */
-const DIVISION_STROKES = {1: 'd', 2: 'du', 3: 'ddu', 4: 'dudu', 6: 'dududu'};
+/** Anschlagrichtung je Platz einer Unterteilung einer Zählzeit; Triole ab, auf, auf. @type {Object<number, string>} */
+const DIVISION_STROKES = {1: 'd', 2: 'du', 3: 'duu', 4: 'dudu', 6: 'dududu'};
 
 /**
  * Pattern eines Takts mit eigener Unterteilung je Zählzeit (BeatPattern): so grob, wie die Anschläge es erlauben. Feinere
@@ -552,7 +564,7 @@ export function fillBar(alphaTab, bar, pattern, gripAt, ringing = null) {
                 beat.addNote(note);
             }
             if (!k && played.length && strum) {
-                const up = sign === 'u' || (sign === 'x' && slot % 2 === 1);
+                const up = sign === 'u' || (sign === 'x' && isUpSlot(slot, pattern.grid, bar.masterBar.timeSignatureDenominator));
                 beat.pickStroke = up ? model.PickStroke.Up : model.PickStroke.Down;
             }
             voice.addBeat(beat);

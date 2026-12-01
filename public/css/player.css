@@ -499,8 +499,9 @@
     font-size: .85rem;
     font-weight: 600;
     color: var(--ink-soft);
-    text-transform: uppercase;
-    letter-spacing: .06em;
+    /* Auch in Dialogen (Vorschau des Leadsheets) wie eingegeben, siehe ".dialog h3" in base.css */
+    text-transform: none;
+    letter-spacing: 0;
 }
 
 .tv-line {
@@ -1424,8 +1425,22 @@
 }
 
 .ls-text .tv-section h3 {
-    font-size: .85em;
-    margin-bottom: .15em;
+    font-size: .9em;
+    margin-bottom: .34em;
+}
+
+/* Abschnittsname wie in den Noten (alphaTab.core.mjs, GbSectionGlyph) im grauen Kasten, im Leadsheet auch fett und so
+   groß wie die Akkorde; ebenso in der Vorschau des Liedtexts (Bearbeitungsseite), dort kleiner und nicht fett. Als
+   Inline-Element braucht der Kasten keine zusätzliche Zeilenhöhe. Der Innenrand nur unten rückt die Großbuchstaben in
+   die Mitte (die Schrift hat oben mehr Platz als unten). */
+.ls-text .tv-name, .elyrics-view .tv-name {
+    padding: 0 .5em .13em;
+    background: var(--paper-deep);
+    color: #000;
+}
+
+.ls-text .tv-name {
+    font-weight: 700;
 }
 
 .ls-text .tv-line {
@@ -1450,16 +1465,12 @@
 
 /* Gleiche Abschnitte nur einmal: Zusatz neben dem Namen ("wie oben", "2×"). */
 .tv-note {
-    text-transform: none;
-    letter-spacing: 0;
     font-weight: 400;
     margin-left: .3em;
 }
 
 /* Kommentar hinter "-/-" (Sheet.sectionNotes) */
 .tv-comment {
-    text-transform: none;
-    letter-spacing: 0;
     font-weight: 400;
     font-style: italic;
     margin-left: .6em;

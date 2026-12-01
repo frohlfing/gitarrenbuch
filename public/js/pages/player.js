@@ -573,21 +573,6 @@ function savePrefs(prefs) {
 }
 
 /**
- * Abschnittsnamen über den Noten wie die Überschriften in "Chords": ohne die eckigen Klammern aus Guitar Pro, in
- * Großbuchstaben ("[Verse 1]" → "VERSE 1"). Geändert wird nur das geladene Modell, die Noten bleiben, wie sie sind.
- * @param {Score} score geladene Noten
- * @returns {void}
- */
-function showSectionNames(score) {
-    for (const mb of score.masterBars) {
-        if (!mb.section) continue;
-        const name = (mb.section.text || mb.section.marker || '').replace(/^\s*\[|]\s*$/g, '').trim();
-        mb.section.marker = '';
-        mb.section.text = name.toUpperCase();
-    }
-}
-
-/**
  * Silben eines Schlags ohne leere Strophen am Ende. Aus Guitar Pro hat jeder Schlag oft fünf Strophen, meist nur
  * die erste mit Text; alphaTab rechnet den Abstand zwischen den Strophen (lyricLinesPaddingBetween) auch für die
  * leeren mit, der Text hatte darunter unnötig viel Platz.
@@ -687,7 +672,10 @@ const CHORD_FONT_SIZE = 16;
 const LYRICS_FONT_SIZE = 13;
 
 /** Schriftgröße der Abschnittsnamen über den Noten (px, bei Größe 100 %). */
-const SECTION_FONT_SIZE = 13;
+const SECTION_FONT_SIZE = 16;
+
+/** Schriftgröße der Tempoangabe über den Noten (px, bei Größe 100 %). */
+const TEMPO_FONT_SIZE = 13;
 
 /** So viel vom oberen Rand des Griffbilds (Platz für den Namen) schneidet der aktuelle Akkord ab (SVG-Einheiten). */
 const CHORD_NOW_CROP = 22;
@@ -1084,9 +1072,12 @@ export class Player {
         // Liedtext gerade statt kursiv.
         fonts.set(alphaTab.NotationElement.EffectLyrics,
             new Font(TEXT_FONT, LYRICS_FONT_SIZE, FontStyle.Plain, FontWeight.Regular));
-        // Abschnittsnamen wie die Überschriften in "Chords": fett (Vorgabe 14 fett); Text siehe showSectionNames().
+        // Abschnittsnamen so groß wie die Akkordnamen (Vorgabe 14 fett); den Kasten zeichnet alphaTab.core.mjs.
         fonts.set(alphaTab.NotationElement.EffectMarker,
             new Font(TEXT_FONT, SECTION_FONT_SIZE, FontStyle.Plain, FontWeight.Bold));
+        // Tempo mit eigener Schrift (alphaTab nimmt sonst die der Abschnitte, Änderung in alphaTab.core.mjs).
+        fonts.set(alphaTab.NotationElement.EffectTempo,
+            new Font(TEXT_FONT, TEMPO_FONT_SIZE, FontStyle.Plain, FontWeight.Bold));
         this.applyLevels();
         api.playbackSpeed = this.prefs.speed;
 
@@ -1202,7 +1193,6 @@ export class Player {
         this.textModel = buildTextModel(score);
         this.timeline = playTimeline(score);
         this.mergedChords = mergeChords(score);
-        showSectionNames(score);
         markWip(score, song.wip?.tracks);
         this.wipAudio = Boolean(song.wip?.audio);
         showTrackNames(alphaTab, score);

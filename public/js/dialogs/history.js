@@ -4,7 +4,7 @@
 
 import {closeOverlay, openOverlay} from '../ui/overlay.js';
 import {deleteScoreVersion, loadLeadsheet, loadScoreHistory, loadScoreVersion} from '../lib/api.js';
-import {escapeHtml} from '../lib/format.js';
+import {escapeHtml, formatDateTime} from '../lib/format.js';
 import {parseScore} from '../lib/notation.js';
 import {normalizeSheet} from '../lib/sheetmodel.js';
 import {svgIcon} from '../ui/icons.js';
@@ -30,7 +30,7 @@ export async function openHistoryDialog(editor, known) {
         }
     }
     const rows = versions.map(v => {
-        const when = new Date(v.time.replace(' ', 'T')).toLocaleString('de-DE');
+        const when = formatDateTime(new Date(v.time.replace(' ', 'T')));
         const actions = v.current ? '<span class="history-current">Aktuelle Fassung</span>'
             : `
                 <button type="button" class="btn btn-34" data-version="${escapeHtml(v.id)}">Laden</button>

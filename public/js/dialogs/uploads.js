@@ -7,7 +7,7 @@
  */
 
 import {addUpload, deleteUpload, fetchUpload, listUploads, updateUpload, uploadUrl,} from '../lib/api.js';
-import {escapeHtml} from '../lib/format.js';
+import {escapeHtml, formatDate} from '../lib/format.js';
 import {svgIcon} from '../ui/icons.js';
 import {bindDropzone} from './import.js';
 import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
@@ -66,7 +66,7 @@ function sourceHtml(source) {
  * @returns {string} HTML
  */
 function uploadHtml(slug, u, pick) {
-    const date = new Date(u.added).toLocaleDateString('de-DE');
+    const date = formatDate(new Date(u.added));
     return `
         <li class="upl-item" data-file="${escapeHtml(u.file)}">
             <div class="upl-head">

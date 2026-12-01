@@ -73,8 +73,8 @@ const PATHS = {
     // Akkord erkennen: Zauberstab mit Funken
     chordDetect: '<path d="M4 20 14 10" stroke-width="2.2"/><path d="M17 3v3M17 9v3M13.5 6.5h3M17.5 6.5h3"/>'
         + '<path d="M8 4v2M7 5h2M20 15v2M19 16h2" stroke-width="1.4"/>',
-    // Abschnitte: Liste mit Marken vor den Zeilen
-    sections: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5h3v3H4zM4 10.5h3v3H4zM4 16.5h3v3H4z"/>',
+    // Abschnitte (Springe zu Abschnitt): Lesezeichen
+    sections: '<path d="M6.5 3.5h11v17L12 16l-5.5 4.5z"/>',
     // Neu laden: Kreispfeil
     reload: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
     // Warnung: Dreieck mit Ausrufezeichen.

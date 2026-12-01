@@ -13,7 +13,7 @@ import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyNam
 import {buildTextModel, playTimeline, verseFor} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
-import {escapeHtml} from '../lib/format.js';
+import {escapeHtml, formatDate} from '../lib/format.js';
 import {loadChordCatalog, uploadUrl, WIP_MARK} from '../lib/api.js';
 
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
@@ -800,7 +800,7 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
     const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
     // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
     // nicht alles.
-    const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
+    const date = `<div class="ls-date">${formatDate(new Date())}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
     const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;
     return {
         pages: layout.twoPages ? [{label: 'Seite 1', html: instructions, text: false},

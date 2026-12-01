@@ -1225,6 +1225,7 @@ export function applyRecordingTempo(alphaTab, midi, points) {
  * - je Spur und Akkordname ein Griffbild aus dem Katalog (normalizeChords()), keine Griffbilder in den Noten
  * - keine Rhythmus-Schrägstriche (alphaTab 1.8.4 stürzt bei nur Tabs daran ab), keine Anzeige-Angaben je Spur, keine
  *   Zeilenaufteilung (rowBreaks()), kein Systemtrenner, keine Fingerangaben, nur einfache Betonungen
+ * - Abschnittsnamen ohne eckige Klammern
  * - Name des Tunings nur das Tuning selbst (GP-Dateien haben dort oft Notizen), doppelte Taktstriche nur vor
  *   Abschnitten
  * - ein notierter Auftakt (kurzer Takt oder Pausen am Anfang) wird Auftakt in der Taktart des Songs (setAnacrusis())
@@ -1239,6 +1240,11 @@ export function applyRecordingTempo(alphaTab, midi, points) {
  */
 function cleanImportedScore(alphaTab, score, chordCatalog) {
     normalizeChords(alphaTab, score, chordCatalog);
+    for (const mb of score.masterBars) {
+        if (!mb.section) continue;
+        mb.section.text = (mb.section.text || mb.section.marker).replace(/^\s*\[|]\s*$/g, '').trim();
+        mb.section.marker = '';
+    }
     applySectionBars(alphaTab, score);
     if (score.stylesheet) {
         score.stylesheet.useSystemSignSeparator = false;
@@ -2423,8 +2429,7 @@ export function setTripletFeel(score, from, feel, all = false) {
 }
 
 /**
- * Setzt den Abschnitt an einem Takt; leer entfernt ihn. Wie in den importierten Songs steht der Name in Klammern
- * ("[Verse]"), der Player zeigt ihn ohne.
+ * Setzt den Abschnitt an einem Takt; leer entfernt ihn. Der Name steht ohne eckige Klammern in den Noten.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {number} index Takt
@@ -2438,7 +2443,8 @@ export function setSection(alphaTab, score, index, name) {
         return;
     }
     const section = mb.section ?? new alphaTab.model.Section();
-    section.text = `[${name.replace(/^\[|]$/g, '')}]`;
+    section.marker = '';
+    section.text = name.replace(/^\[|]$/g, '');
     mb.section = section;
 }
 

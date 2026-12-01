@@ -822,6 +822,20 @@ nach Häufigkeit und wo sie vorkommen. Man kann diese zusammenfassen und ändern
 Das Raster kennt nur Achtel und Sechzehntel. Andere Anschläge (Triolennoten, 32tel) fallen weg, der Rhythmus heißt dann
 "vereinfacht". Betrifft das mehr als 10 % der Takte, empfiehlt der Dialog, vorher das Metrum umzuschreiben.
 
+##### Anschlagzeichen
+
+Die Anschlagrichtung wird berechnet, Anschlagzeichen in den Noten zählen nicht. Sie folgt der pendelnden Schlaghand
+(gilt auch für die Vorschau in "Metrum umschreiben"):
+
+- **Achtel-Raster:** Auf eine Zählzeit (1, 2, 3, …) kommt ein Abschlag, dazwischen ("+") ein Aufschlag. In 6/8, 9/8
+  und 12/8 ist jede Achtel eine Zählzeit, also ein Abschlag.
+- **Sechzehntel-Raster:** Auf eine Zählzeit und auf "+" kommt ein Abschlag, auf "e" und "a" ein Aufschlag. In 6/8, 9/8
+  und 12/8 liegt "+" zwischen den Achteln und ist ein Aufschlag.
+- **Triolen** (nur in der Vorschau von "Metrum umschreiben"): Abschlag, Aufschlag, Aufschlag.
+
+Was vom Stil oder Tempo abhängt (z. B. nur Abschläge oder ein schnelles 6/8), lässt sich nicht berechnen und wird von
+Hand geändert.
+
 ##### Akkorde mithilfe der Audiospur korrigieren
 
 Mit "Akkorde aus den Tönen der Spur bestimmen" leitet der Dialog die Akkorde des ganzen Songs neu ab; sie ersetzen beim

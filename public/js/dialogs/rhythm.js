@@ -27,7 +27,7 @@ import {
     trackName,
     WHOLE_TICKS,
 } from '../lib/notation.js';
-import {chordTimeline, deriveBar, fillBar, gripFor, similarity, slotCount,} from '../lib/patterns.js';
+import {chordTimeline, deriveBar, fillBar, gripFor, isUpSlot, similarity, slotCount,} from '../lib/patterns.js';
 import {editPattern} from './leadsheet.js';
 import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
 import {countAt, rhythmHint, sectionParts} from '../lib/rhythmhint.js';
@@ -107,8 +107,7 @@ function simplifiedBar(bar, timeSignature) {
 }
 
 /**
- * Ob eine Taktart immer aus mehreren Dreiergruppen besteht (6/8, 9/8, 12/8). 6/4 nicht: Es geht auch als 4/4 + 2/4,
- * und beim Anschlag pendelt die Hand wie bei 4/4 und 3/4.
+ * Ob eine Taktart immer aus mehreren Dreiergruppen besteht (6/8, 9/8, 12/8). 6/4 nicht: Es geht auch als 4/4 + 2/4.
  * @param {number} num Zähler
  * @param {number} den Nenner
  * @returns {boolean}
@@ -118,34 +117,18 @@ export function groupsOfThree(num, den) {
 }
 
 /**
- * Anschlagrichtungen eines Rhythmus, unabhängig davon, wie sie in den Noten stehen (auch beim Shuffle):
- * - Taktarten mit Dreiergruppen (6/8, 12/8 …): je Gruppe ab, ab, auf; liegen Anschläge dazwischen (Sechzehntel),
- *   pendelt die Hand in Achteln: ab auf jeder Zählzeit, auf dazwischen.
- * - Sonst pendelt die Hand: "ab" auf die Zählzeiten (Nenner der Taktart), "auf" auf "+". Liegt ein Anschlag auf "e"
- *    oder "a", pendelt sie doppelt so schnell: ab auf Zählzeit und "+", "auf" auf "e" und "a".
- * Gedämpft (x) und Betonung (groß) bleiben.
+ * Anschlagrichtungen eines Rhythmus nach der Lage im Raster (isUpSlot(), Regel in README "Rhythmus ableiten"), unabhängig
+ * davon, wie sie in den Noten stehen (auch beim Shuffle). Gedämpft (x) und Betonung (groß) bleiben.
  * @param {string[]} tokens Zeichen je Rasterplatz (d, u, x, ., groß = betont)
  * @param {number} grid Raster (8 oder 16)
  * @param {string} timeSignature Taktart, z. B. "4/4"
  * @returns {string} Zeichen mit berechneter Richtung
  */
 export function strumDirections(tokens, grid, timeSignature) {
-    const [num, den] = timeSignature.split('/').map(Number);
-    const hit = t => t !== '.';
-    const slot = WHOLE_TICKS / grid;
-    const count = WHOLE_TICKS / den;
-    // Feiner als das Pendel: bei Dreiergruppen neben den Zählzeiten, sonst neben Zählzeit und "+".
-    const coarse = groupsOfThree(num, den) ? count : count / 2;
-    const fine = tokens.some((t, i) => hit(t) && (i * slot) % coarse !== 0);
-    const down = i => {
-        const at = i * slot;
-        if (groupsOfThree(num, den)) return at % count === 0 && (fine || (at / count) % 3 !== 2);
-        const pulse = fine ? count / 2 : count;
-        return at % pulse === 0;
-    };
+    const den = Number(timeSignature.split('/')[1]);
     return tokens.map((t, i) => {
-        if (!hit(t) || t.toLowerCase() === 'x') return t;
-        const sign = down(i) ? 'd' : 'u';
+        if (t === '.' || t.toLowerCase() === 'x') return t;
+        const sign = isUpSlot(i, grid, den) ? 'u' : 'd';
         return t === t.toUpperCase() ? sign.toUpperCase() : sign;
     }).join('');
 }

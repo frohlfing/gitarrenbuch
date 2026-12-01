@@ -1,5 +1,5 @@
 /**
- * Kleine Helfer für Text: HTML maskieren, Zeiten formatieren.
+ * Kleine Helfer für Text: HTML maskieren, Zeiten und Datum formatieren.
  */
 
 /**
@@ -25,4 +25,22 @@ export function escapeHtml(str) {
 export function formatTime(ms) {
     const s = Math.max(0, Math.floor(ms / 1000));
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Formatiert ein Datum.
+ * @param {Date} date Datum
+ * @returns {string} TT.MM.JJJJ
+ */
+export function formatDate(date) {
+    return date.toLocaleDateString('de-DE', {day: '2-digit', month: '2-digit', year: 'numeric'});
+}
+
+/**
+ * Formatiert ein Datum mit Uhrzeit.
+ * @param {Date} date Datum
+ * @returns {string} TT.MM.JJJJ, HH:MM:SS
+ */
+export function formatDateTime(date) {
+    return `${formatDate(date)}, ${date.toLocaleTimeString('de-DE')}`;
 }
