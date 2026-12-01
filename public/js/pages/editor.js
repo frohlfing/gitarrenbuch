@@ -4774,11 +4774,11 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         marks.innerHTML = area.value.split('\n').map((line, i) => {
             const start = offset;
             offset += line.length + 1;
+            // Ohne Zeichen um die Markierung: Die Ebene muss denselben Text wie das Feld haben (white-space: pre-wrap).
             const html = cur && cur.from >= start && cur.to <= start + line.length
-                ? escapeHtml(line.slice(0, cur.from - start)) + `
-                    <mark class="elyrics-cur">${escapeHtml(line.slice(cur.from - start,
-                        cur.to - start))}</mark>
-                ` + escapeHtml(line.slice(cur.to - start)) : escapeHtml(line);
+                ? escapeHtml(line.slice(0, cur.from - start))
+                + `<mark class="elyrics-cur">${escapeHtml(line.slice(cur.from - start, cur.to - start))}</mark>`
+                + escapeHtml(line.slice(cur.to - start)) : escapeHtml(line);
             return red.has(i) ? `<mark>${html || ' '}</mark>` : html;
         }).join('\n') + '\n';
         marks.scrollTop = area.scrollTop;
