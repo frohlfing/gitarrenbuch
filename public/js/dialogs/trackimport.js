@@ -3,7 +3,7 @@
  */
 
 import * as edit from '../lib/notation.js';
-import {describeScoreLoss, parseScore, readGpFile, trackName} from '../lib/notation.js';
+import {describeScoreLoss, parseScore, readGpFile, shortBeatsName, trackName, tracksWithShortBeats} from '../lib/notation.js';
 import {closeOverlay, openOverlay} from '../ui/overlay.js';
 import {escapeHtml} from '../lib/format.js';
 
@@ -29,6 +29,7 @@ export async function importTrackFile(editor, file) {
     }
     const parse = () => parseScore(editor.alphaTab, tex);
     const source = parse();
+    const short = tracksWithShortBeats(source);
     const bars = editor.score.masterBars.length;
     openOverlay(`
         <h2>Spur aus ${escapeHtml(file.name)}</h2>
@@ -47,12 +48,23 @@ export async function importTrackFile(editor, file) {
                 Ende (${bars} Takte) hinausgeht, fällt weg. Akkorde und Text der Datei kommen nicht mit.
             </p>
             ${loss?.length ? `<p class="hint">${escapeHtml(describeScoreLoss(loss))}</p>` : ''}
+            <p class="hint" id="trackImportShort" hidden></p>
             <div class="struct-actions">
                 <button class="btn btn-primary" type="submit">Übernehmen</button>
                 <button class="btn" type="button" id="trackImportCancel">Abbrechen</button>
             </div>
         </form>
     `);
+    const select = /** @type {HTMLSelectElement} */ (document.getElementById('trackImportTrack'));
+    const showShort = () => {
+        const track = short.find(t => t.index === Number(select.value));
+        const hint = document.getElementById('trackImportShort');
+        hint.hidden = !track;
+        hint.textContent = track ? `Die Spur beinhaltet ${shortBeatsName([track])}, die der Editor nicht unterstützt. Das Metrum `
+            + 'sollte danach umgeschrieben werden.' : '';
+    };
+    select.addEventListener('change', showShort);
+    showShort();
     document.getElementById('trackImportCancel').addEventListener('click', closeOverlay);
     document.getElementById('trackImportForm').addEventListener('submit', e => {
         e.preventDefault();

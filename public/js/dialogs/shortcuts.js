@@ -45,7 +45,7 @@ export const SHORTCUTS = [
         ['-', 'länger (ein Fähnchen weniger)'],
         ['.', 'punktiert'],
         ['Strg+.', 'doppelt punktiert'],
-        ['/', 'Triole'],
+        ['/', 'Triolennote'],
         ['Strg+/', 'Triolen-Feeling (Shuffle)'],
         ['L', 'Haltebogen'],
     ]],

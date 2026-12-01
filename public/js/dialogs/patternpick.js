@@ -5,7 +5,7 @@
  */
 
 import {escapeHtml} from '../lib/format.js';
-import {chordsTrack, hasStrings, isWip, parseScore, trackName} from '../lib/notation.js';
+import {chordsTrack, hasStrings, markedTrackName, markWip, parseScore} from '../lib/notation.js';
 import {deriveBar, TECHNIQUES} from '../lib/patterns.js';
 import {sectionParts} from '../lib/rhythmhint.js';
 import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
@@ -26,12 +26,12 @@ const TRACK_NAMES = {strumming: /strum|rhyth|begleit/i, picking: /pick|finger|zu
  */
 
 /**
- * Spuren, aus denen sich Patterns ablesen lassen: sechs Saiten, keine Baustelle.
+ * Spuren, aus denen sich Patterns ablesen lassen: sechs Saiten.
  * @param {Score} score Noten
  * @returns {Track[]}
  */
 function pickTracks(score) {
-    return score.tracks.filter(t => hasStrings(t.staves[0]) && t.staves[0].tuning.length === 6 && !isWip(t));
+    return score.tracks.filter(t => hasStrings(t.staves[0]) && t.staves[0].tuning.length === 6);
 }
 
 /**
@@ -75,6 +75,7 @@ function trackRhythms(score, track, technique) {
  */
 export function pickPattern(editor, technique) {
     const score = parseScore(editor.alphaTab, editor.tex);
+    markWip(score, editor.sheet.wip);
     const tracks = pickTracks(score);
     let track = defaultTrack(score, technique);
     const parts = sectionParts(score);
@@ -85,7 +86,7 @@ export function pickPattern(editor, technique) {
         <div class="pp-tools">
             <label class="form-field">Spur
                 <select id="ppTrack">${tracks.map(t => `<option value="${t.index}"${t === track ? ' selected' : ''}>${
-                    escapeHtml(trackName(t))}</option>`).join('')}</select></label>
+                    escapeHtml(markedTrackName(t))}</option>`).join('')}</select></label>
             <label class="form-field">Abschnitt
                 <select id="ppFilter"><option value="">Alle</option>${labels.map(l =>
                     `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('')}</select></label>

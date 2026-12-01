@@ -6,7 +6,7 @@
  * damit es sie nur an einer Stelle gibt; deshalb gibt es auch keine Zuordnung von Patterns zu Takten.
  */
 
-import {chordsTrack, hasStrings, isWip} from './notation.js';
+import {chordsTrack, hasStrings} from './notation.js';
 
 /** @typedef {import('../../../types/alphatab').model.Track} Track */
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
@@ -233,28 +233,17 @@ export function sections(score) {
 }
 
 /**
- * Spur einer Tab-Stelle: die mit dem Namen, sonst die Akkordspur, sonst die erste mit Saiten; nie eine Baustelle.
+ * Spur einer Tab-Stelle: die mit dem Namen, sonst die Akkordspur, sonst die erste mit Saiten.
  * @param {Score} score Noten
  * @param {string} name Name aus den Angaben (tabs[].track)
- * @returns {?Track} null ohne Spur mit Saiten bzw. bei einer Baustelle
+ * @returns {?Track} null ohne Spur mit Saiten
  */
 export function tabTrack(score, name) {
     const stringed = t => hasStrings(t.staves[0]);
     const named = score.tracks.find(t => t.name === name && stringed(t));
-    if (named) return isWip(named) ? null : named;
-    const usable = t => stringed(t) && !isWip(t);
+    if (named) return named;
     const chords = chordsTrack(score);
-    return chords && usable(chords) ? chords : score.tracks.find(usable) ?? null;
-}
-
-/**
- * Ob eine Tab-Stelle auf einer Baustelle liegt (dann steht sie nicht auf dem Blatt).
- * @param {Score} score Noten
- * @param {{track: string}} tab Tab-Stelle
- * @returns {boolean}
- */
-export function tabOnWip(score, tab) {
-    return isWip(score.tracks.find(t => t.name === tab.track));
+    return chords && stringed(chords) ? chords : score.tracks.find(stringed) ?? null;
 }
 
 /**

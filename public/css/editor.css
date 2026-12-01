@@ -386,7 +386,7 @@
 /* Dialog "Transponieren" (js/transposedialog.js): links Eingaben und Angaben, rechts die Vorschau vorher und nachher */
 .dialog:has(.tp) {
     width: fit-content;
-    max-width: min(1180px, 100%);
+    max-width: min(1100px, 100%);
 }
 
 .tp-keyrow {
@@ -417,6 +417,11 @@
     gap: .4rem .8rem;
     align-items: center;
     margin-bottom: 1.1rem;
+}
+
+.rh-simplified {
+    margin-top: 0;
+    font-size: .9rem;
 }
 
 .rh-tools .rh-count {
@@ -703,35 +708,134 @@ div.rh-where {
 }
 
 /* Dialog "Metrum umschreiben" (js/timingdialog.js): Aufbau wie "Transponieren"; feste Breite, damit er beim Rechnen der
-   Vorschau nicht springt. Rechts die Tabelle jetzt/danach und je Rhythmus "Jetzt" über "Danach": Spalten so breit wie
+   Vorschau nicht springt. Rechts die Tabelle jetzt/danach und je Rhythmus "Jetzt" über "Danach": Takte so breit wie
    ihre Dauer, gleiche Zeit untereinander. */
 .dialog:has(.tm) {
-    width: min(1180px, 100%);
+    width: min(1100px, 100%);
 }
 
-.tm #tmChoice {
-    width: 100%;
+/* Links: alle Varianten, die gleich klingen (Zeile anklicken, Überschrift sortiert); lang, darum mit eigenem
+   Rollbalken (Höhe: cutList() in js/dialogs/timing.js) */
+.tm-list {
+    overflow-y: auto;
 }
 
-.tm-variants tbody tr {
+.tm-list thead th {
+    position: sticky;
+    top: 0;
+    background: var(--card);
+}
+
+.tm-list thead th[data-tm-sort] {
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tm-list thead th[aria-sort] {
+    color: var(--ink);
+}
+
+/* Analyse des jetzigen Metrums, rechts daneben die Auswahl der Rhythmus-Spur */
+.tm-top {
+    display: flex;
+    gap: 1.6rem;
+    align-items: flex-start;
+    margin-bottom: .8rem;
+}
+
+.tm-verdict {
+    flex: 1;
+    margin: 0;
+    font-size: .9rem;
+}
+
+.tm-track {
+    display: flex;
+    flex: none;
+    gap: .5rem;
+    align-items: center;
+    font-size: .85rem;
+    color: var(--ink-soft);
+}
+
+.tm-track select {
+    max-width: 14rem;
+    padding: .15rem .3rem;
+    font: inherit;
+    color: var(--ink);
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+}
+
+/* Kriterien: je eins ein Häkchen, Kreis oder Kreuz */
+.tm-goals {
+    white-space: nowrap;
+}
+
+.tm-goals span {
+    display: inline-block;
+    width: 1.1em;
+    text-align: center;
+}
+
+.tm-ok {
+    color: var(--good);
+}
+
+.tm-miss, .tm-part {
+    color: var(--ink-soft);
+}
+
+.tm-summary td {
+    white-space: nowrap;
+}
+
+/* Zum Vergleich das jetzige Metrum */
+.tm-variants .tm-current td {
+    font-weight: 600;
+}
+
+.tm-variants [data-variant] {
     cursor: pointer;
 }
 
-.tm-variants tbody tr:hover, .tm-variants tr.tm-chosen {
+.tm-variants [data-variant]:hover, .tm-variants tr.tm-chosen {
     background: var(--accent-soft);
 }
 
-.tm-variants tr.tm-impossible {
-    color: var(--ink-soft);
-    text-decoration: line-through;
+/* Empfohlen: grüne Schrift */
+.tm-variants tr.tm-best {
+    color: var(--good);
+}
+
+/* Nicht anwendbar: dunkelrote Schrift (anklickbar, um den Grund zu lesen) */
+.tm-variants tr.tm-impossible, .tm-impossible :is(.tm-ok, .tm-miss, .tm-part) {
+    color: var(--danger-dark);
 }
 
 .tm-variants input {
     margin: 0;
 }
 
-/* Gelb: Die Betonung verschiebt sich (rot: .hint-warn) */
-.tm .hint.hint-caution {
+/* Rot: Problem, das "Anwenden" sperrt */
+.tp-preview .tm-warn .hint.hint-warn {
+    color: var(--danger);
+}
+
+/* Warnung mit Symbol: wird automatisch angepasst, lässt sich anwenden; alles ohne Symbol sind Hinweise */
+.tm-warn .hint.hint-caution, .rh-simplified {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    margin-bottom: .6rem;
+    padding: .5rem .7rem;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--caution) 12%, transparent);
+}
+
+.tm-warn .hint-caution svg, .rh-simplified svg {
+    flex: none;
     color: var(--caution);
 }
 
@@ -744,9 +848,14 @@ div.rh-where {
     min-width: 0;
 }
 
-/* Hinweise über die ganze Breite unter Auswahl und Vorschau */
+/* Hinweise unter der Vorschau */
 .tm-warn {
     margin-top: .8rem;
+}
+
+.tp-preview .tm-warn .hint {
+    font-size: .82rem;
+    color: var(--ink);
 }
 
 .tm-warn:empty {
@@ -779,15 +888,18 @@ div.rh-where {
     text-align: right;
 }
 
-.tm-values {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .1rem .5rem;
+/* Notenwerte jetzt und danach: je Spalte, was sich entspricht, alle auf einer Grundlinie (die "3" der Triolennote zählt für
+   die Höhe nicht) */
+.tm-summary td.tm-value {
+    padding-inline: 0 .75rem;
 }
 
-.tm-value {
-    display: inline-flex;
-    align-items: baseline;
+.tm-summary tr:has(.tm-value) > * {
+    vertical-align: baseline;
+}
+
+.tm-value sup {
+    line-height: 0;
 }
 
 /* Rhythmen als Reiter, rechts daneben der Knopf für das Metronom; darunter der gewählte, "Jetzt" über "Danach" */
@@ -805,68 +917,43 @@ div.rh-where {
     align-items: start;
 }
 
-/* Spalte, die beim Abspielen gerade klingt */
-.tm-grid > .tm-now {
-    background: var(--mark-soft);
-}
-
 .tm-label {
     padding-top: 1.1rem;
     font-size: .8rem;
     color: var(--ink-soft);
 }
 
-.tm-grid {
-    display: grid;
-    border-right: 1px solid var(--rule);
-    font-size: .8rem;
-    line-height: 1.2;
+/* Takte einer Zeile nebeneinander, so breit wie ihre Dauer, dazwischen Taktstriche */
+.tm-lane {
+    position: relative;
+    display: flex;
 }
 
-/* Jede Spalte ist ein Schritt des gemeinsamen Zeitrasters (punktiert); Zeichen stehen am Anfang ihrer Dauer,
-   Taktstriche durchgezogen. */
-.tm-grid > span {
+.tm-bar {
+    position: relative;
+    box-shadow: inset 1px 0 var(--ink-soft);
+}
+
+.tm-bar:last-child {
+    box-shadow: inset 1px 0 var(--ink-soft), 1px 0 var(--ink-soft);
+}
+
+.tm-bar .pgrid {
+    width: 100%;
+    table-layout: fixed;
+}
+
+.tm-bar .pgrid td {
     min-width: 0;
-    padding-left: 2px;
-    text-align: left;
-    white-space: nowrap;
-    overflow: visible;
-    border-left: 1px dotted var(--rule);
+    padding-inline: 0 var(--tm-rest, 0px);
 }
 
-.tm-grid > .tm-bar {
-    border-left: 1px solid var(--ink-soft);
-}
-
-.tm-grid > .tm-chord {
-    height: 1.1rem;
-    padding-left: .15rem;
-    text-align: left;
-    overflow: visible;
-    font-weight: 600;
-}
-
-.tm-grid > .tm-accent {
-    height: .9rem;
-}
-
-.tm-grid > .tm-stroke {
-    height: 1.6rem;
-}
-
-/* Plektrumzeichen wie im Pattern-Raster (.pgrid) */
-.tm-grid .smufl {
-    font-size: 26px;
-    pointer-events: none;
-}
-
-.tm-grid .smufl-pickdown {
-    top: -.176em;
-}
-
-.tm-grid > .tm-count {
-    font-size: .7rem;
-    color: var(--ink-soft);
+/* Rasterplatz, der beim Abspielen gerade klingt */
+.tm-cursor {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--mark-soft);
 }
 
 @media (max-width: 900px) {
@@ -2437,7 +2524,7 @@ div.rh-where {
     display: flex;
     align-items: flex-start;
     gap: .8rem;
-    background: #8f1d1d;
+    background: var(--danger-dark);
     cursor: default;
 }
 
@@ -2688,9 +2775,10 @@ div.rh-where {
     color: var(--ink);
 }
 
-/* Links: Reiter, Auswahl und die Varianten, die gleich klingen (Zeile anklicken) */
-.tm .tabs {
-    margin: 0 0 .8rem;
+.tm-rhythm-bar .tabs .efield-hint {
+    display: inline-block;
+    margin-left: .5rem;
+    white-space: nowrap;
 }
 
 .tm-rhythm-bar .tabs {

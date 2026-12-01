@@ -17,8 +17,8 @@ const PATHS = {
     // Material Icons (Apache 2.0)
     save: '<path fill="currentColor" stroke="none" d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4z'
         + 'm-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6zm3-10H5V5h10v4z"/>',
-    // Triolen-Feeling, viewBox 0 0 52 24 (svgIcon(name, 52, 60), die Fahne der Triole reicht bis 50): zwei Achtel =
-    // zwei Achtel gebalkt (gerade) bzw. = Triole aus Viertel und Achtel (Shuffle)
+    // Triolen-Feeling, viewBox 0 0 52 24 (svgIcon(name, 52, 60), die Fahne der Triolennote reicht bis 50): zwei Achtel =
+    // zwei Achtel gebalkt (gerade) bzw. = Triole aus Triolenviertel und Triolenachtel (Shuffle)
     feelStraight: '<g fill="currentColor" stroke="none"><ellipse cx="5" cy="18" rx="3" ry="2.2"/>'
         + '<ellipse cx="16" cy="18" rx="3" ry="2.2"/><ellipse cx="35" cy="18" rx="3" ry="2.2"/>'
         + '<ellipse cx="44" cy="18" rx="3" ry="2.2"/></g>'
@@ -77,6 +77,8 @@ const PATHS = {
     sections: '<path d="M10 6h10M10 12h10M10 18h10"/><path d="M4 4.5h3v3H4zM4 10.5h3v3H4zM4 16.5h3v3H4z"/>',
     // Neu laden: Kreispfeil
     reload: '<path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"/>',
+    // Warnung: Dreieck mit Ausrufezeichen.
+    warning: '<path d="M12 3.5 22 20.5H2z"/><path d="M12 10v4.5M12 17.4v.1"/>',
     // Uploads: Büroklammer.
     upload: '<path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7"/>',
     // Ändern: Stift.
@@ -148,6 +150,7 @@ const PATHS = {
  */
 export const GLYPHS = {
     whole: '', half: '', quarter: '', eighth: '', sixteenth: '', thirtySecond: '',
+    n64: '', n128: '', n256: '',
     dot: '', tie: '', restQuarter: '',
     sharp: '', flat: '', natural: '',
     pickDown: '', pickUp: '',

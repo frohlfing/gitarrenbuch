@@ -53,30 +53,28 @@ export function bindDropzone(onFile) {
 }
 
 /**
- * Warnt im Import-Dialog, dass beim Umwandeln etwas verloren geht, und wartet auf die Entscheidung des Benutzers.
+ * Warnt im Import-Dialog und wartet auf die Entscheidung des Benutzers.
  * @param {HTMLElement} box Bereich für Meldungen im Dialog
- * @param {string} loss was verloren geht, in Worten (describeScoreLoss() in lib/notation.js)
- * @returns {Promise<boolean>} true bei "Trotzdem übernehmen", false bei "Abbrechen"
+ * @param {string} text Warnung
+ * @returns {Promise<boolean>} true bei "Trotzdem importieren", false bei "Abbrechen"
  */
-function confirmLoss(box, loss) {
+function confirmImport(box, text) {
     box.innerHTML = `
         <div class="error-box">
-            <p>Beim Umwandeln gehen Angaben verloren, die alphaTex nicht schreiben kann.
-                ${escapeHtml(loss)} Die Originaldatei bleibt unter upload/ erhalten.
-            </p>
+            <p>${escapeHtml(text)}</p>
             <div class="btn-row">
-                <button class="btn btn-primary" type="button" data-loss="accept">Trotzdem übernehmen</button>
-                <button class="btn" type="button" data-loss="cancel">Abbrechen</button>
+                <button class="btn btn-primary" type="button" data-choice="accept">Trotzdem importieren</button>
+                <button class="btn" type="button" data-choice="cancel">Abbrechen</button>
             </div>
         </div>
     `;
     return new Promise(resolve => {
         box.addEventListener('click', function onClick(e) {
-            const choice = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-loss]'));
+            const choice = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-choice]'));
             if (!choice) return;
             box.removeEventListener('click', onClick);
             box.innerHTML = '';
-            resolve(choice.dataset.loss === 'accept');
+            resolve(choice.dataset.choice === 'accept');
         });
     });
 }
@@ -137,8 +135,14 @@ export function openImportForm(onImported) {
         btn.textContent = 'Importiert …';
         try {
             const {readGpFile, describeScoreLoss} = await import('../lib/notation.js');
-            const {meta, tex, loss, changes, lyrics} = await readGpFile(file);
-            if (loss && !await confirmLoss(errorBox, describeScoreLoss(loss))) {
+            const {meta, tex, loss, changes, lyrics, shortBeats} = await readGpFile(file);
+            const warnings = [];
+            if (loss) warnings.push('Beim Umwandeln gehen Angaben verloren, die alphaTex nicht schreiben kann. '
+                + `${describeScoreLoss(loss)} Die Originaldatei bleibt unter upload/ erhalten.`);
+            if (shortBeats) warnings.push(`Der Song beinhaltet ${shortBeats.name}, die der Editor nicht unterstützt. Das `
+                + 'Metrum sollte nach dem Import umgeschrieben werden. Trotzdem importieren?');
+            for (const text of warnings) {
+                if (await confirmImport(errorBox, text)) continue;
                 btn.disabled = false;
                 btn.textContent = 'Importieren';
                 return;
@@ -147,7 +151,11 @@ export function openImportForm(onImported) {
                 Object.assign(meta, metaFromFileName(file.name), meta.artist ? {artist: meta.artist} : {});
             }
             // Die Quelle der Datei (z. B. die Seite des Tabs bei Ultimate Guitar) hält der Server beim Upload fest.
-            const saved = await importSong({...meta, gpSource: byId('importUgInput').value.trim()}, tex, file);
+            const saved = await importSong({
+                ...meta, gpSource: byId('importUgInput').value.trim(),
+                // Spuren mit zu kurzen Schlägen sind Baustelle, bis das Metrum umgeschrieben ist.
+                ...(shortBeats ? {wip: shortBeats.wip} : {}),
+            }, tex, file);
             // Konfliktlöser (conflicts.js): Liedtext, der nicht in die Textspur passte, kommt als Chord-Datei in den
             // Upload-Ordner (übernehmen mit "Chord-Datei importieren"); die Änderungen nur in der Konsole.
             for (const {name, text} of lyrics) {

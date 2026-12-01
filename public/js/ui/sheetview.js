@@ -6,15 +6,15 @@
 
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
 import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
-import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabOnWip, tabPieces, tabTrack} from '../lib/sheetmodel.js';
+import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
-import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyName, lyricsTrack, markWip, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
+import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyName, lyricsTrack, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
 import {buildTextModel, playTimeline, verseFor} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
 import {escapeHtml} from '../lib/format.js';
-import {loadChordCatalog, uploadUrl} from '../lib/api.js';
+import {loadChordCatalog, uploadUrl, WIP_MARK} from '../lib/api.js';
 
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
 /** @typedef {import('../lib/patterns.js').DerivedPattern} DerivedPattern */
@@ -31,8 +31,8 @@ import {loadChordCatalog, uploadUrl} from '../lib/api.js';
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
 /**
  * Titel, Interpret und Cover für den Kopf des Blatts (cover: URL, leer ohne Cover); slug: der Song, aus dessen Uploads
- * das Bild kommt (Sheet.image, ohne Slug kein Bild).
- * @typedef {{title: string, artist?: ?string, cover?: string, slug?: string}} SongHead
+ * das Bild kommt (Sheet.image, ohne Slug kein Bild); wip: ob der Song Baustelle ist (Zeichen hinter dem Datum).
+ * @typedef {{title: string, artist?: ?string, cover?: string, slug?: string, wip?: boolean}} SongHead
  */
 
 /**
@@ -57,10 +57,12 @@ const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B',
  * - Strumming Patterns: eine Zeile mit Plektrumzeichen (gedämpft ×), Betonungen zusätzlich als ">" darüber.
  * - Picking Patterns: wie eine kleine Tab, je Saite eine Zeile (e, b, g, Bass; zwei Bass-Zeilen nur, wenn beide Bässe benutzt werden), darauf der
  *   Finger. Eine Pause steht als x auf den Saiten, die zuletzt angeschlagen wurden (sie werden abgedämpft).
- * Betonte Schritte stehen bei beiden als fette Zählzeit.
+ * Betonte Schritte stehen bei beiden als fette Zählzeit; hat das Pattern ein Betonungsmuster der Taktart (meter, "Metrum
+ * umschreiben"), sind es stattdessen dessen Haupt- und Nebenbetonungen.
  * Bearbeitbar (Vorschau im Katalog-Formular): alle Zeilen da, jede Zelle mit data-cell zum Anklicken;
  * die Zählzeit schaltet die Betonung (beim Picking Pattern an leerer Stelle die Pause).
- * @param {Pattern|DerivedPattern} pattern Pattern
+ * @param {Pattern|DerivedPattern|import('../lib/patterns.js').BeatPattern} pattern Pattern; BeatPattern: eigene
+ *   Zählzeiten, Triolen mit Klammer darüber (nur zum Ansehen)
  * @param {boolean} [editable] alle Zeilen zeigen und Zellen anklickbar machen
  * @param {boolean} [uniform] gleich hoch wie die Nachbarn: beim Strumming Pattern immer die Zeile für die Betonung
  *   freihalten, beim Picking Pattern immer beide Bass-Zeilen zeigen
@@ -71,7 +73,8 @@ const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B',
  * @returns {string} HTML; ohne passendes Raster die Kurzschreibweise
  */
 export function patternGridHtml(pattern, editable = false, uniform = false, chords = [], chordInputs = false) {
-    const counts = countLabels(pattern.timeSignature, pattern.grid);
+    const counts = 'counts' in pattern ? pattern.counts : countLabels(pattern.timeSignature, pattern.grid);
+    const triplets = 'triplets' in pattern ? pattern.triplets : [];
     const tokens = 'tokens' in pattern ? pattern.tokens : patternTokens(pattern);
     if (!counts.length || tokens.length !== counts.length) return `<code>${escapeHtml(patternNotation(pattern))}</code>`;
     const strum = pattern.technique === 'strumming';
@@ -100,6 +103,14 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
     // Senkrechte Linie vor jedem Schlag, damit die Taktart zu sehen ist; in 6/8, 9/8, 12/8 je drei Achtel.
     const compound = /^(6|9|12)\/8$/.test(pattern.timeSignature);
     const beats = counts.map(c => /^\d+$/.test(c) && c !== '1' && (!compound || (Number(c) - 1) % 3 === 0));
+    // Klammer mit "3" über einer ternären Zählzeit, je Zählzeit eine Zelle
+    const starts = triplets.length ? counts.map((c, k) => /^\d+$/.test(c) ? k : -1).filter(k => k >= 0) : [];
+    const tripletCells = starts.map((k, i) => `<td colspan="${(starts[i + 1] ?? counts.length) - k}"${k ? ' class="pgrid-beat"' : ''}>${
+        triplets.some(t => t.slot === k) ? '<span class="pgrid-bracket"><b>3</b></span>' : ''}</td>`);
+    // Fette Zählzeit: der betonte Schlag; mit Betonungsmuster der Taktart (meterAccents()) Haupt- und Nebenbetonung.
+    const meter = 'meter' in pattern ? pattern.meter : '';
+    const countClass = (label, k) => !meter ? (accents[k] ? 'pgrid-strong' : '')
+        : {S: 'pgrid-strong', M: 'pgrid-middle'}[/^\d+$/.test(label) ? meter[Number(label) - 1] : ''] ?? '';
     let body;
     if (strum) {
         body = row('pgrid-token', tokens.map((t, k) => cell(STROKE_SIGNS[t.toLowerCase()] ?? escapeHtml(t), 'stroke', k)));
@@ -139,8 +150,9 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
                 aria-label="Akkordzeile entfernen">${svgIcon('trash')}</button></td>` : ''])).join('')}
             ${strum && (editable || uniform || accents.some(Boolean)) ? row('pgrid-accent', accents.map((a, k) =>
                 cell(a ? '&gt;' : '', 'count', k, '', false))) : ''}
+            ${tripletCells.length ? row('pgrid-triplet', tripletCells) : ''}
             ${body}
-            ${row('pgrid-count', counts.map((c, k) => cell(escapeHtml(c), 'count', k, accents[k] ? 'pgrid-strong' : '')))}
+            ${row('pgrid-count', counts.map((c, k) => cell(escapeHtml(c), 'count', k, countClass(c, k))))}
         </table>
     `;
 }
@@ -192,7 +204,7 @@ const QUARTER_TICKS = 960;
 
 /**
  * Raster der Zählzeiten eines Takts: Sechzehntel, wenn ein Anschlag auf einer Sechzehntel liegt, sonst Achtel; passt
- * ein Anschlag in keins von beiden (Triolen), nur die Schläge der Taktart. Für die Zählzeiten unter den Tabs von
+ * ein Anschlag in keins von beiden (Triolennoten), nur die Schläge der Taktart. Für die Zählzeiten unter den Tabs von
  * alphaTab (ui/sheetview.js).
  * @param {MasterBar} mb Takt
  * @param {number[]} times Zeiten der Anschläge im Takt
@@ -367,7 +379,6 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
     // Jede Tab hält den Platz für eine Überschrift frei, damit Tabs nebeneinander auf einer Höhe liegen; in Zeilen ohne
     // Überschrift fällt er nach dem Setzen weg (alignTabTitles()).
     const tabs = sheet.tabs.map((tab, k) => {
-        if (tabOnWip(score, tab)) return '';
         const track = tabTrack(score, tab.track);
         // Ersetzte Takte teilen die Tab-Stelle (tabPieces()). Über der Tab steht nur ihre Beschriftung, wenn sie eine hat.
         const pieces = tabPieces(tab, sheet.cuts);
@@ -787,8 +798,9 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
         })
         + image + credit;
     const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
-    // Datum klein unten rechts auf der letzten Seite.
-    const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}</div>`;
+    // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
+    // nicht alles.
+    const date = `<div class="ls-date">${new Date().toLocaleDateString('de-DE')}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
     const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;
     return {
         pages: layout.twoPages ? [{label: 'Seite 1', html: instructions, text: false},
@@ -1093,7 +1105,6 @@ export function measureLeadsheet(view) {
 export async function printSongLeadsheet(alphaTab, tex, data, head) {
     const score = parseScore(alphaTab, tex);
     const sheet = normalizeSheet(data);
-    markWip(score, sheet.wip);
     const chordCatalog = await loadChordCatalog().catch(() => null);
     // Unsichtbar, aber mit Breite und als Container: Die Seite rechnet in cqw, gemessen wird beim Setzen. Die Regeln
     // der Vorschau (.els-sheet, css/editor.css) gibt es auf der Playerseite nicht.
@@ -1184,9 +1195,9 @@ export function gridsToSvg(view) {
 const GRID_CONTROLS = 'input, button, select, textarea';
 
 /**
- * Ersetzt ein Raster außerhalb des Blatts durch seine SVG in px (gridSvg()): in den Dialogen "Patterns" und "Pattern
- * auswählen" und zum Bearbeiten (Leadsheet-Editor, "Rhythmus ableiten"). Anklickbar bleibt es über die Trefferflächen der SVG (data-cell,
- * data-slot wie in der Tabelle). Bedienelemente darin (Akkordfelder, Mülleimer) bleiben HTML: Sie kommen mit der SVG
+ * Ersetzt ein Raster außerhalb des Blatts durch seine SVG in px (gridSvg()): in den Dialogen "Patterns", "Pattern
+ * auswählen" und "Metrum umschreiben" und zum Bearbeiten (Leadsheet-Editor, "Rhythmus ableiten"). Anklickbar bleibt es
+ * über die Trefferflächen der SVG (data-cell, data-slot wie in der Tabelle). Bedienelemente darin (Akkordfelder, Mülleimer) bleiben HTML: Sie kommen mit der SVG
  * in einen Behälter (.pgrid .pgrid-box, damit ihre Regeln weiter greifen) und liegen an ihrer Stelle darüber.
  * @param {HTMLTableElement} table gesetztes Raster (zu sehen)
  * @returns {void}

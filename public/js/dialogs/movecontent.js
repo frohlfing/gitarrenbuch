@@ -65,7 +65,7 @@ export function moveContentTo(editor, kind, index) {
     const options = shift.shifted ? [
         ['insert', 'Schläge einfügen', `Der klingende Schlag wird geteilt und angebunden, es klingt gleich `
         + `(${n(insert.split, ['Stelle', 'Stellen'])}).`
-        + (insert.shifted ? ` ${n(insert.shifted, noun)} lassen sich nicht teilen (Triole) und kommen auf den Schlag `
+        + (insert.shifted ? ` ${n(insert.shifted, noun)} lassen sich nicht teilen (Triolennote) und kommen auf den Schlag `
             + 'davor.' : '') + lost(insert)],
         ['shift', 'Auf den Schlag davor', `${chords ? 'Der Akkord' : 'Die Silbe'} rutscht nach vorne auf den klingenden `
         + `Schlag.${chords ? '' : ' Silben auf einem Schlag werden zusammengefasst.'}` + lost(shift)],

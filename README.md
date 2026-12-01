@@ -594,9 +594,14 @@ Reihenfolge, steht im Kopf von `conflicts.js` und bei `cleanImportedScore()`.
 Spurnamen, die Reihenfolge der Spuren, Tonart und Vorzeichen bleiben, wie sie in der Datei stehen.
 
 Der Import fragt bei all dem nicht nach und speichert keinen Bericht; die Änderungen stehen in der Konsole des
-Browsers, solche mit Datenverlust (Noten fallen weg, werden versetzt oder klingen anders) mit "⚠". Nachgefragt wird
-nur, wenn alphaTex etwas aus der Datei nicht abbilden kann: Dann nennt der Import-Dialog die betroffenen Takte und
-fragt, ob trotzdem übernommen wird. Die Originaldatei bleibt im Upload-Ordner.
+Browsers, solche mit Datenverlust (Noten fallen weg, werden versetzt oder klingen anders) mit "⚠". Die Originaldatei
+bleibt im Upload-Ordner. Nachgefragt wird nur in zwei Fällen:
+
+- **alphaTex kann etwas aus der Datei nicht abbilden:** Der Import-Dialog nennt die betroffenen Takte und fragt, ob
+  trotzdem importiert wird.
+- **Der Song beinhaltet Schläge kürzer als 32tel (64tel, 128tel …):** Der Editor unterstützt sie nicht, das Metrum sollte
+  nach dem Import umgeschrieben werden (siehe "Metrum-Dialog"). Wird trotzdem importiert, werden die betroffenen Spuren
+  in den Stammdaten als Baustelle markiert.
 
 #### Akkord-Katalog
 
@@ -742,14 +747,62 @@ den gegenläufigen Halbtönen (der Klang bleibt) und bewertet je Akkord den best
 - Die Kosten werden nach Häufigkeit des Akkords im Song gewichtet und gemittelt; das Capo mit den geringsten Kosten
   gewinnt. Ist das aktuelle Capo schon am leichtesten, entfällt der Vorschlag.
 
-Die Audiospur bleibt, wie sie ist. Klingt der Song danach anders, zeigt der Dialog den Befehl, mit dem `bin/fetchaudio.php`
-sie passend verschiebt.
+Die Audiospur bleibt, wie sie ist. Klingt der Song danach anders, zeigt der Dialog den Befehl, mit dem 
+`bin/fetchaudio.php` sie passend verschiebt.
 
 #### Metrum-Dialog (Toolbar)
 
 Der Dialog "Metrum umschreiben" ist das Gegenstück zum Transponieren für die Zeit: Er rechnet Notenwerte, Tempo,
 Taktart und Takte um, ohne dass der Song anders klingt (z. B. 6/8 in Achteln → 6/4 in Vierteln bei doppeltem Tempo).
 Sync-Punkte, Tempowechsel und Abschnitte behalten ihre Stelle in der Musik.
+
+Der Dialog bietet nur die gebräuchlichen Taktarten an (siehe `docs/Musiktheorie.md`):
+2/2, 2/4, 3/4, 4/4, 5/4, 6/4, 7/4, 3/8, 5/8, 6/8, 7/8, 9/8 und 12/8.
+
+**Voraussetzung:**
+
+Diese Bedingungen müssen erfüllt sein, sonst ist der Button "Anwenden" deaktiviert:
+
+- **Umrechnung möglich:** Alle Noten und Takte lassen sich umschreiben. Akkorde wandern mit ihrem Schlag, liegen also
+  danach wieder auf einer Zählzeit oder einem Off-Beat.
+- **Taktart ist gelistet:** Die Ziel-Taktart ist eine der gelisteten (2/2, 2/4, 3/4, 4/4, 5/4, 6/4, 7/4, 3/8, 5/8, 6/8,
+  7/8, 9/8 oder 12/8).
+- **Keine Schläge kürzer als 32tel:** Kürzere (64tel, 128tel …), die der Song schon hat, rücken auf die nächste
+  passende Stelle.
+
+**Zielkriterien:**
+
+Ausgezählt wird nur die gewählte Rhythmus-Spur (Vorgabe: die Spur mit den Akkorden). Schläge kürzer als 32tel nennt der
+Dialog auch, wenn sie in anderen Spuren stehen. Die Vorschau zeigt die betonten Zählzeiten der Taktart fett (siehe
+`docs/Musiktheorie.md`) und Triolen als ternäre Unterteilung (`1 + +`); eingeben lassen sich solche Patterns nirgends.
+
+Die ersten drei gelten je Takt: Häkchen, wenn mindestens 90 % der Takte sie erfüllen, Kreuz bei weniger als 50 %,
+dazwischen ein Kreis. Die letzten beiden gelten für den ganzen Song.
+
+- **Ohne Triolen:** Keine Triolen im Takt.
+- **Ohne Sechzehntel:** Die Rhythmus-Spur schlägt nicht zwischen den Achteln an. Auch punktierte Achtel zählen dazu.
+- **Pattern passt:** Es passt genau in einen Takt, wiederholt sich nicht im Takt und verteilt sich nicht auf mehrere.
+  Spielt die Spur kaum Akkorde, wird es nicht geprüft.
+- **Tempo zählbar:** 40 bis 240 BPM.
+- **Metronomklick unverändert:** Aus 4/4 mit Triolen wird z. B. 6/8 oder 12/8, nicht 3/4.
+
+Alle Varianten, die die Voraussetzung und alle Kriterien erfüllen (nur Häkchen), werden empfohlen und grün
+hervorgehoben. Oben im Dialog steht, was am jetzigen Metrum noch nicht optimal ist und welche Taktart besser wäre.
+Erfüllt es schon beides, steht dort, dass es nicht umgeschrieben werden sollte, und es gibt keine Empfehlung.
+
+**Maßnahmen,** um das Ziel-Metrum zu erreichen:
+
+- Notenwerte verlängern oder kürzen und das Tempo im gleichen Verhältnis ändern. Um die Hälfte verlängert, werden aus
+  Triolenachteln normale Achtel.
+- Takte teilen oder zusammenfassen. Beispiel: 4/4 aus Viertel plus Achtel-Triole je halbem Takt wird zu 6/8 mit
+  doppelt so vielen Takten; jeder enthält das Pattern einmal.
+- Shuffle ausschreiben, wenn sich die Notenwerte ändern: Zwei Achtel werden behandelt, wie sie klingen, als
+  Triolenviertel und Triolenachtel. Die Vorschau zeigt sie auch so.
+- Noten, die kein einzelner Notenwert mehr sind, teilen und anbinden.
+- Ungenau Notiertes (z. B. punktierte Sechzehntel vor einer Zweiunddreißigstel zwischen Triolen) auf die nächste
+  Sechzehntel rücken, höchstens um eine Zweiunddreißigstel.
+- Abschnitte, die mitten in einem zusammengefassten Takt beginnen, an dessen Anfang setzen.
+- Den letzten Takt mit Pausen auffüllen, wenn er nicht voll wird.
 
 #### Bereinigen-Menü (Toolbar)
 
@@ -768,6 +821,9 @@ ableiten (siehe "Rhythmus ableiten" und "Melodie ableiten", im nachfolgenden Kap
 
 Aus den Anschlägen einer Spur entsteht eine Begleitspur mit Strumming. Der Dialog zeigt dazu alle Rhythmen des Songs 
 nach Häufigkeit und wo sie vorkommen. Man kann diese zusammenfassen und ändern.
+
+Das Raster kennt nur Achtel und Sechzehntel. Andere Anschläge (Triolennoten, 32tel) fallen weg, der Rhythmus heißt dann
+"vereinfacht". Betrifft das mehr als 10 % der Takte, empfiehlt der Dialog, vorher das Metrum umzuschreiben.
 
 ##### Akkorde mithilfe der Audiospur korrigieren
 
@@ -856,6 +912,8 @@ Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es
 
 Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 4 werden übersprungen, das Bild kann nur
 auf die eine Seite.
+
+Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum in der Fußzeile: Dann stimmt vielleicht noch nicht alles.
 
 Unten links im Editor nennt eine Warnung, was ausgeblendet ist (Schritte 6 bis 8): "Aufgrund Platzmangel ausgeblendet: 
 Bild, Verse 3, Outro". Ist nichts ausgeblendet, nennt sie, was ohne Akkorde steht (Schritt 5): "Aufgrund Platzmangel 

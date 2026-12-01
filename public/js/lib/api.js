@@ -42,9 +42,8 @@ import {parseChord} from './chordtheory.js';
  * @property {string[]} tracks Namen der Spuren aus der Partitur (berechnet die API bei jedem Lesen), z. B. ["Guitar"]
  * @property {{reason: string, tracks: string[], audio?: boolean}} [wip] Baustelle (Stammdaten): Grund, betroffene
  *   Spuren und ob die Audiospur dazugehört; fehlt ohne. Wirkung: 🚧 an der Kachel (Tooltip: der Grund) und am Spurnamen
- *   (Editor, Player, Mixer), keine Patterns und Tab-Stellen aus diesen Spuren fürs Leadsheet, Filter "Mit Baustelle"
- *   in der Bibliothek. Benennt der Editor eine dieser Spuren um oder löscht sie, trägt er das beim Speichern nach
- *   (Sheet.wip).
+ *   (Editor, Player, Mixer), 🚧 hinter dem Datum auf dem Leadsheet, Filter "Mit Baustelle" in der Bibliothek. Benennt
+ *   der Editor eine dieser Spuren um oder löscht sie, trägt er das beim Speichern nach (Sheet.wip).
  * @property {{show: boolean, mute: boolean}[]} [trackDefaults] Vorgaben je Spur (in der Reihenfolge der Spuren), ob sie
  *   in den Noten angezeigt und gehört wird; gesetzt im Dialog "Spuren" des Editors. Was ein Gerät im Mixer einstellt,
  *   hat dort Vorrang. Fehlt, wenn nie gesetzt.

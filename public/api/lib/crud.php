@@ -412,6 +412,33 @@ function song_base_slug(array $fields): string
 }
 
 /**
+ * Übernimmt die Baustelle aus dem Request in einen Song: Grund, betroffene Spuren (Namen) und ob die Audiospur dazugehört
+ * (nur gespeichert, wenn ja). null löscht sie; fehlt das Feld, bleibt die gespeicherte.
+ * @param array<string, mixed> $song Song
+ * @param array<string, mixed> $data geprüfte Request-Daten (validate_song_input())
+ * @return array<string, mixed> Song mit Baustelle
+ */
+function apply_song_wip(array $song, array $data): array
+{
+    if (!array_key_exists('wip', $data)) {
+        return $song;
+    }
+    if (is_array($data['wip'])) {
+        $song['wip'] = [
+            'reason' => trim((string)($data['wip']['reason'] ?? '')),
+            'tracks' => array_values(array_unique(array_filter(array_map('trim', $data['wip']['tracks'] ?? [])))),
+        ];
+        if (($data['wip']['audio'] ?? false) === true) {
+            $song['wip']['audio'] = true;
+        }
+    } else {
+        unset($song['wip']);
+    }
+
+    return $song;
+}
+
+/**
  * Legt einen neuen Song an: validiert, vergibt Slug/created, erstellt den Ordner und schreibt song.json.
  * @param array $data Request-Daten (siehe PUT api/songs.php bzw. meta von api/import.php)
  * @return array der neue Song inkl. files
@@ -441,6 +468,8 @@ function create_song(array $data): array
         'created' => $now,
         'updated' => $now,
     ]);
+    // Spuren mit Schlägen, die der Editor nicht unterstützt, sind beim Import schon Baustelle.
+    $song = apply_song_wip($song, $data);
     // Die Anweisungen aus der GP-Datei sind Hinweise des Tab-Autors zur Spielweise: Sie belegen die Spielweise auf dem
     // Leadsheet vor. Das Feld instructions oben bleibt, wie es aus der Datei kam.
     write_song_json($slug, $song);
@@ -538,21 +567,7 @@ function update_song(string $slug, array $data): array
             unset($song['trackDefaults']);
         }
     }
-    // Baustelle: Grund, betroffene Spuren (Namen) und ob die Audiospur dazugehört (nur gespeichert, wenn ja); null
-    // löscht sie, fehlt das Feld, bleibt die gespeicherte.
-    if (array_key_exists('wip', $data)) {
-        if (is_array($data['wip'])) {
-            $song['wip'] = [
-                'reason' => trim((string)($data['wip']['reason'] ?? '')),
-                'tracks' => array_values(array_unique(array_filter(array_map('trim', $data['wip']['tracks'] ?? [])))),
-            ];
-            if (($data['wip']['audio'] ?? false) === true) {
-                $song['wip']['audio'] = true;
-            }
-        } else {
-            unset($song['wip']);
-        }
-    }
+    $song = apply_song_wip($song, $data);
     write_song_json($newSlug, $song);
     return with_file_flags($newSlug, $song);
 }

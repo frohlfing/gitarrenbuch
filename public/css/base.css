@@ -15,6 +15,8 @@
     --mark: #ff9a52;
     --mark-soft: rgba(255, 154, 82, .2);
     --danger: #ff4c4c;
+    --danger-dark: #8f1d1d;
+    --good: #2e7d32;
     --caution: #c98a00;
     --dark: #272b34;
     --dark-soft: #363a42;
@@ -629,6 +631,34 @@ kbd {
     height: 1rem;
 }
 
+/* Triole: Klammer mit "3" über der Zählzeit ("Metrum umschreiben") */
+.pgrid-triplet td {
+    height: 1.1rem;
+    vertical-align: bottom;
+}
+
+.pgrid-bracket {
+    position: relative;
+    display: block;
+    height: .4rem;
+    margin: 0 .2rem;
+    border: 1px solid var(--ink-soft);
+    border-bottom: 0;
+}
+
+.pgrid-bracket b {
+    position: absolute;
+    left: 50%;
+    top: -.45rem;
+    transform: translateX(-50%);
+    padding: 0 .2rem;
+    background: var(--card);
+    font-size: .68rem;
+    font-weight: 600;
+    line-height: .9rem;
+    color: var(--ink-soft);
+}
+
 /* Plektrumzeichen im Verhältnis zur Rasterschrift so groß wie in den Tabs: alphaTab zeichnet sie mit 75 % der
    Notenschrift, auf dem Blatt 17,28 pt bei 8,5 pt Rasterschrift */
 .pgrid .smufl {
@@ -696,6 +726,11 @@ kbd {
 .pgrid-x span {
     font-weight: 400;
     color: var(--ink-soft);
+}
+
+/* Nebenbetonung der Taktart (Hauptbetonung: pgrid-strong) */
+.pgrid-count td.pgrid-middle {
+    font-weight: 700;
 }
 
 .pgrid-count td.pgrid-strong {

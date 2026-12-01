@@ -2,33 +2,39 @@
  * Dialog "Metrum umschreiben" (Bedienung siehe README): rechnet Notenwerte, Tempo, Takte und Taktart um, ohne dass der
  * Song anders klingt (Gegenstück zu "Transponieren").
  *
- * Was nicht als ein Notenwert geht, wird angebunden. Sync-Punkte, Tempowechsel und Fermaten behalten ihre Stelle in der
- * Musik, Abschnitte, Wiederholungen und Taktstriche wandern mit ihrem Takt. Was sich so nicht umrechnen lässt, sperrt
- * "Anwenden" (RetimeResult.problems).
+ * Was nicht als ein Notenwert geht, wird angebunden; ungenau Notiertes rückt auf die nächste Sechzehntel (planVoice()).
+ * Sync-Punkte, Tempowechsel und Fermaten behalten ihre Stelle in der Musik, Abschnitte, Wiederholungen und Taktstriche
+ * wandern mit ihrem Takt. Was sich so nicht umrechnen lässt, sperrt "Anwenden" (RetimeResult.problems). Der Dialog
+ * zeigt alle Varianten in einer sortierbaren Tabelle, bewertet sie (assessVariant(): Problem, Kriterien)
+ * und empfiehlt die, mit denen sich der Song leichter liest (recommendations()).
  */
 
 import {escapeHtml} from '../lib/format.js';
-import {glyph, GLYPHS} from '../ui/icons.js';
+import {glyph, GLYPHS, svgIcon} from '../ui/icons.js';
 import {closeOverlay, openOverlay} from '../ui/overlay.js';
+import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
 import {
     beatTicks,
     chordsTrack,
     parseScore,
     relinkBars,
     roundTempo,
+    shortBeatsName,
     splitTicks,
     tempoAt,
     tieChain,
     timeline,
+    tracksWithShortBeats,
+    trackName,
     WHOLE_TICKS,
     writeScore,
 } from '../lib/notation.js';
-import {chordTimeline} from '../lib/patterns.js';
+import {beatPattern, chordTimeline, deriveBar, meterAccents, slotCount} from '../lib/patterns.js';
 import {analyzeRhythm, groupsOfThree} from './rhythm.js';
-import {countAt} from '../lib/rhythmhint.js';
 
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
 /** @typedef {import('../../../types/alphatab').model.Beat} Beat */
+/** @typedef {import('../../../types/alphatab').model.Track} Track */
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
 
 /**
@@ -54,10 +60,11 @@ import {countAt} from '../lib/rhythmhint.js';
  * Ergebnis der Umrechnung.
  * @typedef {Object} RetimeResult
  * @property {string[]} problems was sich nicht umrechnen lässt (dann ist das Modell unbrauchbar)
- * @property {string[]} warnings Hinweise (Abschnitt verschoben, Takt aufgefüllt …)
+ * @property {string[]} warnings was dabei automatisch angepasst wird (Noten gerückt, Abschnitt verschoben, Takt
+ *   aufgefüllt)
  * @property {number} ties neu angebundene Schläge
- * @property {string} [shuffle] Hinweis, welche Noten das Shuffle jetzt swingt (shuffleHint()); fehlt ohne Shuffle oder
- *   bei gleichen Notenwerten
+ * @property {string} [shuffle] Hinweis, dass die Shuffle-Achtel ausgeschrieben sind (shuffleHint()); fehlt ohne Shuffle
+ *   oder wenn es bleibt (dropsShuffle())
  */
 
 /** Auswahl für Notenwerte und Tempo: Faktor und Bezeichnung. @type {[Ratio, string][]} */
@@ -68,8 +75,8 @@ const FACTORS = [[[1, 3], 'dritteln'], [[1, 2], 'halbieren'], [[2, 3], 'um ein D
 const BAR_FACTORS = [[[1, 3], 'je 3 zu einem zusammenfassen'], [[1, 2], 'je 2 zu einem zusammenfassen'],
     [[1, 1], 'unverändert'], [[2, 1], 'jeden in 2 teilen'], [[3, 1], 'jeden in 3 teilen']];
 
-/** Notenwerte, die ein Schlag haben kann (1 = Ganze). */
-const VALUES = [1, 2, 4, 8, 16, 32, 64];
+/** Notenwerte, die ein Schlag haben kann (1 = Ganze); kürzere als 32 unterstützt das Gitarrenbuch nicht. */
+const VALUES = [1, 2, 4, 8, 16, 32];
 
 /** Nenner, die eine Taktart haben kann. */
 const DENOMINATORS = [1, 2, 4, 8, 16, 32];
@@ -77,13 +84,13 @@ const DENOMINATORS = [1, 2, 4, 8, 16, 32];
 /** Namen der Notenwerte. @type {Object<number, string>} */
 const VALUE_NAMES = {
     1: 'Ganze', 2: 'Halbe', 4: 'Viertel', 8: 'Achtel', 16: 'Sechzehntel', 32: 'Zweiunddreißigstel',
-    64: 'Vierundsechzigstel'
+    64: 'Vierundsechzigstel', 128: 'Hundertachtundzwanzigstel', 256: 'Zweihundertsechsundfünfzigstel'
 };
 
 /** Zeichen der Notenwerte (Bravura). @type {Object<number, string>} */
 const VALUE_GLYPHS = {
     1: GLYPHS.whole, 2: GLYPHS.half, 4: GLYPHS.quarter, 8: GLYPHS.eighth, 16: GLYPHS.sixteenth,
-    32: GLYPHS.thirtySecond
+    32: GLYPHS.thirtySecond, 64: GLYPHS.n64, 128: GLYPHS.n128, 256: GLYPHS.n256
 };
 
 /** So viele Rhythmen zeigt die Vorschau. */
@@ -93,10 +100,19 @@ const PREVIEW_PATTERNS = 4;
 const PREVIEW_MS = 300;
 
 /** Höchste Breite einer Zeile "Jetzt"/"Danach" in der Vorschau (px). */
-const LANE_WIDTH = 760;
+const LANE_WIDTH = 480;
 
 /** Breite eines Rasterplatzes des feinsten Rasters in der Vorschau, wenn Platz ist (px). */
 const SLOT_WIDTH = 26;
+
+/** Höchste Höhe der Tabelle der Varianten als Anteil der Fensterhöhe. */
+const LIST_SHARE = 0.47;
+
+/** So viel ist von der letzten, angeschnittenen Zeile der Tabelle zu sehen. */
+const CUT_ROW = 0.7;
+
+/** Breite eines Zeichens im Akkordnamen über einem Raster (px, geschätzt). */
+const CHORD_CHAR_WIDTH = 8;
 
 /**
  * Wert mal Faktor.
@@ -125,7 +141,7 @@ const scaledTempo = (bpm, ratio) => roundTempo(times(bpm, ratio));
 const sameRatio = (a, b) => a[0] * b[1] === a[1] * b[0];
 
 /**
- * Notenwert ohne Triole, der genauso lang ist.
+ * Notenwert ohne Triolennote, der genauso lang ist.
  * @param {number} ticks Länge
  * @returns {?{duration: number, dots: number}}
  */
@@ -139,37 +155,245 @@ function plainValue(ticks) {
 }
 
 /**
- * Rechnet den Notenwert eines Schlags um: als ein Notenwert (auch punktiert oder als Triole), sonst als Kette
- * angebundener Schläge. Vorschläge bleiben, wie sie sind.
- * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * Notenwert für einen Schlag mit einer neuen Länge, ohne ihn zu ändern: ein Notenwert (auch punktiert oder als Triolennote,
+ * eine andere Unterteilung des Schlags bleibt), sonst angebundene Teile.
  * @param {Beat} beat Schlag
- * @param {Ratio} ratio Faktor
- * @returns {?Beat[]} der Schlag und angebundene neue; null, wenn es nicht geht (Triole, die angebunden werden müsste,
- *   oder kürzer als eine Vierundsechzigstel)
+ * @param {number} ticks neue Länge
+ * @returns {?{duration?: number, dots?: number, tuplet?: ?Ratio, parts?: {duration: number, dots: number}[]}} null,
+ *   wenn es nicht geht (Triolennote, die angebunden werden müsste, oder nicht auf dem Raster der Zweiunddreißigstel)
  */
-function scaleBeat(alphaTab, beat, ratio) {
-    if (beat.graceType) return [beat];
-    const ticks = times(beatTicks(beat), ratio);
+function fitValue(beat, ticks) {
     const plain = plainValue(ticks);
-    if (plain) {
-        beat.duration = plain.duration;
-        beat.dots = plain.dots;
-        beat.tupletNumerator = beat.tupletDenominator = -1;
-        return [beat];
-    }
+    if (plain) return {...plain, tuplet: null};
     const tuplets = beat.hasTuplet ? [[beat.tupletNumerator, beat.tupletDenominator]] : [];
     if (!tuplets.some(([n, d]) => n === 3 && d === 2)) tuplets.push([3, 2]);
     for (const [n, d] of tuplets) {
         const value = plainValue(ticks * n / d);
-        if (!value) continue;
-        beat.duration = value.duration;
-        beat.dots = value.dots;
-        beat.tupletNumerator = n;
-        beat.tupletDenominator = d;
-        return [beat];
+        if (value) return {...value, tuplet: [n, d]};
     }
     const parts = beat.hasTuplet ? null : splitTicks(ticks);
-    return parts ? tieChain(alphaTab, beat, parts) : null;
+    return parts ? {parts} : null;
+}
+
+/**
+ * Gibt einem Schlag eine neue Länge (fitValue()).
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Beat} beat Schlag
+ * @param {number} ticks neue Länge
+ * @returns {?Beat[]} der Schlag und angebundene neue; null, wenn es nicht geht
+ */
+function setLength(alphaTab, beat, ticks) {
+    const fit = fitValue(beat, ticks);
+    if (!fit) return null;
+    if (fit.parts) return tieChain(alphaTab, beat, fit.parts);
+    beat.duration = fit.duration;
+    beat.dots = fit.dots;
+    beat.tupletNumerator = fit.tuplet?.[0] ?? -1;
+    beat.tupletDenominator = fit.tuplet?.[1] ?? -1;
+    return [beat];
+}
+
+/**
+ * Rechnet den Notenwert eines Schlags um (setLength()). Vorschläge bleiben, wie sie sind.
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Beat} beat Schlag
+ * @param {Ratio} ratio Faktor
+ * @returns {?Beat[]} der Schlag und angebundene neue; null, wenn es nicht geht
+ */
+function scaleBeat(alphaTab, beat, ratio) {
+    if (beat.graceType) return [beat];
+    return setLength(alphaTab, beat, times(beatTicks(beat), ratio));
+}
+
+/** Raster, auf das scaleVoice() ungenau notierte Stellen rückt: Sechzehntel (nach der Umrechnung). */
+const SNAP_TICKS = WHOLE_TICKS / 16;
+
+/** So weit darf scaleVoice() eine Stelle höchstens rücken: eine Zweiunddreißigstel (nach der Umrechnung). */
+const SNAP_MAX = WHOLE_TICKS / 32;
+
+/**
+ * Neue Längen der Schläge einer Stimme, ohne sie zu ändern. Lässt sich ein Schlag nicht umrechnen, ist er meist
+ * ungenau notiert (z. B. punktierte Sechzehntel vor einer Zweiunddreißigstel in einem Song mit Triolen): Dann rücken
+ * seine Grenzen, die nicht auf dem Raster der Zweiunddreißigstel liegen, auf die nächste Sechzehntel (SNAP_TICKS,
+ * höchstens SNAP_MAX weit), und die Nachbarn werden entsprechend länger oder kürzer. Der Takt bleibt gleich lang. Geht
+ * das nicht (Vierundsechzigstel fielen auf eine Stelle), rücken sie auf die Zweiunddreißigstel daneben. Nicht gerückt
+ * wird, was erst durch die Umrechnung zu kurz wird (tooShort()).
+ * @param {Beat[]} beats Schläge der Stimme
+ * @param {Ratio} ratio Faktor
+ * @returns {?{lengths: number[], snapped: boolean[]}} Länge je Schlag (Vorschläge 0) und ob er gerückt wurde; null,
+ *   wenn es nicht geht
+ */
+function planVoice(beats, ratio) {
+    const lengths = beats.map(b => b.graceType ? 0 : times(beatTicks(b), ratio));
+    const bad = beats.map((b, i) => !b.graceType && !fitValue(b, lengths[i]));
+    if (!bad.includes(true)) return {lengths, snapped: beats.map(() => false)};
+    if (tooShort(beats, ratio)) return null;
+
+    // Grenzen der Schläge; die ungenauen Grenzen schlechter Schläge rücken (gleiche Stellen, z. B. an Vorschlägen,
+    // zusammen).
+    const bounds = [0];
+    for (const length of lengths) bounds.push(bounds.at(-1) + length);
+    const key = t => Math.round(t * 1000);
+    const onGrid = t => Math.abs(t / SNAP_MAX - Math.round(t / SNAP_MAX)) < 1e-6;
+
+    /** Ungenaue Grenzen, aufsteigend. @type {number[]} */
+    const loose = [...new Set(bad.flatMap((isBad, i) => isBad ? [bounds[i], bounds[i + 1]] : []))]
+        .filter(t => !onGrid(t)).sort((a, b) => a - b);
+
+    /**
+     * Neue Längen, wenn die ungenauen Grenzen so rücken.
+     * @param {Map<number, number>} moves alte Grenze (key()) → neue
+     * @returns {?{lengths: number[], snapped: boolean[]}} null, wenn es nicht geht
+     */
+    const apply = moves => {
+        const moved = bounds.map(t => moves.get(key(t)) ?? t);
+        const newLengths = beats.map((_, i) => moved[i + 1] - moved[i]);
+        const snapped = beats.map((b, i) => !b.graceType && Math.abs(newLengths[i] - lengths[i]) > 1e-6);
+        const fits = beats.every((b, i) => b.graceType || newLengths[i] > 1e-6 && fitValue(b, newLengths[i]));
+        return fits ? {lengths: newLengths, snapped} : null;
+    };
+    const coarse = new Map(loose.map(t => [key(t), Math.round(t / SNAP_TICKS) * SNAP_TICKS]));
+    if (loose.every(t => Math.abs(coarse.get(key(t)) - t) <= SNAP_MAX + 1e-6)) {
+        const plan = apply(coarse);
+        if (plan) return plan;
+    }
+
+    // Auf die nächste Zweiunddreißigstel, die zwischen den Grenzen davor und danach noch frei ist.
+    const fine = new Map();
+    for (const t of loose) {
+        const before = bounds.findLast(x => key(x) < key(t)) ?? 0;
+        const low = fine.get(key(before)) ?? before;
+        const after = bounds.find(x => key(x) > key(t)) ?? Infinity;
+        const high = loose.includes(after) ? Infinity : after;
+        const down = Math.floor(t / SNAP_MAX) * SNAP_MAX;
+        const to = [down, down + SNAP_MAX].sort((a, b) => Math.abs(a - t) - Math.abs(b - t))
+            .find(x => x > low + 1e-6 && x < high - 1e-6);
+        if (to === undefined) return null;
+        fine.set(key(t), to);
+    }
+    return apply(fine);
+}
+
+/**
+ * Ob eine Umrechnung Noten kürzer als eine Zweiunddreißigstel macht, die es vorher nicht waren.
+ * @param {Beat[]} beats Schläge einer Stimme
+ * @param {Ratio} ratio Faktor
+ * @returns {boolean}
+ */
+function tooShort(beats, ratio) {
+    const shortest = WHOLE_TICKS / 32;
+    return beats.some(b => {
+        if (b.graceType || b.duration > 32) return false;
+        const length = times(beatTicks(b), ratio);
+        return length < shortest - 1e-6 && !fitValue(b, length);
+    });
+}
+
+/** Problem, wenn tooShort() zutrifft. */
+const TOO_SHORT = 'Es entstünden Schläge kürzer als eine 32tel, die der Editor nicht unterstützt.';
+
+/**
+ * Rechnet die Notenwerte einer Stimme um (planVoice(), setLength()).
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Beat[]} beats Schläge der Stimme, werden geändert
+ * @param {Ratio} ratio Faktor
+ * @returns {?{beats: Beat[], snapped: number}} neue Schläge und Zahl der gerückten Schläge; null, wenn es nicht geht
+ */
+function scaleVoice(alphaTab, beats, ratio) {
+    const plan = planVoice(beats, ratio);
+    if (!plan) return null;
+    return {
+        beats: beats.flatMap((b, i) => b.graceType ? [b] : setLength(alphaTab, b, plan.lengths[i])),
+        snapped: plan.snapped.filter(Boolean).length,
+    };
+}
+
+/**
+ * Was die Umrechnung mit einem Faktor an den Notenwerten ändert, ohne etwas zu ändern.
+ * @typedef {Object} NoteStats
+ * @property {number} cost wie schwer sich die Noten danach lesen: Triolennoten, Bindebögen und neue Punktierungen kürzer
+ *   als ein Schlag (gerade Achtel → punktierte Achtel) je 1, gerückte Stellen je 3
+ * @property {number} tuplets Triolennoten danach
+ * @property {Map<string, number>} snaps gerückte Stellen je Spur (planVoice())
+ * @property {Set<number>} failed Takte, deren Notenwerte sich nicht umrechnen lassen
+ * @property {boolean} tooShort ob das an zu kurzen Notenwerten liegt (tooShort())
+ * @property {Set<number>} tupletBars Takte, in denen danach die Rhythmus-Spur Triolennoten hat
+ * @property {Map<string, number>} changes Noten der Rhythmus-Spur, die von einer Triolennote oder einem Wert kürzer als eine Sechzehntel zu
+ *   einem geraden, längeren Wert werden: "vorher|nachher" (Namen in der Mehrzahl, valueName()) → Anzahl
+ */
+
+/**
+ * Notenwerte nach der Umrechnung mit einem Faktor (NoteStats).
+ * @param {Score} score Noten
+ * @param {Ratio} ratio Faktor
+ * @param {number} beat Abstand der Klicks des Metronoms nach der Umrechnung (Ticks)
+ * @param {number} checked Rhythmus-Spur
+ * @returns {NoteStats}
+ */
+function noteStats(score, ratio, beat, checked) {
+    let tuplets = 0;
+    let ties = 0;
+    let dotted = 0;
+    let snapCount = 0;
+
+    /** @type {NoteStats} */
+    const stats = {cost: 0, tuplets: 0, snaps: new Map(), failed: new Set(), tooShort: false, tupletBars: new Set(),
+        changes: new Map()};
+    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
+        for (const voice of bar.voices) {
+            if (voice.isEmpty) continue;
+            const plan = planVoice(voice.beats, ratio);
+            if (!plan) {
+                stats.failed.add(bar.index);
+                stats.tooShort ||= tooShort(voice.beats, ratio);
+                continue;
+            }
+            for (const [i, b] of voice.beats.entries()) {
+                if (b.graceType || b.isEmpty) continue;
+                if (plan.snapped[i]) {
+                    snapCount++;
+                    stats.snaps.set(track.name, (stats.snaps.get(track.name) ?? 0) + 1);
+                    continue;
+                }
+                const length = plan.lengths[i];
+                const fit = fitValue(b, length);
+                if (fit.parts) ties += fit.parts.length - 1;
+                else if (fit.tuplet) {
+                    tuplets++;
+                    if (b.notes.length && track.index === checked) stats.tupletBars.add(bar.index);
+                }
+                else if (fit.dots && !b.dots && length < beat - 1e-6) dotted++;
+                const hard = b.hasTuplet || beatTicks(b) < WHOLE_TICKS / 16 - 1e-6;
+                if (track.index === checked && b.notes.length && hard && !fit.parts && !fit.tuplet
+                    && length > beatTicks(b) - 1e-6) {
+                    const key = `${valueName(b.duration, b.dots, b.hasTuplet)}|${valueName(fit.duration, fit.dots)}`;
+                    stats.changes.set(key, (stats.changes.get(key) ?? 0) + 1);
+                }
+            }
+        }
+    }
+    stats.tuplets = tuplets;
+    stats.cost = tuplets + ties + dotted + 3 * snapCount;
+    return stats;
+}
+
+/**
+ * Name einer Triolennote (die einzelne Note, nicht die Gruppe).
+ * @param {string} name Notenwert, z. B. "Achtel"
+ * @returns {string} z. B. "Triolenachtel"
+ */
+const tripletName = name => `Triolen${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+
+/**
+ * Name eines Notenwerts in der Mehrzahl, z. B. "Triolenachtel", "punktierte Viertel".
+ * @param {number} duration Notenwert (4 = Viertel)
+ * @param {number} dots Punktierung
+ * @param {boolean} [triplet] als Triolennote
+ * @returns {string}
+ */
+function valueName(duration, dots, triplet = false) {
+    const plural = {1: 'Ganze', 2: 'Halbe'}[duration] ?? VALUE_NAMES[duration] ?? `1/${duration}`;
+    return `${['', 'punktierte ', 'doppelt punktierte '][dots]}${triplet ? tripletName(plural) : plural}`;
 }
 
 /**
@@ -192,7 +416,8 @@ export function timeSignatureOptions(ts, [p, q], sameDen = false) {
 }
 
 /**
- * Neue Taktart nach der Regel des Dialogs: der gewählte Faktor im Nenner, sonst die erste passende.
+ * Neue Taktart nach der Regel des Dialogs: der gewählte Faktor im Nenner, sonst die erste passende; gebräuchliche
+ * (tsRank()) gehen vor.
  * @param {TimeSig} ts alte Taktart
  * @param {Ratio} ratio Faktor der Länge
  * @param {number} denFactor Faktor im Nenner
@@ -200,7 +425,8 @@ export function timeSignatureOptions(ts, [p, q], sameDen = false) {
  */
 function newTimeSignature(ts, ratio, denFactor) {
     const options = timeSignatureOptions(ts, ratio);
-    return options.find(o => o.den === ts.den * denFactor) ?? options[0] ?? null;
+    options.sort((a, b) => (b.den === ts.den * denFactor ? 1 : 0) - (a.den === ts.den * denFactor ? 1 : 0));
+    return options.find(o => tsRank(o) >= 0) ?? options[0] ?? null;
 }
 
 /**
@@ -217,7 +443,7 @@ export function lengthRatio(plan) {
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {number} duration Notenwert vorher (4 = Viertel)
  * @param {Ratio} ratio Faktor
- * @param {boolean} [triplet] Notenwert vorher als Triole
+ * @param {boolean} [triplet] Notenwert vorher als Triolennote
  * @returns {string} mehrere angebunden mit "+"
  */
 function scaledValueName(alphaTab, duration, ratio, triplet = false) {
@@ -231,18 +457,78 @@ function scaledValueName(alphaTab, duration, ratio, triplet = false) {
     return chain ? chain.map(b => valueOf(b).name).join(' + ') : '?';
 }
 
+/** Triolen-Feeling Achtel-Shuffle (alphaTab: TripletFeel.Triplet8th); ein anderes gibt es im Gitarrenbuch nicht. */
+const SHUFFLE = 2;
+
 /**
- * Hinweis zum Shuffle, wenn sich die Notenwerte ändern: Das Gitarrenbuch kennt nur Achtel-Shuffle (Sechzehntel-
- * Shuffle macht der Import zu geraden Sechzehnteln), darum bleibt es auf den Achteln, und geswingt werden andere Noten.
+ * Schreibt Shuffle aus, wie er klingt: Aus zwei Achteln auf einer Zählzeit werden Triolenviertel und Triolenachtel (dieselben
+ * Paare, die alphaTab beim Abspielen lang – kurz spielt). Das Shuffle entfällt.
+ * @param {Score} score Noten (frisch eingelesen), werden geändert
+ * @returns {boolean} ob es Shuffle gab
+ */
+function straighten(score) {
+    const bars = score.masterBars.filter(mb => mb.tripletFeel === SHUFFLE);
+    const eighth = WHOLE_TICKS / 8;
+    const isEighth = e => !e.beat.graceType && Math.abs(e.end - e.start - eighth) < 1e-6;
+    for (const mb of bars) {
+        for (const track of score.tracks) for (const staff of track.staves) for (const voice of staff.bars[mb.index].voices) {
+            if (voice.isEmpty) continue;
+            const entries = timeline(voice);
+            entries.forEach((e, i) => {
+                const next = entries[i + 1];
+                if (!next || !isEighth(e) || !isEighth(next) || Math.abs(e.start % (2 * eighth)) > 1e-6) return;
+                [[e.beat, 4], [next.beat, 8]].forEach(([beat, duration]) => {
+                    beat.duration = duration;
+                    beat.dots = 0;
+                    beat.tupletNumerator = 3;
+                    beat.tupletDenominator = 2;
+                });
+            });
+        }
+        mb.tripletFeel = 0;
+    }
+    return bars.length > 0;
+}
+
+/**
+ * Ob eine Änderung das Shuffle ausschreiben muss: Es gibt es nur für Achtel, mit anderen Notenwerten klänge es anders; und
+ * alphaTab swingt Paare ab dem Taktanfang, die Takte müssen also ganze Viertel lang sein, wenn sie anders geteilt werden.
+ * @param {Score} score Noten vorher
+ * @param {Retime} plan Änderung
+ * @returns {boolean}
+ */
+function dropsShuffle(score, plan) {
+    if (!sameRatio(plan.notes, [1, 1])) return true;
+    if (sameRatio(plan.bars, [1, 1])) return false;
+    const quarter = WHOLE_TICKS / 4;
+    return score.masterBars.some(mb => {
+        const length = mb.timeSignatureNumerator * WHOLE_TICKS / mb.timeSignatureDenominator;
+        return length % quarter > 1e-6 || times(length, [plan.bars[1], plan.bars[0]]) % quarter > 1e-6;
+    });
+}
+
+/**
+ * Noten, wie sie klingen: mit ausgeschriebenem Shuffle (straighten()).
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Score} score Noten (bleiben, wie sie sind)
+ * @returns {Score} ohne Shuffle score selbst, sonst eine Kopie
+ */
+function sounding(alphaTab, score) {
+    if (!score.masterBars.some(mb => mb.tripletFeel === SHUFFLE)) return score;
+    const copy = parseScore(alphaTab, writeScore(alphaTab, score));
+    straighten(copy);
+    return parseScore(alphaTab, writeScore(alphaTab, copy));
+}
+
+/**
+ * Hinweis zum Shuffle, wenn sich die Notenwerte ändern (straighten()).
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Ratio} notes Faktor der Notenwerte
  * @returns {string}
  */
 function shuffleHint(alphaTab, notes) {
-    const was = scaledValueName(alphaTab, 8, notes);
-    const now = scaledValueName(alphaTab, 8, [notes[1], notes[0]]);
-    return `Shuffle bleibt auf den Achteln. Die Achtel werden zu ${was} und werden daher nicht mehr swingen. `
-        + `Statt dessen werden die ${now} swingen.`;
+    return `Shuffle entfällt, es klingt gleich: Aus zwei Achteln (lang – kurz) werden ${
+        scaledValueName(alphaTab, 4, notes, true)} und ${scaledValueName(alphaTab, 8, notes, true)}.`;
 }
 
 /**
@@ -282,9 +568,17 @@ function layoutBars(info, plan, problems, warnings) {
     /** @type {NewBar[]} */
     const out = [];
     const bad = new Set();
+
+    /** Alte Takte, aus denen eine ungebräuchliche Taktart würde: Taktart → Takte. @type {Map<string, Set<number>>} */
+    const uncommon = new Map();
     const tsOf = i => {
         const ts = newTimeSignature(info[i].ts, ratio, plan.denFactor);
         if (!ts) bad.add(i);
+        else if (tsRank(ts) < 0) {
+            const key = `${ts.num}/${ts.den}`;
+            if (!uncommon.has(key)) uncommon.set(key, new Set());
+            uncommon.get(key).add(i);
+        }
         return ts ?? info[i].ts;
     };
     const tsTicks = ts => WHOLE_TICKS * ts.num / ts.den;
@@ -335,6 +629,7 @@ function layoutBars(info, plan, problems, warnings) {
         if (uneven.length) problems.push(`${barList(uneven)}: Der Takt lässt sich nicht gleichmäßig teilen.`);
     }
     if (bad.size) problems.push(`${barList(bad)}: Zu dieser Taktlänge passt keine Taktart.`);
+    for (const [key, bars] of uncommon) problems.push(`${barList(bars)}: ${key} ist keine gebräuchliche Taktart.`);
     return out;
 }
 
@@ -344,7 +639,7 @@ function layoutBars(info, plan, problems, warnings) {
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {{beat: Beat, start: number, end: number}[]} entries Schläge (timeline())
  * @param {number[]} cuts Stellen in Ticks, aufsteigend
- * @returns {?{beat: Beat, start: number, end: number}[]} null, wenn ein Schlag sich nicht teilen lässt (Triole)
+ * @returns {?{beat: Beat, start: number, end: number}[]} null, wenn ein Schlag sich nicht teilen lässt (Triolennote)
  */
 function cutEntries(alphaTab, entries, cuts) {
     const out = [];
@@ -373,7 +668,7 @@ function cutEntries(alphaTab, entries, cuts) {
 }
 
 /**
- * Pausen über eine Länge, wenn nötig als Triolen (z. B. 2/3 Ganze nach dem Dritteln).
+ * Pausen über eine Länge, wenn nötig als Triolennoten (z. B. 2/3 Ganze nach dem Dritteln).
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {number} ticks Länge
  * @returns {?Beat[]} null, wenn die Länge keine Notenwerte ergibt
@@ -420,15 +715,314 @@ function barInfo(score) {
 }
 
 /**
- * Neue Taktzahl und Probleme der Einteilung, ohne umzurechnen (für die Liste der Varianten).
- * @param {Score} score Noten (frisch eingelesen)
- * @param {Retime} plan Änderung
- * @returns {{count: number, ok: boolean}}
+ * Was assessVariant() vom Song vorher braucht (einmal je Rhythmus-Spur).
+ * @typedef {Object} SongFacts
+ * @property {Object[]} info Takte (barInfo())
+ * @property {{bar: number, offset: number}[]} chords Akkordwechsel (anderer Akkord als davor): Takt, Stelle darin
+ * @property {TimeSig} ts häufigste Taktart
+ * @property {number} tempo Tempo am Anfang (BPM)
+ * @property {number[][]} strokes Anschläge der Rhythmus-Spur je Takt (Stellen ab Taktanfang)
+ * @property {(?number)[]} periods Länge des Patterns ab jedem Takt (patternPeriod()); null: gleichmäßig, ohne
+ *   Anschläge oder ohne Wiederholung, auch wenn die Spur keine Akkorde anschlägt (dann gibt es kein Pattern)
  */
-function layoutSummary(score, plan) {
+
+/**
+ * Länge des Patterns ab einem Takt: der kleinste Abstand (ein Drittel, halber, ganzer, doppelter oder dreifacher
+ * Takt), nach dem sich die Anschläge der Rhythmus-Spur wiederholen, geprüft über mindestens einen Takt und zwei
+ * Wiederholungen. Gleichmäßige Anschläge (D D D D) passen zu jeder Taktlänge und zählen nicht.
+ * @param {number[]} onsets alle Anschläge des Songs (Ticks ab Songanfang, aufsteigend)
+ * @param {number} start Anfang des Takts
+ * @param {number} length Länge des Takts
+ * @param {number} end Ende des Songs
+ * @returns {?number} Länge in Ticks; null, wenn keine passt oder das Pattern gleichmäßig ist
+ */
+function patternPeriod(onsets, start, length, end) {
+    const near = (t, list) => list.some(h => Math.abs(h - t) < 1);
+    for (const c of [length / 3, length / 2, length, length * 2, length * 3]) {
+        const stop = start + Math.max(length, 2 * c);
+        if (stop > end + 1e-6) return null;
+        const inside = onsets.filter(t => t >= start - 1e-6 && t < stop - 1e-6);
+        const first = inside.filter(t => t < start + c - 1e-6);
+        if (!first.length) return null;
+        const fits = inside.every(t => (t + c >= stop - 1e-6 || near(t + c, inside))
+            && (t - c < start - 1e-6 || near(t - c, inside)));
+        if (!fits) continue;
+        const gaps = first.map((t, i) => (first[i + 1] ?? first[0] + c) - t);
+        return gaps.every(g => Math.abs(g - gaps[0]) < 1) ? null : c;
+    }
+    return null;
+}
+
+/**
+ * Wie eine Spur anschlägt.
+ * @param {Track} track Spur
+ * @returns {{count: number, strum: boolean}} Zahl der Anschläge, ob mindestens die Hälfte Akkorde sind (drei Töne oder
+ *   mehr)
+ */
+function strumming(track) {
+    const beats = track.staves.flatMap(s => s.bars).flatMap(b => b.voices).flatMap(v => v.beats)
+        .filter(b => !b.graceType && b.notes.length);
+    return {count: beats.length, strum: beats.filter(b => b.notes.length >= 3).length * 2 >= beats.length};
+}
+
+/**
+ * Vorgabe für die Rhythmus-Spur: die Spur mit den Akkorden (chordsTrack()), ohne sie die mit den meisten Anschlägen unter
+ * denen, in denen mindestens die Hälfte der Schläge Akkorde sind (drei Töne oder mehr), sonst die mit den meisten.
+ * @param {Score} score Noten
+ * @returns {number} Spur
+ */
+function rhythmTrack(score) {
+    const tracks = score.tracks.filter(t => !t.isPercussion).map(track => ({track, ...strumming(track)}))
+        .filter(t => t.count).sort((a, b) => Number(b.strum) - Number(a.strum) || b.count - a.count);
+    return (chordsTrack(score) ?? tracks[0]?.track ?? score.tracks[0]).index;
+}
+
+/**
+ * Sammelt SongFacts.
+ * @param {Score} score Noten (frisch eingelesen)
+ * @param {number} track Rhythmus-Spur
+ * @returns {SongFacts}
+ */
+function songFacts(score, track) {
+    const masterBars = score.masterBars;
+    const barAt = tick => masterBars.findLast(mb => mb.start <= tick + 1e-6) ?? masterBars[0];
+    const chords = [];
+    let last = '';
+    for (const e of chordTimeline(score)) {
+        if (e.name === last) continue;
+        last = e.name;
+        const mb = barAt(e.tick);
+        chords.push({bar: mb.index, offset: e.tick - mb.start});
+    }
+    const strokes = masterBars.map(mb => {
+        /** @type {Set<number>} */
+        const starts = new Set();
+        for (const voice of score.tracks[track].staves[0].bars[mb.index].voices) {
+            if (voice.isEmpty) continue;
+            for (const e of timeline(voice)) {
+                if (!e.beat.graceType && e.beat.notes.length) starts.add(Math.round(e.start * 1000) / 1000);
+            }
+        }
+        return [...starts].sort((a, b) => a - b);
+    });
+    const onsets = masterBars.flatMap(mb => strokes[mb.index].map(t => mb.start + t));
+    const final = masterBars.at(-1);
+    const end = final ? final.start + final.calculateDuration() : 0;
+    const strum = strumming(score.tracks[track]).strum;
+    const periods = masterBars.map(mb => !strum || mb.isAnacrusis || !strokes[mb.index].length ? null
+        : patternPeriod(onsets, mb.start, mb.calculateDuration(), end));
+    return {
+        info: barInfo(score), ts: mainTimeSignature(score), tempo: tempoAt(score, 0), chords, strokes, periods,
+    };
+}
+
+/** Häkchen: So viel Anteil der Takte darf ein Kriterium höchstens verfehlen. */
+const GOOD = 0.1;
+
+/** Kreuz: ab mehr als so viel Anteil der Takte, die ein Kriterium verfehlen. */
+const BAD = 0.5;
+
+/**
+ * Kriterien für ein gutes Metrum, je als Anteil der Takte, die es verfehlen.
+ * @typedef {Object} Criteria
+ * @property {number} triplets Takte, in denen die Rhythmus-Spur Triolen hat
+ * @property {number} sixteenths Takte, in denen die Rhythmus-Spur zwischen den Achteln anschlägt (Takte mit Anschlägen)
+ * @property {number} repeats Takte, deren Pattern sich im Takt wiederholt (zwei oder drei gleiche Teile)
+ * @property {number} spans Takte, deren Pattern über zwei Takte geht (Takte wechseln sich ab: A B A B)
+ * @property {number} bpm Tempo am Anfang
+ * @property {number} click Klicks des Metronoms je Klick vorher (1: gleich schnell)
+ */
+
+/**
+ * Ein Kriterium, wie es der Dialog zeigt.
+ * @typedef {Object} Goal
+ * @property {string} name Name
+ * @property {function(Criteria): number} missed verfehlter Anteil (0 bis 1; für den ganzen Song 0 oder 1)
+ * @property {function(Criteria): string} value Wert für den Tooltip
+ * @property {function(Criteria): string[]} bad was verfehlt ist, in ganzen Sätzen
+ */
+
+/**
+ * Anteil als Text, z. B. "95 %".
+ * @param {number} part Anteil (0 bis 1)
+ * @returns {string}
+ */
+const percent = part => `${Math.max(1, Math.round(part * 100))} %`;
+
+/**
+ * Anteil der Takte, die ein Kriterium erfüllen, für den Tooltip.
+ * @param {number} missed verfehlter Anteil (0 bis 1)
+ * @returns {string} z. B. "in 99 % der Takte der Rhythmus-Spur"
+ */
+const fulfilled = missed => `in ${missed > 0 ? Math.min(99, Math.round((1 - missed) * 100)) : 100} % der Takte der `
+    + 'Rhythmus-Spur';
+
+/** Tempo, das noch gut zu lesen und zu zählen ist (BPM). */
+const TEMPO_RANGE = [40, 240];
+
+/**
+ * Ob das Metronom gleich schnell klickt.
+ * @param {Criteria} c Kriterien
+ * @returns {boolean}
+ */
+const sameClick = c => Math.abs(c.click - 1) < 1e-6;
+
+/** Die Kriterien in der Reihenfolge der Anzeige. @type {Goal[]} */
+const GOALS = [
+    {
+        name: 'Ohne Triolen', missed: c => c.triplets, value: c => fulfilled(c.triplets),
+        bad: c => [`In ${percent(c.triplets)} der Takte stehen Triolen.`],
+    },
+    {
+        name: 'Ohne Sechzehntel', missed: c => c.sixteenths,
+        value: c => `${fulfilled(c.sixteenths)} (alle Anschläge auf Achteln)`,
+        bad: c => [`In ${percent(c.sixteenths)} der Takte liegen Anschläge zwischen den Achteln (Sechzehntel, `
+            + 'punktierte Achtel).'],
+    },
+    {
+        name: 'Pattern passt', missed: c => c.repeats + c.spans,
+        value: c => `${fulfilled(c.repeats + c.spans)} (wiederholt sich nicht im Takt und geht nicht über mehrere)`,
+        bad: c => [
+            ...(c.repeats ? [`In ${percent(c.repeats)} der Takte kommt das Pattern zweimal oder dreimal vor.`] : []),
+            ...(c.spans ? [`In ${percent(c.spans)} der Takte verteilt sich das Pattern auf mehrere Takte.`] : []),
+        ],
+    },
+    {
+        name: 'Tempo zählbar',
+        missed: c => c.bpm >= TEMPO_RANGE[0] && c.bpm <= TEMPO_RANGE[1] ? 0 : 1,
+        value: c => `${c.bpm} BPM (gut sind ${TEMPO_RANGE.join(' bis ')} BPM)`,
+        bad: c => [`${c.bpm} BPM sind zu ${c.bpm < TEMPO_RANGE[0] ? 'langsam' : 'schnell'}, um gut mitzuzählen `
+            + `(gut sind ${TEMPO_RANGE.join(' bis ')} BPM).`],
+    },
+    {
+        name: 'Metronomklick unverändert', missed: c => sameClick(c) ? 0 : 1,
+        value: c => sameClick(c) ? 'klickt gleich schnell wie jetzt'
+            : `klickt ${c.click > 1 ? 'schneller' : 'langsamer'} als jetzt`,
+        bad: c => [`Das Metronom klickt dann ${c.click > 1 ? 'schneller' : 'langsamer'} als jetzt.`],
+    },
+];
+
+/**
+ * Ob ein Kriterium erfüllt ist (Häkchen).
+ * @param {Criteria} c Kriterien
+ * @param {Goal} goal Kriterium
+ * @returns {boolean}
+ */
+const meets = (c, goal) => goal.missed(c) <= GOOD + 1e-9;
+
+/**
+ * Zelle "Kriterien" der Tabelle: je Kriterium (GOALS) Häkchen (höchstens GOOD verfehlt), Kreuz (mehr als BAD) oder
+ * Kreis (dazwischen), im Tooltip Name und Wert.
+ * @param {Assessment} a Bewertung
+ * @returns {string} HTML
+ */
+function goalsHtml(a) {
+    const mark = goal => {
+        const [kind, sign] = meets(a.criteria, goal) ? ['ok', '✓'] : goal.missed(a.criteria) > BAD ? ['miss', '✗']
+            : ['part', '○'];
+        return `<span class="tm-${kind}" title="${escapeHtml(`${goal.name}: ${goal.value(a.criteria)}`)}">${sign}</span>`;
+    };
+    return `<td class="tm-goals">${a.criteria ? GOALS.map(mark).join('') : ''}</td>`;
+}
+
+/**
+ * Bewertung einer Variante, ohne umzurechnen (für die Tabelle).
+ * @typedef {Object} Assessment
+ * @property {number} count neue Taktzahl
+ * @property {?string} problem warum sie sich nicht anwenden lässt (kurz); null, wenn es geht
+ * @property {number} chordsBefore meiste Akkordwechsel in einem Takt vorher
+ * @property {number} chordsAfter meiste Akkordwechsel in einem Takt danach
+ * @property {?Criteria} criteria Kriterien für ein gutes Metrum danach; null, wenn sich die Takte nicht einteilen lassen
+ */
+
+/**
+ * Bewertet eine Variante (Assessment): neue Einteilung der Takte (layoutBars()), Notenwerte (NoteStats),
+ * Akkordwechsel je Takt und die Kriterien für ein gutes Metrum (Criteria).
+ * @param {SongFacts} facts Song vorher
+ * @param {Retime} plan Änderung
+ * @param {NoteStats} stats Notenwerte mit dem Faktor der Variante
+ * @param {TimeSig} ts häufigste Taktart danach
+ * @returns {Assessment}
+ */
+function assessVariant(facts, plan, stats, ts) {
     const problems = [];
-    const count = layoutBars(barInfo(score), plan, problems, []).length;
-    return {count, ok: !problems.length};
+    const layout = layoutBars(facts.info, plan, problems, []);
+    const short = text => text.replace(/^Takt [^:]*: /, '');
+
+    /** @type {Assessment} */
+    const out = {
+        count: layout.length,
+        problem: problems.length ? short(problems[0])
+            : stats.tooShort ? TOO_SHORT : stats.failed.size ? 'Notenwerte lassen sich so nicht umrechnen.' : null,
+        chordsBefore: 0, chordsAfter: 0, criteria: null,
+    };
+    if (problems.length) return out;
+    out.criteria = {
+        triplets: stats.tupletBars.size / Math.max(1, facts.info.length), sixteenths: 0, repeats: 0, spans: 0,
+        bpm: scaledTempo(facts.tempo, plan.notes), click: clickRate(facts.ts, ts, plan.notes),
+    };
+
+    // Wo jeder alte Takt landet (wie in retime()).
+    /** @type {{k: number, seg: Segment}[][]} */
+    const places = facts.info.map(() => []);
+    layout.forEach((nb, k) => {
+        for (const seg of nb.segments) places[seg.bar].push({k, seg});
+    });
+    const locate = (bar, tick) => {
+        const scaled = times(tick, plan.notes);
+        return (places[bar].findLast(p => p.seg.from <= scaled + 1e-6) ?? places[bar][0]).k;
+    };
+
+    // Akkordwechsel: die meisten in einem Takt.
+    const perOld = new Map();
+    const perNew = new Map();
+    for (const {bar, offset} of facts.chords) {
+        const k = locate(bar, offset);
+        perOld.set(bar, (perOld.get(bar) ?? 0) + 1);
+        perNew.set(k, (perNew.get(k) ?? 0) + 1);
+    }
+    out.chordsBefore = Math.max(0, ...perOld.values());
+    out.chordsAfter = Math.max(0, ...perNew.values());
+
+    // Anschläge der Rhythmus-Spur je neuem Takt (ohne Auftakt).
+    const bars = layout.filter(nb => !nb.anacrusis).map(nb => {
+        const hits = [];
+        let start = 0;
+        for (const seg of nb.segments) {
+            for (const h of facts.strokes[seg.bar]) {
+                const scaled = times(h, plan.notes);
+                if (scaled >= seg.from - 1e-6 && (seg.to === Infinity || scaled < seg.to - 1e-6)) {
+                    hits.push(start + scaled - seg.from);
+                }
+            }
+            start += seg.length;
+        }
+        return {hits, length: WHOLE_TICKS * nb.ts.num / nb.ts.den};
+    });
+    const played = bars.filter(b => b.hits.length);
+    if (!played.length) return out;
+    const share = count => count / played.length;
+    const eighth = WHOLE_TICKS / 8;
+    const fine = WHOLE_TICKS / 32;
+    const onSixteenth = h => Math.abs(h / fine - Math.round(h / fine)) < 1e-6
+        && Math.abs(h / eighth - Math.round(h / eighth)) > 1e-6;
+    out.criteria.sixteenths = share(played.filter(b => b.hits.some(onSixteenth)).length);
+
+    // Pattern: Der neue Takt ist so lang wie das Pattern (in Ticks vorher). Länger: Es wiederholt sich im Takt;
+    // kürzer: Es verteilt sich auf mehrere Takte.
+    const withStrokes = facts.info.map((_, i) => i).filter(i => facts.strokes[i].length && !facts.info[i].anacrusis);
+    let repeats = 0;
+    let spans = 0;
+    for (const i of withStrokes) {
+        const period = facts.periods[i];
+        if (!period) continue;
+        const length = facts.info[i].full * plan.bars[1] / plan.bars[0];
+        if (length > period + 1) repeats++;
+        else if (length < period - 1) spans++;
+    }
+    out.criteria.repeats = repeats / Math.max(1, withStrokes.length);
+    out.criteria.spans = spans / Math.max(1, withStrokes.length);
+    return out;
 }
 
 /**
@@ -447,6 +1041,7 @@ export function retime(alphaTab, score, plan) {
     const warnings = [];
     const old = score.masterBars.slice();
     const songTempo = score.tempo;
+    const swung = dropsShuffle(score, plan) && straighten(score);
     const info = barInfo(score);
     const layout = layoutBars(info, plan, problems, warnings);
     if (problems.length) return {problems, warnings, ties: 0};
@@ -454,23 +1049,39 @@ export function retime(alphaTab, score, plan) {
     // Notenwerte umrechnen
     let ties = 0;
     const failed = new Set();
+    const short = new Set();
+
+    /** Takte je Spur, in denen scaleVoice() ungenau Notiertes gerückt hat. @type {Map<string, Set<number>>} */
+    const snapped = new Map();
     const tempoType = alphaTab.model.AutomationType.Tempo;
     for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
         for (const voice of bar.voices) {
             if (voice.isEmpty) continue;
-            /** @type {Beat[]} */
-            const beats = voice.beats.flatMap(beat => {
+            for (const beat of voice.beats) {
                 for (const a of beat.automations) if (a.type === tempoType) a.value = scaledTempo(a.value, plan.tempo);
-                const chain = scaleBeat(alphaTab, beat, plan.notes);
-                if (!chain) failed.add(bar.index);
-                else if (beat.notes.length) ties += chain.length - 1;
-                return chain ?? [beat];
-            });
-            voice.beats.splice(0, voice.beats.length, ...beats);
+            }
+            const notes = voice.beats.filter(b => b.notes.length).length;
+            const scaled = scaleVoice(alphaTab, voice.beats.slice(), plan.notes);
+            if (!scaled) {
+                (tooShort(voice.beats, plan.notes) ? short : failed).add(bar.index);
+                continue;
+            }
+            ties += scaled.beats.filter(b => b.notes.length).length - notes;
+            if (scaled.snapped) {
+                if (!snapped.has(track.name)) snapped.set(track.name, new Set());
+                snapped.get(track.name).add(bar.index);
+            }
+            voice.beats.splice(0, voice.beats.length, ...scaled.beats);
         }
     }
-    if (failed.size) problems.push(`${barList(failed)}: Notenwerte lassen sich so nicht umrechnen (Triolen oder kürzer `
-        + 'als eine Vierundsechzigstel).');
+    if (short.size) problems.push(`${barList(short)}: ${TOO_SHORT}`);
+    if (failed.size) problems.push(`${barList(failed)}: Notenwerte lassen sich so nicht umrechnen (Triolennoten, die `
+        + 'angebunden werden müssten).');
+    for (const [name, bars] of snapped) {
+        warnings.push(`In der Spur „${name}“ sind einige Noten wahrscheinlich ungenau notiert (${barList(bars)}). Sie `
+            + 'werden beim Umschreiben ein kleines Stück verschoben (höchstens eine Zweiunddreißigstel), damit sie sich '
+            + 'in den neuen Notenwerten schreiben lassen.');
+    }
 
     // Wo jeder alte Takt landet: neuer Takt, Abschnitt und Abstand vom Anfang des neuen Takts.
 
@@ -510,8 +1121,7 @@ export function retime(alphaTab, score, plan) {
         if (take) used.add(s.bar);
         return take;
     });
-    const shuffle = !sameRatio(plan.notes, [1, 1]) && info.some(bar => bar.feel) ? shuffleHint(alphaTab, plan.notes)
-        : '';
+    const shuffle = swung ? shuffleHint(alphaTab, plan.notes) : '';
     const masterBars = layout.map((nb, k) => {
         const src = info[nb.segments[0].bar];
         const mb = reuse[k] ? old[nb.segments[0].bar] : new alphaTab.model.MasterBar();
@@ -683,7 +1293,7 @@ export function retime(alphaTab, score, plan) {
         });
         staff.bars.splice(0, staff.bars.length, ...bars);
     }
-    if (cutFailed.size) problems.push(`${barList(cutFailed)}: Eine Triole liegt über der neuen Taktgrenze.`);
+    if (cutFailed.size) problems.push(`${barList(cutFailed)}: Eine Triolennote liegt über der neuen Taktgrenze.`);
     if (overfull.size) problems.push(`${barList(overfull)}: Der Takt ist zu voll und lässt sich nicht anhängen.`);
     if (unfilled.size) problems.push(`${barList(unfilled)}: Die Lücke lässt sich nicht mit Pausen füllen.`);
     if (problems.length) return {problems, warnings, ties, shuffle};
@@ -710,8 +1320,9 @@ export function retime(alphaTab, score, plan) {
 function valueOf(beat) {
     const tuplet = beat.hasTuplet ? `${beat.tupletNumerator}:${beat.tupletDenominator}` : '';
     const dots = beat.dots;
-    const name = `${['', 'punktierte ', 'doppelt punktierte '][dots]}${VALUE_NAMES[beat.duration] ?? beat.duration}`
-        + (tuplet ? (tuplet === '3:2' ? '-Triole' : ` (${tuplet})`) : '');
+    const value = VALUE_NAMES[beat.duration] ?? `1/${beat.duration}`;
+    const name = ['', 'punktierte ', 'doppelt punktierte '][dots] + (tuplet === '3:2' ? tripletName(value) : value)
+        + (tuplet && tuplet !== '3:2' ? ` (${tuplet})` : '');
     const sign = VALUE_GLYPHS[beat.duration];
     const html = (sign ? glyph(sign + GLYPHS.dot.repeat(dots)) : escapeHtml(`1/${beat.duration}`))
         + (tuplet ? `<sup>${tuplet === '3:2' ? '3' : escapeHtml(tuplet)}</sup>` : '');
@@ -719,14 +1330,14 @@ function valueOf(beat) {
 }
 
 /**
- * Notenwerte, die im Song vorkommen (Noten und Pausen, ohne Vorschläge), längste zuerst.
- * @param {Score} score Noten
- * @returns {string} HTML
+ * Notenwerte, die in einer Spur vorkommen (Noten und Pausen, ohne Vorschläge), längste zuerst.
+ * @param {?Track} [track] Spur
+ * @returns {{key: string, ticks: number, html: string, name: string}[]}
  */
-function songValues(score) {
-    /** @type {Map<string, {html: string, name: string, ticks: number}>} */
+function trackValues(track) {
+    /** @type {Map<string, {key: string, ticks: number, html: string, name: string}>} */
     const found = new Map();
-    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
+    for (const staff of track?.staves ?? []) for (const bar of staff.bars) {
         for (const voice of bar.voices) {
             if (voice.isEmpty) continue;
             for (const beat of voice.beats) {
@@ -736,8 +1347,60 @@ function songValues(score) {
             }
         }
     }
-    return [...found.values()].sort((a, b) => b.ticks - a.ticks)
-        .map(v => `<span class="tm-value" title="${escapeHtml(v.name)}">${v.html}</span>`).join('');
+    return [...found.values()].sort((a, b) => b.ticks - a.ticks);
+}
+
+/**
+ * Wozu die Notenwerte einer Spur werden (planVoice(), ohne angebundene): je Wert der häufigste danach.
+ * @param {?Track} track Spur vorher
+ * @param {?Track} straight dieselbe Spur mit ausgeschriebenem Shuffle (straighten())
+ * @param {Ratio} notes Faktor der Notenwerte
+ * @param {Set<string>} known Werte, die es danach gibt (Schlüssel wie valueOf())
+ * @returns {Map<string, string>} Schlüssel vorher → Schlüssel danach
+ */
+function valueChanges(track, straight, notes, known) {
+    /** @type {Map<string, Map<string, number>>} */
+    const counts = new Map();
+    for (const [s, staff] of (track?.staves ?? []).entries()) for (const [k, bar] of staff.bars.entries()) {
+        for (const [v, voice] of bar.voices.entries()) {
+            const sounding = straight.staves[s].bars[k].voices[v].beats;
+            const plan = voice.isEmpty ? null : planVoice(sounding, notes);
+            if (!plan) continue;
+            for (const [i, beat] of voice.beats.entries()) {
+                if (beat.graceType || beat.isEmpty) continue;
+                const fit = fitValue(sounding[i], plan.lengths[i]);
+                const key = fit.parts ? '' : `${fit.duration}.${fit.dots}.${fit.tuplet ? fit.tuplet.join(':') : ''}`;
+                if (!known.has(key)) continue;
+                const from = valueOf(beat).key;
+                if (!counts.has(from)) counts.set(from, new Map());
+                counts.get(from).set(key, (counts.get(from).get(key) ?? 0) + 1);
+            }
+        }
+    }
+    return new Map([...counts].map(([from, to]) => [from, [...to].sort((a, b) => b[1] - a[1])[0][0]]));
+}
+
+/**
+ * Notenwerte der Rhythmus-Spur jetzt und danach als Zellen einer Tabelle: Unter jedem Wert steht, was daraus wird
+ * (valueChanges(); bei 4/4 → 6/8 unter dem Triolenachtel die Achtel). Werte danach, die aus keinem ganz hervorgehen
+ * (angebundene Teile), stehen in einer eigenen Spalte.
+ * @param {?Track} before Spur vorher
+ * @param {?Track} straight dieselbe Spur mit ausgeschriebenem Shuffle (bleibt das Shuffle, before)
+ * @param {?Track} after Spur danach; null: keine
+ * @param {Ratio} notes Faktor der Notenwerte
+ * @returns {{count: number, rows: string[]}} Zahl der Spalten, Zellen (HTML) für "Jetzt" und "Danach"
+ */
+function valueColumns(before, straight, after, notes) {
+    const fresh = new Map(trackValues(after).map(v => [v.key, v]));
+    const changes = after ? valueChanges(before, straight, notes, new Set(fresh.keys())) : new Map();
+    const columns = trackValues(before).map(old => ({ticks: old.ticks, old, now: fresh.get(changes.get(old.key))}));
+    for (const now of fresh.values()) {
+        if (!columns.some(c => c.now === now)) columns.push({ticks: now.ticks * notes[1] / notes[0], old: undefined, now});
+    }
+    columns.sort((a, b) => b.ticks - a.ticks);
+    const cell = value => `<td class="tm-value">${value ? `<span title="${escapeHtml(value.name)}">${value.html}</span>`
+        : ''}</td>`;
+    return {count: columns.length, rows: [columns.map(c => cell(c.old)).join(''), columns.map(c => cell(c.now)).join('')]};
 }
 
 /**
@@ -802,13 +1465,15 @@ function previewUnits(before, after, notes) {
 }
 
 /**
- * Pattern je Takt einer Spur (analyzeRhythm(); Takte ohne Anschlag haben ein leeres).
+ * Pattern je Takt einer Spur (analyzeRhythm(); Takte ohne Anschlag haben ein leeres, Takte mit Triolen ein beatPattern()).
  * @param {Score} score Noten
  * @param {number} track Spur
  * @returns {Map<number, import('../lib/patterns.js').Pattern>}
  */
 function barPatterns(score, track) {
-    return new Map(analyzeRhythm(score, track).flatMap(row => [...row.bars].map(bar => [bar, row.pattern])));
+    const bars = score.tracks[track].staves[0].bars;
+    return new Map(analyzeRhythm(score, track).flatMap(row => [...row.bars].map(i =>
+        [i, deriveBar(bars[i], 'strumming') ? row.pattern : beatPattern(bars[i]) ?? row.pattern])));
 }
 
 /**
@@ -824,8 +1489,8 @@ function barPatterns(score, track) {
 
 /**
  * Fasst die Stücke zu Rhythmen zusammen: Gleiche Anschlagstellen sind ein Rhythmus. Fehlen einem Rhythmus gegenüber
- * einem anderen nur Anschläge (alle seine Stellen hat auch der andere), zählt er zum häufigsten solchen. Stücke ohne
- * Anschlag fallen weg.
+ * einem anderen nur Anschläge (alle seine Stellen hat auch der andere), zählt er zum häufigsten solchen, wenn der nicht
+ * seltener ist. Stücke ohne Anschlag fallen weg.
  * @param {PreviewUnit[]} units Stücke (previewUnits())
  * @param {Score} score Noten vorher
  * @param {Map<number, import('../lib/patterns.js').Pattern>} patterns Pattern je Takt vorher (barPatterns())
@@ -862,7 +1527,8 @@ function groupUnits(units, score, patterns) {
     const kept = [];
     const bySize = [...groups.values()].sort((a, b) => b.hits.size - a.hits.size || b.units.length - a.units.length);
     for (const group of bySize) {
-        const target = kept.filter(k => k.shape === group.shape && [...group.hits].every(h => k.hits.has(h)))
+        const target = kept.filter(k => k.shape === group.shape && k.units.length >= group.units.length
+            && [...group.hits].every(h => k.hits.has(h)))
             .sort((a, b) => b.units.length - a.units.length)[0];
         if (target) {
             target.units.push(...group.units);
@@ -898,153 +1564,126 @@ function groupChords(group, events) {
 }
 
 /**
- * Zeichen eines Anschlags im Raster: Plektrumzeichen wie in den Noten, gedämpft ×.
- * @param {string} token Zeichen des Patterns (d, u, x, ., groß = betont)
- * @returns {string} HTML
- */
-function strokeSign(token) {
-    const t = token.toLowerCase();
-    return t === 'd' ? glyph(GLYPHS.pickDown, true, 'smufl-pickdown') : t === 'u'
-        ? glyph(GLYPHS.pickUp, true, 'smufl-pickup') : t === 'x' ? '×' : '';
-}
-
-/**
  * Ein Takt in einer Zeile der Vorschau.
  * @typedef {Object} LaneBar
- * @property {?import('../lib/patterns.js').Pattern} pattern Pattern (null: ohne Raster)
- * @property {TimeSig} ts Taktart (Zählzeiten, Schläge des Metronoms)
- * @property {number} den Nenner der Taktart (für die Zählzeiten)
+ * @property {import('../lib/patterns.js').Pattern} pattern Pattern (ohne Anschlag ein leeres) mit dem Betonungsmuster
+ *   der Taktart (meter)
+ * @property {TimeSig} ts Taktart (Klicks des Metronoms)
  * @property {number} factor Ticks vorher je eigenem Tick (1 bzw. Kehrwert des Faktors der Notenwerte)
  * @property {number} length Länge in Ticks vorher
  * @property {number} slot Länge eines Rasterplatzes in Ticks vorher
- * @property {number} slotTicks Länge eines Rasterplatzes in eigenen Ticks (für die Zählzeiten)
  */
 
 /**
- * Größter gemeinsamer Teiler.
- * @param {number} a ganze Zahl
- * @param {number} b ganze Zahl
- * @returns {number}
+ * Takt für eine Zeile der Vorschau.
+ * @param {import('../../../types/alphatab').model.MasterBar} mb Takt
+ * @param {?import('../lib/patterns.js').Pattern} pattern Pattern des Takts; null: keins
+ * @param {number} factor Ticks vorher je eigenem Tick
+ * @param {boolean} threes 6/4 als 3/4 + 3/4 betonen
+ * @returns {LaneBar}
  */
-const gcd = (a, b) => b ? gcd(b, a % b) : a;
-
-/**
- * Feinstes gemeinsames Raster einer Vorschau: größter gemeinsamer Teiler aller Rasterplätze und Taktlängen.
- * @param {LaneBar[]} bars Takte beider Zeilen
- * @returns {number} Ticks vorher
- */
-function laneStep(bars) {
-    return bars.reduce((step, bar) => gcd(gcd(step, Math.round(bar.length)), Math.round(bar.pattern ? bar.slot
-        : bar.length)), 0) || 1;
+function laneBar(mb, pattern, factor, threes) {
+    const ts = {num: mb.timeSignatureNumerator, den: mb.timeSignatureDenominator};
+    const name = `${ts.num}/${ts.den}`;
+    const grid = pattern?.grid ?? Math.max(8, ts.den);
+    const slots = slotCount(name, grid) ?? ts.num;
+    return {
+        pattern: {
+            ...pattern ?? {technique: 'strumming', timeSignature: name, grid, strokes: '.'.repeat(slots)},
+            meter: meterAccents(name, threes),
+        },
+        ts, factor, length: mb.calculateDuration() * factor, slot: WHOLE_TICKS / grid * factor,
+    };
 }
 
 /**
- * Zeile "Jetzt" bzw. "Danach" eines Rhythmus: Akkorde, Betonungen, Anschläge und Zählzeiten. Die Spalten sind das
- * feinste gemeinsame Raster beider Zeilen (punktierte Linien, Taktstriche durchgezogen); jedes Zeichen steht am
- * Anfang seiner Dauer, so steht gleichzeitig Gespieltes untereinander.
+ * Verteilt die Akkorde über einem Rhythmus auf so viele Zeilen, dass sich die Namen nicht überdecken.
+ * @param {{offset: number, name: string}[]} chords Akkorde mit Stelle (Ticks vorher ab Anfang des Stücks)
+ * @param {number} scale Pixel je Tick vorher
+ * @returns {{offset: number, name: string}[][]} Zeilen von oben nach unten
+ */
+function chordLines(chords, scale) {
+    /** @type {{offset: number, name: string}[][]} */
+    const lines = [];
+    const end = c => c.offset * scale + c.name.length * CHORD_CHAR_WIDTH + 6;
+    for (const chord of [...chords].sort((a, b) => a.offset - b.offset)) {
+        const line = lines.find(l => end(l.at(-1)) <= chord.offset * scale);
+        if (line) line.push(chord);
+        else lines.push([chord]);
+    }
+    return lines;
+}
+
+/**
+ * Zeile "Jetzt" bzw. "Danach" eines Rhythmus: je Takt das Raster des Patterns (patternGridHtml()) mit den Akkorden. Die
+ * Takte sind so breit wie ihre Dauer, die Zeichen stehen am Anfang ihres Rasterplatzes (mittig auf der Breite base), so
+ * steht gleichzeitig Gespieltes untereinander.
  * @param {string} label "Jetzt" oder "Danach"
  * @param {LaneBar[]} bars Takte
- * @param {{offset: number, name: string}[]} chords Akkorde mit Stelle (Ticks vorher ab Anfang des Stücks)
- * @param {number} step Breite einer Spalte in Ticks vorher (laneStep())
+ * @param {{offset: number, name: string}[][]} lines Akkordzeilen (chordLines())
  * @param {number} scale Pixel je Tick vorher
+ * @param {number} base kürzester Rasterplatz beider Zeilen (Ticks vorher)
  * @returns {string} HTML
  */
-function laneHtml(label, bars, chords, step, scale) {
-    const total = Math.round(bars.reduce((sum, bar) => sum + bar.length, 0) / step);
-
-    /** @type {{token: string, count: string, chord: string, bar: boolean}[]} */
-    const cells = Array.from({length: total}, () => ({token: '.', count: '', chord: '', bar: false}));
+function laneHtml(label, bars, lines, scale, base) {
     let at = 0;
-    for (const bar of bars) {
-        const first = Math.round(at / step);
-        if (cells[first]) cells[first].bar = true;
-        if (bar.pattern) {
-            const slots = Math.min(bar.pattern.strokes.length, Math.round(bar.length / bar.slot));
-            for (let k = 0; k < slots; k++) {
-                const cell = cells[Math.round((at + k * bar.slot) / step)];
-                if (!cell) continue;
-                cell.token = bar.pattern.strokes[k];
-                // "2+" → "+", "3e" → "e": Zwischen den Zählzeiten steht nur das Zeichen.
-                cell.count = countAt(k * bar.slotTicks, bar.den).replace(/^\d+(?=\D)/, '');
-            }
-        }
+    const grids = bars.map(bar => {
+        const from = at;
         at += bar.length;
-    }
-    for (const {offset, name} of chords) {
-        const cell = cells[Math.floor(offset / step + 1e-6)];
-        if (cell) cell.chord = cell.chord ? `${cell.chord} ${name}` : name;
-    }
-    const row = (kind, content) => cells.map(c => `
-        <span class="tm-${kind}${c.bar ? ' tm-bar' : ''}">${
-            content(c)}</span>
-    `).join('');
+        const rows = lines.map(line => line.filter(c => c.offset > from - 0.5 && c.offset < at - 0.5)
+            .map(c => ({slot: Math.floor((c.offset - from) / bar.slot + 1e-6), name: c.name})));
+        return `<div class="tm-bar" style="width:${(bar.length * scale).toFixed(2)}px; --tm-rest:${
+            ((bar.slot - base) * scale).toFixed(2)}px">${
+            patternGridHtml(bar.pattern, false, true, rows)}</div>`;
+    });
     return `
         <span class="tm-label">${escapeHtml(label)}</span>
-        <div class="tm-grid" data-total="${total}" style="grid-template-columns:repeat(${total}, ${
-            (step * scale).toFixed(2)}px)">
-        ${row('chord', c => escapeHtml(c.chord))}
-        ${row('accent', c => /[DUX]/.test(c.token) ? '&gt;' : '')}
-        ${row('stroke', c => strokeSign(c.token))}
-        ${row('count', c => escapeHtml(c.count))}
-        </div>
+        <div class="tm-lane"><span class="tm-cursor" hidden></span>${grids.join('')}</div>
     `;
 }
 
 /**
- * Schläge eines Takts mit ihrer Betonung, nach der Musiklehre: Taktarten mit Dreiergruppen (6/8, 9/8, 12/8, 6/4)
- * haben Schläge zu je drei Zählzeiten, die anderen einen Schlag je Zählzeit. Betont ist die 1; halbstark die 3 im
- * Vierer (4/4), der zweite Schlag im zusammengesetzten Zweier (4 in 6/8) und der dritte im Vierer aus Dreiergruppen
- * (7 in 12/8).
+ * Klicks des Metronoms in einem Takt: bei Dreiergruppen (6/8, 9/8, 12/8) am Anfang jeder Gruppe, sonst auf jeder
+ * Zählzeit. Betont ist nur die 1; Nebenbetonungen (3 in 4/4, 4 in 6/8) unterscheidet das Gitarrenbuch nicht.
  * @param {TimeSig} ts Taktart
- * @returns {{at: number, level: number}[]} Stelle in Ticks ab Taktanfang; Stufe 3 betont, 2 halbstark, 1 unbetont
+ * @returns {{at: number, accent: boolean}[]} Stelle in Ticks ab Taktanfang; ob betont
  */
-function beatAccents(ts) {
-    const unit = WHOLE_TICKS / ts.den;
-    const three = groupsOfThree(ts.num);
+function barClicks(ts) {
+    const three = groupsOfThree(ts.num, ts.den);
     const count = three ? ts.num / 3 : ts.num;
-    return Array.from({length: count}, (_, i) => ({
-        at: i * unit * (three ? 3 : 1),
-        level: i === 0 ? 3 : count === 4 && i === 2 || three && count === 2 && i === 1 ? 2 : 1,
-    }));
+    return Array.from({length: count}, (_, i) => ({at: i * clickLength(ts), accent: i === 0}));
 }
 
 /**
- * Eine Taktart in Worten: Schläge und Betonung im Takt.
+ * Wie man eine Taktart zählt.
  * @param {TimeSig} ts Taktart
- * @returns {string} z. B. "6/8 (2 Schläge zu je 3 Achteln, betont 1, halbstark 4)"
+ * @returns {string} z. B. "4 Gruppen zu je 3 Achteln", "4 Viertel", "6 Viertel als 4 + 2 oder 3 + 3"
  */
-function describeMeter(ts) {
-    const unit = WHOLE_TICKS / ts.den;
+function meterKind(ts) {
     const name = VALUE_NAMES[ts.den] ?? `1/${ts.den}`;
-    const beats = beatAccents(ts);
-    const counts = level => beats.filter(b => b.level === level).map(b => b.at / unit + 1).join(' und ');
-    const kind = groupsOfThree(ts.num) ? `${beats.length} Schläge zu je 3 ${name}n` : `${ts.num} ${name}`;
-    const medium = counts(2);
-    return `${ts.num}/${ts.den} (${kind}, betont ${counts(3)}${medium ? `, halbstark ${medium}` : ''})`;
+    return groupsOfThree(ts.num, ts.den) ? `${ts.num / 3} Gruppen zu je 3 ${name}n`
+        : `${ts.num} ${name}${groupsBothWays(ts) ? ' als 4 + 2 oder 3 + 3' : ''}`;
 }
 
 /**
- * Vergleicht die Betonung im Takt vorher und nachher, relativ zur 1 (wie schnell der Fuß wippt, zählt nicht): Gleiche
- * Zahl der Schläge mit gleichen Stufen und gleicher Gruppierung ist gleich. Wechselt die Gruppierung (Zweier- gegen
- * Dreiergruppen, z. B. 6/8 gegen 3/4), ist das eine Warnung (rot), sonst ein Hinweis (gelb, z. B. 4/4 → 2/4).
+ * Vergleicht die Zählzeiten im Takt vorher und nachher: andere Gruppierung (Dreiergruppen oder nicht, z. B. 6/8 gegen
+ * 3/4; 6/4 passt zu beiden) oder eine andere Anzahl (4/4 → 2/4), dann kommt die betonte 1 öfter oder seltener.
  * @param {TimeSig} before Taktart vorher
  * @param {TimeSig} after Taktart nachher
- * @returns {?{red: boolean, text: string}} null, wenn die Betonung gleich bleibt
+ * @returns {?string} Hinweis; null, wenn beides gleich bleibt
  */
-function accentChange(before, after) {
-    const shape = ts => `${groupsOfThree(ts.num)}|${beatAccents(ts).map(b => b.level).join('')}`;
-    if (shape(before) === shape(after)) return null;
-    const red = groupsOfThree(before.num) !== groupsOfThree(after.num);
-    const from = describeMeter(before);
-    const to = describeMeter(after);
-    return {
-        red, text: red ? `Die Betonung ändert sich: ${from} → ${to}. Die Schläge sind anders gruppiert.`
-            : `Die Betonung im Takt verschiebt sich: ${from} → ${to}.`,
-    };
+function beatChange(before, after) {
+    const text = [before, after].map(ts => `${ts.num}/${ts.den} (${meterKind(ts)})`).join(' → ');
+    if (!groupsBothWays(before) && !groupsBothWays(after)
+        && groupsOfThree(before.num, before.den) !== groupsOfThree(after.num, after.den)) {
+        return `Die Zählzeiten sind anders gruppiert: ${text}.`;
+    }
+    return before.num === after.num ? null
+        : `Ein Takt hat dann ${after.num} statt ${before.num} Zählzeiten: ${text}. Betont ist immer die 1.`;
 }
 
-/** Übliche Taktarten, die häufigsten zuerst (Varianten mit anderen stehen unten). */
-const COMMON_TS = ['4/4', '3/4', '2/4', '6/8', '12/8', '2/2', '9/8', '3/8', '6/4', '3/2', '5/4', '7/8'];
+/** Gebräuchliche Taktarten, die häufigsten zuerst; nur diese bietet der Dialog an. */
+const COMMON_TS = ['4/4', '3/4', '2/4', '6/8', '12/8', '2/2', '9/8', '3/8', '6/4', '5/4', '7/8', '7/4', '5/8'];
 
 /** Faktoren für die Takte. @type {Ratio[]} */
 const RATIOS = BAR_FACTORS.map(([r]) => r);
@@ -1058,18 +1697,16 @@ const NOTE_RATIOS = FACTORS.map(([r]) => r);
  */
 
 /**
- * Rang einer Taktart: übliche nach COMMON_TS, die anderen dahinter.
+ * Rang einer Taktart nach COMMON_TS.
  * @param {TimeSig} ts Taktart
- * @returns {number}
+ * @returns {number} -1: nicht gebräuchlich
  */
-function tsRank(ts) {
-    const i = COMMON_TS.indexOf(`${ts.num}/${ts.den}`);
-    return i < 0 ? COMMON_TS.length : i;
-}
+const tsRank = ts => COMMON_TS.indexOf(`${ts.num}/${ts.den}`);
 
 /**
  * Alle Varianten, die gleich klingen und etwas ändern: jede Kombination aus Notenwerten und Takten mit jeder
- * Taktart, die zur neuen Taktlänge passt (Zähler 2 bis 12, Nenner ab 2 bis 8 bzw. bis zum Nenner des Songs).
+ * gebräuchlichen Taktart, die zur neuen Taktlänge passt. Die gebräuchlichsten zuerst (tsRank()), dann nach Größe der
+ * Änderung.
  * @param {TimeSig} main häufigste Taktart des Songs
  * @returns {Variant[]}
  */
@@ -1079,7 +1716,7 @@ function allVariants(main) {
     for (const notes of NOTE_RATIOS) {
         for (const bars of RATIOS) {
             for (const ts of timeSignatureOptions(main, lengthRatio({notes, bars, tempo: notes, denFactor: 1}))) {
-                if (ts.num < 2 || ts.num > 12 || ts.den < 2 || ts.den > Math.max(8, main.den)) continue;
+                if (tsRank(ts) < 0) continue;
                 if (sameRatio(notes, [1, 1]) && sameRatio(bars, [1, 1]) && ts.num === main.num && ts.den === main.den) {
                     continue;
                 }
@@ -1088,12 +1725,122 @@ function allVariants(main) {
         }
     }
     const distance = v => Math.abs(Math.log(v.notes[0] / v.notes[1])) + Math.abs(Math.log(v.bars[0] / v.bars[1]));
-    return out.sort((a, b) => tsRank(a.ts) - tsRank(b.ts) || distance(a) - distance(b) || a.ts.den - b.ts.den);
+    return out.sort((a, b) => tsRank(a.ts) - tsRank(b.ts) || distance(a) - distance(b));
 }
 
-/** Reiter des Dialogs: Schlüssel, Bezeichnung, Feld. */
-const TABS = [['notes', 'Notenwerte ändern', 'Notenwerte'], ['ts', 'Taktart ändern', 'Neue Taktart'],
-    ['bars', 'Taktanzahl ändern', 'Takte']];
+/**
+ * Abstand der Klicks des Metronoms in einer Taktart: bei Dreiergruppen drei Zählzeiten (6/8: punktierte Viertel), sonst
+ * eine.
+ * @param {TimeSig} ts Taktart
+ * @returns {number} Ticks
+ */
+const clickLength = ts => WHOLE_TICKS / ts.den * (groupsOfThree(ts.num, ts.den) ? 3 : 1);
+
+/**
+ * Ob eine Taktart beide Gruppierungen kennt: 6/4 ist 4/4 + 2/4 oder 3/4 + 3/4.
+ * @param {TimeSig} ts Taktart
+ * @returns {boolean}
+ */
+const groupsBothWays = ts => ts.num === 6 && ts.den === 4;
+
+/**
+ * Mögliche Abstände der Klicks des Metronoms: wie clickLength(), bei 6/4 auch der Anfang jeder Dreiergruppe.
+ * @param {TimeSig} ts Taktart
+ * @returns {number[]} Ticks
+ */
+const clickLengths = ts => groupsBothWays(ts) ? [clickLength(ts), 3 * clickLength(ts)] : [clickLength(ts)];
+
+/**
+ * Wie schnell das Metronom danach klickt, verglichen mit vorher (gleich schnell, wenn eine Gruppierung passt).
+ * @param {TimeSig} before Taktart vorher
+ * @param {TimeSig} after Taktart danach
+ * @param {Ratio} notes Faktor der Notenwerte
+ * @returns {number} Klicks danach je Klick vorher
+ */
+function clickRate(before, after, notes) {
+    const rates = clickLengths(before).flatMap(from => clickLengths(after).map(to => times(from, notes) / to));
+    return rates.find(x => Math.abs(x - 1) < 1e-6) ?? rates[0];
+}
+
+/**
+ * Name eines Notenwerts in der Mehrzahl nach "aus" (Dativ), z. B. "Achteln", "punktierten Vierteln", "Triolenachteln".
+ * @param {string} plural Name in der Mehrzahl (valueName())
+ * @returns {string}
+ */
+const dative = plural => plural.replace(/punktierte /, 'punktierten ').replace(/([^n])$/, '$1n');
+
+/**
+ * Wie viele Kriterien (GOALS) eine Bewertung erfüllt.
+ * @param {Assessment} a Bewertung
+ * @returns {number}
+ */
+const metCount = a => a.criteria ? GOALS.filter(goal => meets(a.criteria, goal)).length : 0;
+
+/**
+ * Empfohlene Varianten: alle, die sich anwenden lassen und jedes Kriterium erfüllen (GOALS), in der Reihenfolge der
+ * Varianten. Erfüllt schon das jetzige Metrum alle, ist seine Taktart gebräuchlich (COMMON_TS) und enthält der Song
+ * keine zu kurzen Schläge (tracksWithShortBeats()), gibt es keine.
+ * @param {TimeSig} main häufigste Taktart des Songs
+ * @param {Variant[]} variants alle Varianten
+ * @param {Assessment} current Bewertung des jetzigen Metrums
+ * @param {Track[]} short Spuren mit zu kurzen Schlägen
+ * @param {function(Variant): NoteStats} statsOf Notenwerte je Variante
+ * @param {function(Variant): Assessment} assessmentOf Bewertung je Variante
+ * @returns {Map<Variant, string>} empfohlene Variante und Grund (ganze Sätze)
+ */
+function recommendations(main, variants, current, short, statsOf, assessmentOf) {
+    /** @type {Map<Variant, string>} */
+    const out = new Map();
+    const uncommon = tsRank(main) < 0;
+    if (metCount(current) === GOALS.length && !uncommon && !short.length) return out;
+    for (const v of variants) {
+        const a = assessmentOf(v);
+        if (a.problem || metCount(a) < GOALS.length) continue;
+        const fixed = GOALS.filter(goal => !meets(current.criteria, goal));
+        const sentences = uncommon ? [`${main.num}/${main.den} ist keine gebräuchliche Taktart.`] : [];
+        if (short.length) sentences.push(`Die ${shortBeatsName(short)} verschwinden.`);
+        for (const {name} of fixed) {
+            if (name === 'Ohne Triolen') {
+                const changes = [...statsOf(v).changes].sort((x, y) => y[1] - x[1]).slice(0, 2)
+                    .map(([k, n]) => `aus ${dative(k.split('|')[0])} werden ${k.split('|')[1]} (${n}-mal)`);
+                sentences.push(`Die Triolen verschwinden${changes.length ? `: ${changes.join(', ')}` : ''}.`);
+            } else if (name === 'Ohne Sechzehntel') {
+                sentences.push('Die Anschläge liegen dann auf Achteln statt auf Sechzehnteln.');
+            } else if (name === 'Pattern passt') {
+                sentences.push(current.criteria.repeats >= current.criteria.spans
+                    ? 'Jeder Takt enthält das Pattern dann genau einmal; bisher kam es in einem Takt mehrmals vor.'
+                    : 'Das Pattern passt dann in einen Takt; bisher verteilte es sich auf mehrere.');
+            } else {
+                sentences.push(`Das Tempo lässt sich dann besser mitzählen: ${a.criteria.bpm} BPM.`);
+            }
+        }
+        sentences.push(`Gezählt wird dann in ${v.ts.num}/${v.ts.den}: ${meterKind(v.ts)}.`);
+        out.set(v, `Empfohlen. ${sentences.join(' ')}`);
+    }
+    return out;
+}
+
+/**
+ * Was eine Bewertung an Kriterien verfehlt, in ganzen Sätzen.
+ * @param {Assessment} a Bewertung
+ * @returns {string[]}
+ */
+const missedCriteria = a => a.criteria ? GOALS.filter(goal => !meets(a.criteria, goal))
+    .flatMap(goal => goal.bad(a.criteria)) : [];
+
+/**
+ * Hinweise zu einer Variante (Assessment), in ganzen Sätzen: verfehlte Kriterien und Akkordwechsel je Takt.
+ * @param {Assessment} a Bewertung
+ * @returns {string[]}
+ */
+function assessmentHints(a) {
+    const out = missedCriteria(a);
+    if (a.chordsAfter > a.chordsBefore) {
+        out.push(`Der Akkord wechselt dann bis zu ${a.chordsAfter}-mal in einem Takt (bisher höchstens `
+            + `${a.chordsBefore}-mal).`);
+    }
+    return out;
+}
 
 /**
  * Bezeichnung eines Faktors der Notenwerte, z. B. "halbieren".
@@ -1103,10 +1850,10 @@ const TABS = [['notes', 'Notenwerte ändern', 'Notenwerte'], ['ts', 'Taktart än
 const notesLabel = ratio => FACTORS.find(([r]) => sameRatio(r, ratio))?.[1] ?? '';
 
 /**
- * Was beim Abspielen einer Zeile der Vorschau klingt: die Schläge des Metronoms mit Betonung (beatAccents()) und die
+ * Was beim Abspielen einer Zeile der Vorschau klingt: die Klicks des Metronoms (barClicks()) und die
  * Anschläge des Patterns.
  * @param {LaneBar[]} bars Takte der Zeile
- * @returns {{clicks: {at: number, level: number}[], strokes: {at: number, token: string}[], length: number}} Stellen in
+ * @returns {{clicks: {at: number, accent: boolean}[], strokes: {at: number, token: string}[], length: number}} Stellen in
  *   Ticks vorher ab Anfang der Zeile
  */
 function laneEvents(bars) {
@@ -1114,11 +1861,11 @@ function laneEvents(bars) {
     const strokes = [];
     let at = 0;
     for (const bar of bars) {
-        for (const beat of beatAccents(bar.ts)) {
+        for (const beat of barClicks(bar.ts)) {
             const offset = beat.at * bar.factor;
-            if (offset < bar.length - 1e-6) clicks.push({at: at + offset, level: beat.level});
+            if (offset < bar.length - 1e-6) clicks.push({at: at + offset, accent: beat.accent});
         }
-        [...bar.pattern?.strokes ?? ''].forEach((token, k) => {
+        [...bar.pattern.strokes].forEach((token, k) => {
             if (token !== '.' && k * bar.slot < bar.length - 1e-6) strokes.push({at: at + k * bar.slot, token});
         });
         at += bar.length;
@@ -1129,18 +1876,36 @@ function laneEvents(bars) {
 /** Pause zwischen "Jetzt" und "Danach" beim Abspielen (s). */
 const PLAY_GAP = 0.8;
 
+/** Vorlauf vor dem ersten Schlag (s), bis die Tonausgabe bereit ist. */
+const PLAY_LEAD = 0.6;
+
 /**
- * Klick des Metronoms: kurzer Ton, betonte Schläge höher und lauter.
+ * Hält die Tonausgabe wach: ein unhörbar leiser Ton, solange abgespielt wird. Sonst verschluckt sie den Anfang (viele
+ * Geräte schlafen bei Stille).
  * @param {AudioContext} ctx Audio
- * @param {number} time Zeitpunkt (s, Zeit des AudioContext)
- * @param {number} level Betonung (3 betont, 2 halbstark, 1 unbetont)
  * @returns {void}
  */
-function playClick(ctx, time, level) {
+function wakeOutput(ctx) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.frequency.value = [0, 900, 1250, 1700][level];
-    gain.gain.setValueAtTime([0, .25, .35, .5][level], time);
+    osc.frequency.value = 60;
+    gain.gain.value = .0005;
+    osc.connect(gain).connect(ctx.destination);
+    osc.start();
+}
+
+/**
+ * Klick des Metronoms: kurzer Ton, betonte Zählzeiten höher und lauter.
+ * @param {AudioContext} ctx Audio
+ * @param {number} time Zeitpunkt (s, Zeit des AudioContext)
+ * @param {boolean} accent ob betont
+ * @returns {void}
+ */
+function playClick(ctx, time, accent) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = accent ? 1700 : 900;
+    gain.gain.setValueAtTime(accent ? .5 : .25, time);
     gain.gain.exponentialRampToValueAtTime(.001, time + .05);
     osc.connect(gain).connect(ctx.destination);
     osc.start(time);
@@ -1189,23 +1954,23 @@ export class TimingDialog {
         /** Noten vorher. @type {Score} */
         this.before = parseScore(this.alphaTab, editor.tex);
 
+        /** Noten vorher, wie sie klingen: mit ausgeschriebenem Shuffle (sounding()); ohne Shuffle before. @type {Score} */
+        this.straight = sounding(this.alphaTab, this.before);
+
         /** Häufigste Taktart vorher. */
         this.mainTs = mainTimeSignature(this.before);
 
-        /** Spur, deren Rhythmen die Vorschau zeigt: die Akkordspur. */
-        this.track = this.before.tracks.indexOf(chordsTrack(this.before) ?? this.before.tracks[0]);
+        /** Spuren mit zu kurzen Schlägen. */
+        this.short = tracksWithShortBeats(this.before);
 
-        /** Alle Varianten, die gleich klingen. */
-        this.variants = allVariants(this.mainTs);
+        /** Rhythmus-Spur (Auswahlliste): An ihr werden alle Kriterien geprüft, die Vorschau zeigt ihre Rhythmen. */
+        this.checked = rhythmTrack(this.before);
 
-        /** Gewählter Reiter. */
-        this.tab = 'notes';
+        /** Sortierung der Tabelle: Spalte (sortValue(); leer: Grundreihenfolge) und Richtung (1 auf-, -1 absteigend). */
+        this.sort = {key: '', dir: 1};
 
-        /** Varianten des gewählten Reiters und der gewählten Auswahl. @type {Variant[]} */
+        /** Varianten in der Reihenfolge der Tabelle. @type {Variant[]} */
         this.shown = [];
-
-        /** Gewählte Variante. @type {?Variant} */
-        this.variant = null;
 
         /** Ob die gewählte Variante ohne Probleme umrechenbar ist. */
         this.valid = false;
@@ -1216,14 +1981,56 @@ export class TimingDialog {
         /** Zuletzt gezeigte Vorschau (für den Wechsel des Rhythmus). @type {{after: ?Score, plan: Retime}} */
         this.last = {after: this.before, plan: {notes: [1, 1], tempo: [1, 1], bars: [1, 1], denFactor: 1}};
 
-        /** Was der gezeigte Rhythmus beim Abspielen braucht. @type {?{msPerTick: number, lanes: Object[]}} */
+        /** Was der gezeigte Rhythmus beim Abspielen braucht. @type {?{msPerTick: number, lanes: Object[], bars:
+         * LaneBar[][], scale: number}} */
         this.playback = null;
 
         /** Audio für das Metronom (erst beim ersten Abspielen). @type {?AudioContext} */
         this.audio = null;
 
-        /** Laufendes Abspielen. @type {?{start: number, frame: number, cell: ?HTMLElement[]}} */
+        /** Laufendes Abspielen. @type {?{start: number, frame: number}} */
         this.playing = null;
+        this.analyze();
+    }
+
+    /**
+     * Bewertet das jetzige Metrum und alle Varianten an der Rhythmus-Spur und wählt die beste Empfehlung.
+     * @returns {void}
+     */
+    analyze() {
+        const drops = v => dropsShuffle(this.before, this.plan(v));
+        const facts = songFacts(this.before, this.checked);
+        const straight = this.straight === this.before ? facts : songFacts(this.straight, this.checked);
+
+        /** Notenwerte je Faktor (noteStats()). @type {Map<string, NoteStats>} */
+        const stats = new Map();
+        const statsOf = (ratio, swung) => {
+            const key = `${ratio.join('/')} ${swung}`;
+            if (!stats.has(key)) {
+                stats.set(key, noteStats(swung ? this.straight : this.before, ratio,
+                    times(clickLength(this.mainTs), ratio), this.checked));
+            }
+            return stats.get(key);
+        };
+        const variants = allVariants(this.mainTs);
+
+        /** Bewertung je Variante (assessVariant(); das Problem kann refresh() noch ergänzen). @type {Map<Variant, Assessment>} */
+        this.assessments = new Map(variants.map(v => [v, assessVariant(drops(v) ? straight : facts, this.plan(v),
+            statsOf(v.notes, drops(v)), v.ts)]));
+
+        /** Bewertung des jetzigen Metrums. */
+        this.current = assessVariant(facts, {notes: [1, 1], tempo: [1, 1], bars: [1, 1], denFactor: 1},
+            statsOf([1, 1], false), this.mainTs);
+
+        /** Empfohlene Varianten mit Grund (recommendations()). */
+        this.recommended = recommendations(this.mainTs, variants, this.current, this.short, v => statsOf(v.notes, drops(v)),
+            v => this.assessments.get(v));
+
+        /** Alle Varianten, die gleich klingen: empfohlene zuerst, in ihrer Reihenfolge. @type {Variant[]} */
+        this.variants = [...this.recommended.keys(), ...variants.filter(v => !this.recommended.has(v))];
+
+        /** Gewählte Variante: zuerst die beste Empfehlung. @type {?Variant} */
+        this.variant = this.recommended.keys().next().value ?? null;
     }
 
     /**
@@ -1234,30 +2041,45 @@ export class TimingDialog {
         const identity = {notes: [1, 1], tempo: [1, 1], bars: [1, 1], denFactor: 1};
         openOverlay(`
             <h2>Metrum umschreiben</h2>
-            <div class="tp tm">
-                <div class="tp-inputs">
-                    <div class="tabs tm-tabs" role="tablist">${TABS.map(([key, label]) => `<button type="button" role="tab" data-tm-tab="${key}" aria-selected="${key === this.tab}">${escapeHtml(label)}</button>`).join('')}</div>
-                    <div class="form-field"><label for="tmChoice" id="tmChoiceLabel"></label><select id="tmChoice"></select></div>
-                    <div id="tmVariants"></div>
-                </div>
-                <div class="tp-preview" id="tmPreview">${this.previewHtml(this.before, identity)}</div>
+            <div class="tm-top">
+                <p class="tm-verdict" id="tmVerdict">${this.verdictHtml()}</p>
+                <label class="tm-track">Rhythmus-Spur
+                    <select id="tmTrack" title="An dieser Spur werden die Kriterien geprüft">${
+                        this.before.tracks.map(t => t.isPercussion ? '' : `<option value="${t.index}"${
+                            t.index === this.checked ? ' selected' : ''}>${escapeHtml(trackName(t))}</option>`).join('')}</select>
+                </label>
             </div>
-            <div class="tp-warn tm-warn" id="tmWarn" aria-live="polite"></div>
+            <div class="tp tm">
+                <div class="tp-inputs"><div class="tm-list" id="tmVariants"></div></div>
+                <div class="tp-preview">
+                    <div id="tmPreview"></div>
+                    <div class="tp-warn tm-warn" id="tmWarn" aria-live="polite"></div>
+                </div>
+            </div>
             <div class="struct-actions">
                 <button class="btn btn-primary" type="button" id="tmApply" disabled>Anwenden</button>
                 <button class="btn" type="button" id="tmCancel">Abbrechen</button>
             </div>
         `);
+        this.showPreview(this.before, identity);
+        document.getElementById('tmTrack').addEventListener('change', e => {
+            this.stop();
+            this.checked = Number((/** @type {HTMLSelectElement} */ (e.target)).value);
+            this.rhythm = 0;
+            this.analyze();
+            document.getElementById('tmVerdict').innerHTML = this.verdictHtml();
+            this.renderTable();
+            this.select(this.variant ? this.shown.indexOf(this.variant) : -1);
+        });
         const root = /** @type {HTMLElement} */ (document.querySelector('.dialog .tm'));
         root.addEventListener('click', e => {
-            const tab = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-tm-tab]'));
-            if (tab) {
-                this.tab = tab.dataset.tmTab;
-                for (const b of root.querySelectorAll('[data-tm-tab]')) {
-                    b.setAttribute('aria-selected', String(b === tab));
-                }
-                this.fillChoice();
-                this.choose();
+            const head = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-tm-sort]'));
+            if (head) {
+                const key = head.dataset.tmSort;
+                // aufsteigend → absteigend → Grundreihenfolge
+                this.sort = this.sort.key !== key ? {key, dir: 1}
+                    : this.sort.dir > 0 ? {key, dir: -1} : {key: '', dir: 1};
+                this.renderTable();
             }
             const row = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-variant]'));
             if (row) this.select(Number(row.dataset.variant));
@@ -1266,25 +2088,25 @@ export class TimingDialog {
             if (rhythm) {
                 this.stop();
                 this.rhythm = Number(rhythm.dataset.tmRhythm);
-                document.getElementById('tmPreview').innerHTML = this.previewHtml(this.last.after, this.last.plan);
+                this.showPreview(this.last.after, this.last.plan);
             }
             if (/** @type {HTMLElement} */ (e.target).closest('[data-tm-play]')) {
                 if (this.playing) this.stop();
                 else this.play();
             }
         });
-        document.getElementById('tmChoice').addEventListener('change', () => this.choose());
         document.getElementById('tmCancel').addEventListener('click', () => {
             this.stop();
             closeOverlay();
         });
         document.getElementById('tmApply').addEventListener('click', () => this.apply());
-        this.fillChoice();
+        this.renderTable();
+        this.select(this.variant ? this.shown.indexOf(this.variant) : -1);
     }
 
     /**
      * Spielt den gezeigten Rhythmus ab: erst "Jetzt", nach einer kurzen Pause "Danach", je mit Metronom (betonte
-     * Schläge höher) und Anschlägen; die Spalte, die gerade klingt, ist in beiden Zeilen markiert. Das Tempo ist das
+     * Zählzeiten höher) und Anschlägen; der Rasterplatz, der gerade klingt, ist markiert. Das Tempo ist das
      * des Songs an dieser Stelle (beide klingen gleich schnell).
      * @returns {void}
      */
@@ -1299,19 +2121,21 @@ export class TimingDialog {
         });
         const {msPerTick, lanes} = this.playback;
         const seconds = ticks => ticks * msPerTick / 1000;
-        const start = ctx.currentTime + .15;
+        const start = ctx.currentTime + PLAY_LEAD;
+        wakeOutput(ctx);
         const offsets = [0, seconds(lanes[0].length) + PLAY_GAP];
         lanes.forEach((lane, n) => {
-            for (const {at, level} of lane.clicks) playClick(ctx, start + offsets[n] + seconds(at), level);
+            for (const {at, accent} of lane.clicks) playClick(ctx, start + offsets[n] + seconds(at), accent);
             for (const {at, token} of lane.strokes) playStroke(ctx, noise, start + offsets[n] + seconds(at), token);
         });
         const end = offsets[1] + seconds(lanes[1].length);
-        const grids = [...document.querySelectorAll('#tmPreview .tm-grid')];
+        const {bars, scale} = this.playback;
+        const cursors = [...document.querySelectorAll('#tmPreview .tm-cursor')];
         const button = document.querySelector('[data-tm-play]');
         if (button) button.textContent = '■ Stopp';
-        this.playing = {start, frame: 0, cell: null};
+        this.playing = {start, frame: 0};
         const tick = () => {
-            if (!this.playing || !grids[0]?.isConnected) {
+            if (!this.playing || !cursors[0]?.isConnected) {
                 this.stop();
                 return;
             }
@@ -1322,14 +2146,17 @@ export class TimingDialog {
             }
             const n = t >= offsets[1] ? 1 : 0;
             const ticks = (t - offsets[n]) * 1000 / msPerTick;
-            const grid = grids[n];
-            const total = Number(grid.dataset.total);
-            const index = ticks >= 0 && ticks < lanes[n].length ? Math.floor(ticks / lanes[n].length * total) : -1;
-            const cells = index < 0 ? [] : [0, 1, 2, 3].map(r => grid.children[r * total + index]);
-            if (this.playing.cell?.[0] !== cells[0]) {
-                for (const c of this.playing.cell ?? []) c.classList.remove('tm-now');
-                for (const c of cells) c.classList.add('tm-now');
-                this.playing.cell = cells;
+            cursors.forEach((cursor, k) => {
+                cursor.hidden = k !== n || ticks < 0 || ticks >= lanes[n].length;
+            });
+            if (!cursors[n].hidden) {
+                let from = 0;
+                let index = 0;
+                while (index < bars[n].length - 1 && ticks >= from + bars[n][index].length) from += bars[n][index++].length;
+                const bar = bars[n][index];
+                const left = from + Math.floor((ticks - from) / bar.slot) * bar.slot;
+                cursors[n].style.left = `${left * scale}px`;
+                cursors[n].style.width = `${bar.slot * scale}px`;
             }
             this.playing.frame = requestAnimationFrame(tick);
         };
@@ -1343,7 +2170,7 @@ export class TimingDialog {
     stop() {
         if (!this.playing) return;
         cancelAnimationFrame(this.playing.frame);
-        for (const c of this.playing.cell ?? []) c.classList.remove('tm-now');
+        for (const c of document.querySelectorAll('#tmPreview .tm-cursor')) c.hidden = true;
         this.playing = null;
         // Schon geplante Klänge verstummen nur mit dem Audio selbst; beim nächsten Abspielen entsteht es neu.
         void this.audio?.close();
@@ -1353,82 +2180,126 @@ export class TimingDialog {
     }
 
     /**
-     * Füllt die Auswahl des Reiters: Faktoren der Notenwerte, Taktarten (die üblichen zuerst) oder Faktoren der Takte;
-     * zuerst "bitte wählen".
-     * @returns {void}
+     * Analyse des jetzigen Metrums (oben im Dialog): was sich verbessern ließe und womit, oder dass es schon optimal
+     * ist.
+     * @returns {string} HTML
      */
-    fillChoice() {
-        const [, , label] = TABS.find(([key]) => key === this.tab);
-        document.getElementById('tmChoiceLabel').textContent = label;
-
-        /** @type {[string, string][]} */
-        let options;
-        if (this.tab === 'notes') {
-            // Um die Hälfte verlängert, werden aus Triolen gerade Notenwerte: das zweite Beispiel.
-            const triplet = r => sameRatio(r, [3, 2])
-                ? `, Achteltriole → ${scaledValueName(this.alphaTab, 8, r, true)}` : '';
-            options = FACTORS.filter(([r]) => !sameRatio(r, [1, 1])).map(([r, name]) => [r.join('/'),
-                `${name} (Viertel → ${scaledValueName(this.alphaTab, 4, r)}${triplet(r)})`]);
-        } else if (this.tab === 'bars') {
-            options = BAR_FACTORS.filter(([r]) => !sameRatio(r, [1, 1])).map(([r, name]) => [r.join('/'), name]);
-        } else {
-            const all = new Map(this.variants.map(v => [`${v.ts.num}/${v.ts.den}`, v.ts]));
-            all.delete(`${this.mainTs.num}/${this.mainTs.den}`);
-            options = [...all].sort((a, b) => tsRank(a[1]) - tsRank(b[1]) || a[1].den - b[1].den)
-                .map(([key]) => [key, key]);
-        }
-        document.getElementById('tmChoice').innerHTML = '<option value="">bitte wählen</option>'
-            + options.map(([value, text]) => `<option value="${value}">${escapeHtml(text)}</option>`).join('');
+    verdictHtml() {
+        const now = `${this.mainTs.num}/${this.mainTs.den}`;
+        const missed = missedCriteria(this.current);
+        if (this.short.length) missed.unshift(`Der Song beinhaltet ${shortBeatsName(this.short)} (${
+            this.short.map(t => `„${trackName(t)}“`).join(', ')}), die der Editor nicht unterstützt.`);
+        if (tsRank(this.mainTs) < 0) missed.unshift(`${now} ist keine gebräuchliche Taktart.`);
+        const names = [...new Set([...this.recommended.keys()].map(v => `${v.ts.num}/${v.ts.den}`))];
+        const better = names.length ? `Besser wäre ${[names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean)
+            .join(' oder ')} (grün).` : 'Keine Variante erfüllt alle Kriterien.';
+        const verdict = missed.length ? `${missed.join(' ')} ${better}`
+            : `Das Metrum (${now}) ist bereits optimal und sollte nicht umgeschrieben werden.`;
+        return escapeHtml(verdict);
     }
 
     /**
-     * Nach einer Auswahl: Die passenden Varianten als Tabelle, die erste umrechenbare gewählt.
+     * Sortierschlüssel einer Spalte der Tabelle.
+     * @param {string} key Spalte (ts, notes, tempo, bars, criteria); leer: Grundreihenfolge
+     * @param {Variant} v Variante
+     * @returns {number}
+     */
+    sortValue(key, v) {
+        const a = this.assessments.get(v);
+        switch (key) {
+            case 'ts':
+                return v.ts.num * 100 + v.ts.den;
+            case 'notes':
+            case 'tempo':
+                return v.notes[0] / v.notes[1];
+            case 'bars':
+                return a.count;
+            case 'criteria':
+                return -metCount(a);
+            default:
+                return 0;
+        }
+    }
+
+    /**
+     * Zeichnet die Tabelle aller Varianten: in der Grundreihenfolge (empfohlene zuerst, dann die gebräuchlichsten
+     * Taktarten) oder sortiert nach der gewählten Spalte (Überschrift anklicken; noch einmal: umgekehrt, ein drittes
+     * Mal: Grundreihenfolge; sie gilt auch bei Gleichstand). Die Taktart sortiert nach dem Zähler. Darüber
+     * steht das jetzige Metrum. Empfohlene Varianten sind grün, nicht anwendbare rot. Die gewählte bleibt gewählt.
      * @returns {void}
      */
-    choose() {
-        const value = (/** @type {HTMLSelectElement} */ (document.getElementById('tmChoice'))).value;
-        const [p, q] = value.split('/').map(Number);
-        this.shown = !value ? [] : this.variants.filter(v => this.tab === 'notes' ? sameRatio(v.notes, [p, q])
-            : this.tab === 'bars' ? sameRatio(v.bars, [p, q]) : v.ts.num === p && v.ts.den === q);
-        // Zuerst die naheliegende: Notenwerte geändert → übliche Taktart (die bisherige vorn); Takte geändert → gleiche
-        // Notenwerte; Taktart geändert → gleiche Taktzahl.
-        const away = r => Math.abs(Math.log(r[0] / r[1]));
-        const same = ts => ts.num === this.mainTs.num && ts.den === this.mainTs.den ? -1 : 0;
-
-        /** @type {function(Variant): number[]} */
-        const order = this.tab === 'notes' ? v => [tsRank(v.ts) + same(v.ts), away(v.bars)]
-            : this.tab === 'bars' ? v => [away(v.notes), tsRank(v.ts)] : v => [away(v.bars), away(v.notes)];
-        this.shown.sort((a, b) => {
-            const [x, y] = [order(a), order(b)];
-            return x[0] - y[0] || x[1] - y[1];
+    renderTable() {
+        const {key, dir} = this.sort;
+        const base = new Map(this.variants.map((v, i) => [v, i]));
+        this.shown = [...this.variants].sort((a, b) => {
+            const x = this.sortValue(key, a);
+            const y = this.sortValue(key, b);
+            return (x === y ? 0 : x < y ? -dir : dir) || base.get(a) - base.get(b);
         });
         const tempo = tempoAt(this.before, 0);
-        const summaries = this.shown.map(v => layoutSummary(this.before, this.plan(v)));
-        // Spalten: Taktart immer, die anderen nur, wenn sie sich zwischen den Varianten unterscheiden.
-
-        /** @type {[string, function(Variant, number): string, boolean][]} Überschrift, Inhalt, rechtsbündig */
-        const columns = [
-            ['Taktart', v => `${v.ts.num}/${v.ts.den}`, false],
-            ['Notenwerte', v => escapeHtml(notesLabel(v.notes)), false],
-            ['Tempo', v => `${scaledTempo(tempo, v.notes)} BPM`, true],
-            ['Takte', (v, k) => String(summaries[k].count), true],
-        ].filter(([, cell], i) => i === 0 || new Set(this.shown.map((v, k) => cell(v, k))).size > 1);
+        const triplet = r => sameRatio(r, [3, 2]) ? `, Triolenachtel → ${scaledValueName(this.alphaTab, 8, r, true)}`
+            : '';
+        const example = r => sameRatio(r, [1, 1]) ? '' : `Viertel → ${scaledValueName(this.alphaTab, 4, r)}${
+            triplet(r)}`;
         const rows = this.shown.map((v, k) => {
-            const ok = summaries[k].ok;
-            const cells = columns.map(([, cell, right]) => `<td${right ? ' class="tm-num"' : ''}>${cell(v, k)}</td>`);
+            const a = this.assessments.get(v);
             return `
-                <tr data-variant="${k}" class="${ok ? '' : 'tm-impossible'}"${ok ? '' : ' title="geht nicht"'}>
-                    <td><input type="radio" name="tmVariant" aria-label="Variante ${k + 1}"></td>${cells.join('')}
+                <tr data-variant="${k}" class="${a.problem ? 'tm-impossible' : this.recommended.has(v) ? 'tm-best' : ''}">
+                    <td><input type="radio" name="tmVariant" aria-label="Variante ${k + 1}"></td>
+                    <td>${v.ts.num}/${v.ts.den}</td>
+                    <td title="${escapeHtml(example(v.notes))}">${escapeHtml(notesLabel(v.notes))}</td>
+                    <td class="tm-num">${scaledTempo(tempo, v.notes)} BPM</td><td class="tm-num">${a.count}</td>
+                    ${goalsHtml(a)}
                 </tr>
             `;
         });
-        document.getElementById('tmVariants').innerHTML = rows.length ? `
-            <table class="tm-summary tm-variants"><thead>
-                <tr><th></th>${columns.map(([head]) => `<th>${head}</th>`).join('')}</tr></thead>
-                <tbody>${rows.join('')}</tbody>
+        const current = `
+            <tr class="tm-current">
+                <td></td><td>${this.mainTs.num}/${this.mainTs.den}</td><td>Jetzt</td>
+                <td class="tm-num">${scaledTempo(tempo, [1, 1])} BPM</td><td class="tm-num">${this.current.count}</td>
+                ${goalsHtml(this.current)}
+            </tr>
+        `;
+        const head = (sort, label, right = false) => {
+            const active = key === sort;
+            const aria = active ? ` aria-sort="${dir > 0 ? 'ascending' : 'descending'}"` : '';
+            return `<th data-tm-sort="${sort}"${aria}${right ? ' class="tm-num"' : ''}>${escapeHtml(label)}${
+                active ? (dir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+        };
+        document.getElementById('tmVariants').innerHTML = `
+            <table class="tm-summary tm-variants"><thead><tr><th></th>${head('ts', 'Taktart')}${
+                head('notes', 'Notenwerte')}${head('tempo', 'Tempo', true)}${head('bars', 'Takte', true)}${
+                head('criteria', 'Kriterien')}</tr></thead>
+                <tbody>${current}${rows.join('')}</tbody>
             </table>
-        ` : '';
-        this.select(summaries.findIndex(s => s.ok));
+        `;
+        this.mark();
+        this.cutList();
+    }
+
+    /**
+     * Begrenzt die Höhe der Tabelle (LIST_SHARE der Fensterhöhe) so, dass die letzte sichtbare Zeile angeschnitten ist (CUT_ROW):
+     * Dann sieht man, dass sich scrollen lässt.
+     * @returns {void}
+     */
+    cutList() {
+        const list = document.getElementById('tmVariants');
+        const head = list.querySelector('thead').offsetHeight;
+        const row = /** @type {HTMLElement} */ (list.querySelector('tbody tr')).offsetHeight;
+        const rows = Math.max(3, Math.floor((window.innerHeight * LIST_SHARE - head) / row - CUT_ROW));
+        list.style.maxHeight = `${head + (rows + CUT_ROW) * row}px`;
+    }
+
+    /**
+     * Markiert die gewählte Variante in der Tabelle.
+     * @returns {void}
+     */
+    mark() {
+        const index = this.variant ? this.shown.indexOf(this.variant) : -1;
+        document.querySelectorAll('#tmVariants [data-variant]').forEach((row, k) => {
+            row.classList.toggle('tm-chosen', k === index);
+            (/** @type {HTMLInputElement} */ (row.querySelector('input'))).checked = k === index;
+        });
     }
 
     /**
@@ -1438,10 +2309,7 @@ export class TimingDialog {
      */
     select(index) {
         this.variant = this.shown[index] ?? null;
-        document.querySelectorAll('#tmVariants [data-variant]').forEach((row, k) => {
-            row.classList.toggle('tm-chosen', k === index);
-            (/** @type {HTMLInputElement} */ (row.querySelector('input'))).checked = k === index;
-        });
+        this.mark();
         clearTimeout(this.timer);
         this.timer = window.setTimeout(() => this.refresh(), PREVIEW_MS);
     }
@@ -1456,8 +2324,9 @@ export class TimingDialog {
     }
 
     /**
-     * Rechnet die gewählte Variante an einer Kopie um und zeichnet Hinweise und Vorschau neu: Probleme, Shuffle und
-     * eine geänderte Betonung rot, eine verschobene Betonung gelb, Sonstiges grau.
+     * Rechnet die gewählte Variante an einer Kopie um und zeichnet Meldungen und Vorschau neu: Probleme (sie sperren
+     * "Anwenden") rot und allein, sonst Warnungen (was automatisch angepasst wird) mit Warnsymbol, darunter die Hinweise (Empfehlung,
+     * Shuffle, Betonung …).
      * @returns {void}
      */
     refresh() {
@@ -1470,7 +2339,7 @@ export class TimingDialog {
             this.valid = false;
             apply.disabled = true;
             document.getElementById('tmWarn').innerHTML = '';
-            document.getElementById('tmPreview').innerHTML = this.previewHtml(this.before, identity);
+            this.showPreview(this.before, identity);
             return;
         }
         const plan = this.plan(this.variant);
@@ -1483,6 +2352,11 @@ export class TimingDialog {
         if (!result.problems.length) {
             try {
                 after = parseScore(this.alphaTab, writeScore(this.alphaTab, copy));
+                // Auch was retime() nicht vorhersieht: Zu kurze Schläge sperren immer.
+                if (tracksWithShortBeats(after).length) {
+                    after = null;
+                    result.problems.push(TOO_SHORT);
+                }
             } catch (err) {
                 result.problems.push(`Das Ergebnis lässt sich nicht lesen: ${err.message}`);
             }
@@ -1490,22 +2364,46 @@ export class TimingDialog {
         if (run !== this.run) return;
         this.valid = !!after;
         apply.disabled = !this.valid;
-        const accent = accentChange(this.mainTs, this.variant.ts);
+        // Zeigt erst die Umrechnung ein Problem, kommt es in die Tabelle.
+        const assessment = this.assessments.get(this.variant);
+        if (result.problems.length && !assessment.problem) {
+            assessment.problem = result.problems[0].replace(/^Takt [^:]*: /, '');
+            this.renderTable();
+        }
+        const reason = this.recommended.get(this.variant);
+        // Bei einer Empfehlung sagt der Grund schon, wie gezählt wird.
+        const beats = reason ? null : beatChange(this.mainTs, this.variant.ts);
         const hint = (text, kind = '') => `<div class="hint${kind ? ` ${kind}` : ''}">${escapeHtml(text)}</div>`;
-        document.getElementById('tmWarn').innerHTML = [
-            ...result.problems.map(p => hint(p, 'hint-warn')),
-            ...(result.shuffle ? [hint(result.shuffle, 'hint-warn')] : []),
-            ...(accent ? [hint(accent.text, accent.red ? 'hint-warn' : 'hint-caution')] : []),
-            ...result.warnings.map(w => hint(w)),
-            ...(result.ties ? [hint(`${result.ties} Schläge werden angebunden.`)] : []),
-        ].join('');
-        document.getElementById('tmPreview').innerHTML = this.previewHtml(after, plan);
+        const hints = result.problems.length ? result.problems.map(p => hint(p, 'hint-warn')) : [
+            ...result.warnings.map(w => `<div class="hint hint-caution">${svgIcon('warning')}<span>${
+                escapeHtml(w)}</span></div>`),
+            ...(reason ? [hint(reason)] : []),
+            ...assessmentHints(assessment).map(h => hint(h)),
+            ...(result.shuffle ? [hint(result.shuffle)] : []),
+            ...(beats ? [hint(beats)] : []),
+            ...(result.ties ? [hint(`${result.ties} Noten werden dabei geteilt und mit einem Haltebogen verbunden.`)]
+                : []),
+        ];
+        document.getElementById('tmWarn').innerHTML = hints.join('');
+        this.showPreview(after, plan);
+    }
+
+    /**
+     * Zeichnet die Vorschau (previewHtml()), die Raster der Patterns als SVG wie überall.
+     * @param {?Score} after Noten danach (frisch eingelesen); null, wenn es nicht geht
+     * @param {Retime} plan Änderung
+     * @returns {void}
+     */
+    showPreview(after, plan) {
+        const box = document.getElementById('tmPreview');
+        box.innerHTML = this.previewHtml(after, plan);
+        for (const table of box.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
     }
 
     /**
      * Vorschau: Tabelle mit Taktart, Tempo, Takten und Notenwerten jetzt und danach, darunter die häufigsten Rhythmen
-     * der Akkordspur (groupUnits(), Akkorde groupChords()) als Reiter, der gewählte mit "Jetzt" über "Danach" im
-     * gemeinsamen Zeitraster (laneHtml(), ein Maßstab für alle) und dem Knopf für das Metronom (play()).
+     * der Rhythmus-Spur (groupUnits(), Akkorde groupChords(), ohne Auftakt) als Reiter, der gewählte mit "Jetzt" über
+     * "Danach" (laneHtml(), im selben Maßstab) und dem Knopf für das Metronom (play()).
      * @param {?Score} after Noten danach (frisch eingelesen); null, wenn es nicht geht
      * @param {Retime} plan Änderung
      * @returns {string} HTML
@@ -1514,66 +2412,51 @@ export class TimingDialog {
         this.last = {after, plan};
         this.playback = null;
         const before = this.before;
-        const summary = (label, score) => {
-            if (!score) return `<tr><th>${label}</th><td colspan="4">–</td></tr>`;
+        const values = valueColumns(before.tracks[this.checked], (dropsShuffle(before, plan) ? this.straight
+            : before).tracks[this.checked], after?.tracks[this.checked] ?? null, plan.notes);
+        const summary = (label, score, row) => {
+            if (!score) return `<tr><th>${label}</th><td colspan="${3 + values.count}">–</td></tr>`;
             const ts = timeSignatures(score).map(t => `${t.num}/${t.den}`).join(', ');
             return `
                 <tr><th>${label}</th><td>${ts}</td><td>${roundTempo(tempoAt(score, 0))} BPM</td>
-                    <td class="tm-num">${score.masterBars.length}</td><td class="tm-values">${songValues(score)}</td>
+                    <td class="tm-num">${score.masterBars.length}</td>${values.rows[row]}
                 </tr>
             `;
         };
         const table = `
             <table class="tm-summary"><thead><tr><th></th><th>Taktart</th><th>Tempo</th><th>Takte</th>
-                <th>Notenwerte</th></tr></thead>
-                <tbody>${summary('Jetzt', before)}${summary('Danach', after)}</tbody>
+                <th colspan="${values.count}">Notenwerte der Rhythmus-Spur</th></tr></thead>
+                <tbody>${summary('Jetzt', before, 0)}${summary('Danach', after, 1)}</tbody>
             </table>
         `;
         if (!after) return table;
         const toOld = t => t * plan.notes[1] / plan.notes[0];
-        const oldPatterns = barPatterns(before, this.track);
-        const newPatterns = barPatterns(after, this.track);
-        const events = chordTimeline(before);
-        const groups = groupUnits(previewUnits(before, after, plan.notes), before, oldPatterns);
+        // Die Rhythmen so, wie sie klingen (Shuffle ausgeschrieben), damit gleichzeitig Gespieltes untereinander steht.
+        const oldPatterns = barPatterns(this.straight, this.checked);
+        const newPatterns = barPatterns(sounding(this.alphaTab, after), this.checked);
+        const events = chordTimeline(this.straight);
+        const groups = groupUnits(previewUnits(before, after, plan.notes), before, oldPatterns)
+            .filter(g => !g.unit.old.some(i => before.masterBars[i].isAnacrusis));
+        // 6/4 neben einer Taktart mit Dreiergruppen ist 3/4 + 3/4.
+        const threes = [before, after].some(s => timeSignatures(s).some(t => groupsOfThree(t.num, t.den)));
         const shown = groups.slice(0, PREVIEW_PATTERNS).map(group => {
             const unit = group.unit;
 
-            /** @type {LaneBar[]} */
-            const oldBars = unit.old.map(i => {
-                const mb = before.masterBars[i];
-                const pattern = oldPatterns.get(i) ?? null;
-                const slotTicks = pattern ? WHOLE_TICKS / pattern.grid : 0;
-                return {
-                    pattern, ts: {num: mb.timeSignatureNumerator, den: mb.timeSignatureDenominator},
-                    den: mb.timeSignatureDenominator, factor: 1, length: mb.calculateDuration(), slot: slotTicks,
-                    slotTicks
-                };
-            });
-
-            /** @type {LaneBar[]} */
-            const newBars = unit.fresh.map(i => {
-                const mb = after.masterBars[i];
-                const pattern = newPatterns.get(i) ?? null;
-                const slotTicks = pattern ? WHOLE_TICKS / pattern.grid : 0;
-                return {
-                    pattern, ts: {num: mb.timeSignatureNumerator, den: mb.timeSignatureDenominator},
-                    den: mb.timeSignatureDenominator, factor: toOld(1), length: toOld(mb.calculateDuration()),
-                    slot: toOld(slotTicks), slotTicks
-                };
-            });
-            const step = laneStep([...oldBars, ...newBars]);
-            return {group, oldBars, newBars, chords: groupChords(group, events), step};
+            const lane = (score, patterns, indices, factor) => indices.map(i =>
+                laneBar(score.masterBars[i], patterns.get(i) ?? null, factor, threes));
+            return {
+                group, oldBars: lane(before, oldPatterns, unit.old, 1), newBars: lane(after, newPatterns, unit.fresh, toOld(1)),
+            };
         });
-        // Ein Maßstab für alle: Gleiche Dauer ist in allen Rhythmen gleich breit.
-        const scale = Math.min(...shown.map(({group, oldBars, newBars}) => Math.min(
-            LANE_WIDTH / (group.unit.to - group.unit.from),
-            SLOT_WIDTH / Math.min(...[...oldBars, ...newBars].map(b => b.pattern ? b.slot : b.length)))));
-        if (!shown.length) return `${table}<p class="empty">Keine Anschläge in der Akkordspur.</p>`;
+        if (!shown.length) return `${table}<p class="empty">Keine Anschläge in der Rhythmus-Spur.</p>`;
         this.rhythm = Math.min(this.rhythm, shown.length - 1);
-        const {group, oldBars, newBars, chords, step} = shown[this.rhythm];
+        const {group, oldBars, newBars} = shown[this.rhythm];
+        const base = Math.min(...[...oldBars, ...newBars].map(b => b.slot));
+        const scale = Math.min(LANE_WIDTH / (group.unit.to - group.unit.from), SLOT_WIDTH / base);
+        const lines = chordLines(groupChords(group, events), scale);
         this.playback = {
             msPerTick: 60000 / tempoAt(before, group.unit.old[0]) / (WHOLE_TICKS / 4),
-            lanes: [laneEvents(oldBars), laneEvents(newBars)],
+            lanes: [laneEvents(oldBars), laneEvents(newBars)], bars: [oldBars, newBars], scale,
         };
         const tabs = shown.map(({group: g}, n) => `
             <button type="button" role="tab" data-tm-rhythm="${n}" aria-selected="${n === this.rhythm}">Rhythmus ${n + 1} <span class="efield-hint">${g.bars} ${
@@ -1583,9 +2466,9 @@ export class TimingDialog {
         return `${table}
           <div class="tm-rhythm-bar"><div class="tabs" role="tablist">${tabs}</div>
             <button type="button" class="ebtn ebtn-text" data-tm-play title="Erst Jetzt, dann Danach abspielen, mit
-              Metronom (betonte Schläge höher) und den Anschlägen">▶ Metronom</button></div>
-          <div class="tm-lanes">${laneHtml('Jetzt', oldBars, chords, step, scale)}${
-            laneHtml('Danach', newBars, chords, step, scale)}</div>
+              Metronom (betonte Zählzeiten höher) und den Anschlägen">▶ Metronom</button></div>
+          <div class="tm-lanes">${laneHtml('Jetzt', oldBars, lines, scale, base)}${
+            laneHtml('Danach', newBars, lines, scale, base)}</div>
           ${more > 0 ? `<p class="efield-hint">und ${more} weitere Rhythmen</p>` : ''}`;
     }
 

@@ -280,7 +280,7 @@ export function similarity(a, b) {
  * g-Saite i, b-Saite m, e-Saite a), Pausen auf einem Rasterplatz als x.
  * @param {Bar} bar Takt (aus frisch eingelesenen Noten)
  * @param {'strumming'|'picking'} [technique] Technik; ohne Angabe nach der Zahl der Töne je Anschlag
- * @returns {?DerivedPattern} null bei leerem Takt oder Anschlägen außerhalb des Rasters (z. B. Triolen)
+ * @returns {?DerivedPattern} null bei leerem Takt oder Anschlägen außerhalb des Rasters (z. B. Triolennoten)
  */
 export function deriveBar(bar, technique) {
     const voice = bar.voices[0];
@@ -339,6 +339,91 @@ export function deriveBar(bar, technique) {
         }
     }
     return {technique, timeSignature, grid, tokens};
+}
+
+/**
+ * Strumming Pattern eines Takts mit eigener Unterteilung je Zählzeit (nur zum Ansehen, "Metrum umschreiben").
+ * @typedef {Object} BeatPattern
+ * @property {'strumming'} technique Technik
+ * @property {string} timeSignature Taktart
+ * @property {number} grid Raster, fein genug für alle Zählzeiten (z. B. 12 bei 4/4 nur mit Triolen)
+ * @property {string} strokes ein Zeichen je Rasterplatz
+ * @property {string[]} counts Zählzeiten je Rasterplatz (leer: nichts), ternär "1 + +"
+ * @property {{slot: number, span: number}[]} triplets ternär gespielte Zählzeiten: Anfang und Länge in Rasterplätzen
+ */
+
+/**
+ * Woraus die gebräuchlichen Taktarten zusammengesetzt sind (docs/Musiktheorie.md): Zählzeiten je Gruppe. Bei mehreren
+ * Möglichkeiten die erste der Tabelle.
+ * @type {Object<string, number[]>}
+ */
+const METER_GROUPS = {
+    '2/2': [2], '2/4': [2], '3/4': [3], '4/4': [2, 2], '5/4': [3, 2], '6/4': [2, 2, 2], '7/4': [2, 2, 3], '3/8': [3],
+    '5/8': [3, 2], '6/8': [3, 3], '7/8': [2, 2, 3], '9/8': [3, 3, 3], '12/8': [3, 3, 3, 3],
+};
+
+/**
+ * Betonungsmuster einer Taktart: Jede Gruppe (METER_GROUPS) beginnt betont.
+ * @param {string} timeSignature Taktart, z. B. "6/4"
+ * @param {boolean} [threes] 6/4 als 3/4 + 3/4 statt 4/4 + 2/4
+ * @returns {string} je Zählzeit S (Haupt-), M (Nebenbetonung) oder L (unbetont); bei einer ungebräuchlichen Taktart nur
+ *   die 1
+ */
+export function meterAccents(timeSignature, threes = false) {
+    const groups = threes && timeSignature === '6/4' ? [3, 3] : METER_GROUPS[timeSignature] ?? [1];
+    return groups.map((size, i) => (i ? 'M' : 'S') + 'L'.repeat(size - 1)).join('');
+}
+
+/** Unterteilungen einer Zählzeit, die gröbsten zuerst, mit den Zählzeiten ('#': die Zahl). @type {[number, string[]][]} */
+const DIVISIONS = [[1, ['#']], [2, ['#', '+']], [3, ['#', '+', '+']], [4, ['#', 'e', '+', 'a']],
+    [6, ['#', '', '+', '', '+', '']]];
+
+/** Anschlagrichtung je Platz einer Unterteilung; ternär ab, ab, auf wie in 6/8. @type {Object<number, string>} */
+const DIVISION_STROKES = {1: 'd', 2: 'du', 3: 'ddu', 4: 'dudu', 6: 'dududu'};
+
+/**
+ * Pattern eines Takts mit eigener Unterteilung je Zählzeit (BeatPattern): so grob, wie die Anschläge es erlauben. Feinere
+ * Anschläge (32tel) fallen weg. Zählzeiten ohne Unterteilung zählen ternär, wenn es die anderen alle sind.
+ * @param {Bar} bar Takt (aus frisch eingelesenen Noten)
+ * @returns {?BeatPattern} null ohne ternäre Zählzeit oder ohne Anschlag
+ */
+export function beatPattern(bar) {
+    const mb = bar.masterBar;
+    const {timeSignatureNumerator: num, timeSignatureDenominator: den} = mb;
+    const beatTicks = WHOLE_TICKS / den;
+    const near = x => Math.abs(x - Math.round(x)) < 1e-3;
+    const voice = bar.voices[0];
+    const hits = voice ? timeline(voice).filter(e => e.end > e.start && !e.beat.isRest && e.beat.notes.length
+        && !e.beat.notes.every(n => n.isTieDestination)) : [];
+    if (!hits.length) return null;
+    const beats = Array.from({length: num}, (_, i) => {
+        const inside = hits.filter(e => e.start > i * beatTicks - 0.5 && e.start < (i + 1) * beatTicks - 0.5)
+            .map(e => ({at: e.start / beatTicks - i, beat: e.beat}));
+        const division = DIVISIONS.find(([d]) => inside.every(h => near(h.at * d)))?.[0] ?? 4;
+        return {division, hits: inside.filter(h => near(h.at * division))};
+    });
+    const ternary = b => b.division % 3 === 0;
+    if (!beats.some(ternary)) return null;
+    const plain = beats.every(b => b.division === 1 || ternary(b)) ? 3 : 2;
+    for (const b of beats) if (b.division === 1) Object.assign(b, {division: plain, hit: false});
+    const gcd = (a, b) => b ? gcd(b, a % b) : a;
+    const per = beats.reduce((all, b) => all * b.division / gcd(all, b.division), 1);
+    const strokes = Array(num * per).fill('.');
+    const counts = Array(num * per).fill('');
+    const triplets = [];
+    beats.forEach((b, i) => {
+        const labels = DIVISIONS.find(([d]) => d === b.division)[1];
+        labels.forEach((label, k) => {
+            counts[i * per + k * per / b.division] = label === '#' ? String(i + 1) : label;
+        });
+        if (ternary(b) && b.hit !== false) triplets.push({slot: i * per, span: per});
+        for (const {at, beat} of b.hits) {
+            const k = Math.round(at * b.division);
+            const sign = beat.notes.every(n => n.isDead) ? 'x' : DIVISION_STROKES[b.division][k];
+            strokes[i * per + k * per / b.division] = beat.notes.some(n => n.accentuated) ? sign.toUpperCase() : sign;
+        }
+    });
+    return {technique: 'strumming', timeSignature: `${num}/${den}`, grid: den * per, strokes: strokes.join(''), counts, triplets};
 }
 
 /**

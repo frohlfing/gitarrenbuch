@@ -47,7 +47,7 @@ const TAKE_MAX = 2;
  * @property {Set<number>} bars Takte (Index)
  * @property {Pattern} pattern Strumming Pattern (strokes: ein Zeichen je Rasterplatz)
  * @property {boolean} derived false: In der Quellspur hat keiner dieser Takte Anschläge
- * @property {boolean} simplified In einigen Takten lagen Anschläge neben dem Sechzehntelraster (32tel, Triolen); sie
+ * @property {boolean} simplified In einigen Takten lagen Anschläge neben dem Sechzehntelraster (32tel, Triolennoten); sie
  *   sind weggelassen (simplifiedBar())
  * @property {string[]} [chords] Akkordfolgen seiner Takte, wenn nach Akkorden geteilt (barChords()), z. B.
  *   ["C, G/B auf 3"]
@@ -83,7 +83,7 @@ const SIXTEENTH_TICKS = WHOLE_TICKS / 16;
 
 /**
  * Rhythmus eines Takts, wenn deriveBar() keinen findet, weil Anschläge neben dem Sechzehntelraster liegen (32tel,
- * Triolen, Verzierungen): Nur die Anschläge auf Sechzehnteln zählen, die anderen fallen ungefragt weg. Nur gedämpfte
+ * Triolennoten, Verzierungen): Nur die Anschläge auf Sechzehnteln zählen, die anderen fallen ungefragt weg. Nur gedämpfte
  * Töne ergeben x, sonst d (die Richtung rechnet strumDirections()).
  * @param {import('../../../types/alphatab').model.Bar} bar Takt
  * @param {string} timeSignature Taktart
@@ -107,12 +107,14 @@ function simplifiedBar(bar, timeSignature) {
 }
 
 /**
- * Ob eine Taktart Dreiergruppen hat (6/8, 9/8, 12/8, 6/4 …: Schläge zu je drei Zählzeiten).
+ * Ob eine Taktart immer aus mehreren Dreiergruppen besteht (6/8, 9/8, 12/8). 6/4 nicht: Es geht auch als 4/4 + 2/4,
+ * und beim Anschlag pendelt die Hand wie bei 4/4 und 3/4.
  * @param {number} num Zähler
+ * @param {number} den Nenner
  * @returns {boolean}
  */
-export function groupsOfThree(num) {
-    return num > 3 && num % 3 === 0;
+export function groupsOfThree(num, den) {
+    return den >= 8 && num > 3 && num % 3 === 0;
 }
 
 /**
@@ -133,11 +135,11 @@ export function strumDirections(tokens, grid, timeSignature) {
     const slot = WHOLE_TICKS / grid;
     const count = WHOLE_TICKS / den;
     // Feiner als das Pendel: bei Dreiergruppen neben den Zählzeiten, sonst neben Zählzeit und "+".
-    const coarse = groupsOfThree(num) ? count : count / 2;
+    const coarse = groupsOfThree(num, den) ? count : count / 2;
     const fine = tokens.some((t, i) => hit(t) && (i * slot) % coarse !== 0);
     const down = i => {
         const at = i * slot;
-        if (groupsOfThree(num)) return at % count === 0 && (fine || (at / count) % 3 !== 2);
+        if (groupsOfThree(num, den)) return at % count === 0 && (fine || (at / count) % 3 !== 2);
         const pulse = fine ? count / 2 : count;
         return at % pulse === 0;
     };
@@ -389,16 +391,40 @@ export function splitByChords(rows, score, events) {
     return sortRows(split);
 }
 
+/** Ab mehr als diesem Anteil vereinfachter Takte empfiehlt der Dialog, vorher das Metrum umzuschreiben. */
+const SIMPLIFIED_MAX = 0.1;
+
+/**
+ * Takte einer Spur, deren Rhythmus vereinfacht wird (simplifiedBar()), mit dem Grund.
+ * @param {Score} score Noten
+ * @param {number} index Spur
+ * @returns {Map<number, Set<string>>} Takt → Gründe ("Triolennoten", "Schläge kürzer als Sechzehntel")
+ */
+function simplifiedReasons(score, index) {
+    const reasons = new Map();
+    for (const bar of score.tracks[index].staves[0].bars) {
+        if (deriveBar(bar, 'strumming')) continue;
+        const dropped = timeline(bar.voices[0]).filter(e => e.end > e.start && e.beat.notes.length && !e.beat.isRest
+            && !e.beat.notes.every(n => n.isTieDestination) && e.start % SIXTEENTH_TICKS !== 0);
+        if (dropped.length) {
+            reasons.set(bar.index, new Set(dropped.map(e => e.beat.hasTuplet ? 'Triolennoten'
+                : 'Schläge kürzer als Sechzehntel')));
+        }
+    }
+    return reasons;
+}
+
 /**
  * Beschreibung eines Rhythmus als HTML; ist er vereinfacht, steht "vereinfacht" fett dabei: bei einer Gruppe vor der
  * Klammer ("Solo, vereinfacht (2 von 16 Takten)"), sonst am Ende.
  * @param {string} text Rhythmushinweis (rhythmHint())
  * @param {boolean} simplified ob Anschläge weggelassen wurden
+ * @param {string} reason warum (Tooltip)
  * @returns {string} HTML
  */
-function hintHtml(text, simplified) {
+function hintHtml(text, simplified, reason) {
     if (!simplified) return escapeHtml(text);
-    const mark = '<strong>vereinfacht</strong>';
+    const mark = `<strong title="${escapeHtml(reason)}">vereinfacht</strong>`;
     const one = /^([^,(]+) (\(\d+ von \d+ Takten\))$/.exec(text);
     return one ? `${escapeHtml(one[1])}, ${mark} ${escapeHtml(one[2])}` : `${escapeHtml(text)}, ${mark}`;
 }
@@ -575,6 +601,9 @@ export class RhythmDialog {
         /** Rhythmen. @type {RhythmRow[]} */
         this.rows = analyzeRhythm(this.score, index);
 
+        /** Vereinfachte Takte mit Grund (simplifiedReasons()). @type {Map<number, Set<string>>} */
+        this.simplified = simplifiedReasons(this.score, index);
+
         /** Dialog. @type {?HTMLElement} */
         this.box = null;
 
@@ -592,6 +621,33 @@ export class RhythmDialog {
     }
 
     /**
+     * Warum der Rhythmus in Takten vereinfacht ist.
+     * @param {number[]} bars Takte
+     * @returns {string} z. B. "Weggelassen: Anschläge neben dem Sechzehntelraster (Triolennoten) in 81 Takten"; leer, wenn nichts vereinfacht ist
+     */
+    simplifiedReason(bars) {
+        const hit = bars.filter(i => this.simplified.has(i));
+        if (!hit.length) return '';
+        const names = [...new Set(hit.flatMap(i => [...this.simplified.get(i)]))].join(' und ');
+        return `Weggelassen: Anschläge neben dem Sechzehntelraster (${names}) in ${hit.length} ${hit.length === 1 ? 'Takt'
+            : 'Takten'}`;
+    }
+
+    /**
+     * Warnung, dass der Rhythmus vereinfacht ist; bei vielen Takten mit der Empfehlung, vorher das Metrum umzuschreiben.
+     * @returns {string} HTML; leer, wenn nichts vereinfacht ist
+     */
+    simplifiedHtml() {
+        const n = this.simplified.size;
+        if (!n) return '';
+        const total = this.score.masterBars.length;
+        const names = [...new Set([...this.simplified.values()].flatMap(r => [...r]))].join(', ');
+        return `<div class="rh-simplified">${svgIcon('warning')}<span>Der Rhythmus ist in ${n} von ${total} Takten vereinfacht (${
+            escapeHtml(names)}).${n > total * SIMPLIFIED_MAX ? ' <strong>Empfohlen: Vorher das Metrum umschreiben.</strong>' : ''
+        }</span></div>`;
+    }
+
+    /**
      * Öffnet den Dialog über dem Dialog "Spuren" (Schließen zeigt ihn wieder).
      * @returns {void}
      */
@@ -604,6 +660,7 @@ export class RhythmDialog {
             : !synced ? 'Die Audiospur ist noch nicht mit den Noten synchronisiert.' : '';
         const html = `
             <h2>Rhythmus ableiten aus „${escapeHtml(trackName(this.score.tracks[this.index]))}“</h2>
+            ${this.simplifiedHtml()}
             <div class="rh-tools">
                 <button type="button" class="ebtn ebtn-text" id="rhMerge">Ähnliche zusammenfassen</button>
                 <button type="button" class="ebtn" id="rhReset" disabled title="Rhythmen anzeigen, wie sie in der Spur stehen" aria-label="Rhythmen anzeigen, wie sie in der Spur stehen">${svgIcon('reload')}</button>
@@ -771,7 +828,7 @@ export class RhythmDialog {
           <span class="efield-hint rh-bars">${n} ${n === 1 ? 'Takt' : 'Takte'}${
                 row.derived ? '' : ', in der Spur ohne Anschläge'}</span></div>
         <p class="rh-hint rh-where">${hintHtml(rhythmHint(this.score, row.bars, this.events, main, s?.bars ?? null),
-                row.simplified)}</p>
+                row.simplified, this.simplifiedReason([...row.bars]))}</p>
         <div class="rh-edit">
           ${patternGridHtml(row.pattern, true, false, this.chordLines(row))}
           <input type="text" data-rh-strokes="${k}" value="${escapeHtml(row.pattern.strokes)}" spellcheck="false"
@@ -913,7 +970,7 @@ export class RhythmDialog {
         const message = (target === null ? `Spur „${name}“ als erste Spur angelegt` : `Spur „${name}“ überschrieben`)
             + ', sie trägt jetzt die Akkorde.'
             + (result.gripless.length ? ` Ohne Griff (Pausen): ${result.gripless.join(', ')}.` : '');
-        if (lost) ed.toast(`${message}\n• ${lost} abgeleitete Akkorde ohne Schlag (Triole oder Vorschlag an der Stelle).`,
+        if (lost) ed.toast(`${message}\n• ${lost} abgeleitete Akkorde ohne Schlag (Triolennote oder Vorschlag an der Stelle).`,
             {warn: true});
         else ed.toast(message);
     }

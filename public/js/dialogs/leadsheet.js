@@ -8,7 +8,7 @@
  */
 
 import * as edit from '../lib/notation.js';
-import {hasStrings, isWip, parseScore, trackName} from '../lib/notation.js';
+import {hasStrings, markedTrackName, parseScore, trackName} from '../lib/notation.js';
 import {sectionGroup, sections, tabTrack} from '../lib/sheetmodel.js';
 import {
     barCellHtml,
@@ -29,7 +29,7 @@ import {
     SheetTabs
 } from '../ui/sheetview.js';
 import {formatStep, parseStep, patternError, patternTokens, slotCount, withAccent} from '../lib/patterns.js';
-import {coverUrl, loadChordCatalog, WIP_MARK} from '../lib/api.js';
+import {coverUrl, loadChordCatalog} from '../lib/api.js';
 import {buildTextModel} from '../lib/textmodel.js';
 import {chordDiagramSvg} from '../ui/chorddiagram.js';
 import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
@@ -61,12 +61,11 @@ const STROKE_CYCLE = ['.', 'd', 'u', 'x'];
  * Spuren mit Saiten (für Tabs und Patterns).
  * @param {Score} score Noten
  * @param {boolean} [six] nur mit sechs Saiten (Patterns)
- * @param {boolean} [wip] auch Baustellen
  * @returns {import('../../../types/alphatab').model.Track[]}
  */
-function stringedTracks(score, six = false, wip = true) {
+function stringedTracks(score, six = false) {
     return score.tracks.filter(t => hasStrings(t.staves[0]) && (six ? t.staves[0].tuning.length === 6
-        : t.staves[0].tuning.length > 0) && (wip || !isWip(t)));
+        : t.staves[0].tuning.length > 0));
 }
 
 /**
@@ -316,8 +315,7 @@ export class LeadsheetTab {
                         ${number('tabFrom', tab.from, 'Erster Takt')}<span>–</span>${number('tabTo', tab.to, 'Letzter Takt')}
                     <select data-ls="tabTrack" data-ls-index="${k}" aria-label="Spur">
                         ${tracks.map(t => `<option value="${escapeHtml(t.name)}"${t.name === tab.track ? ' selected' : ''}>
-                        ${escapeHtml(isWip(t) ? `${trackName(t)} ${WIP_MARK} (Baustelle, nicht auf dem Blatt)`
-                            : trackName(t))}</option>`).join('')}
+                        ${escapeHtml(markedTrackName(t))}</option>`).join('')}
                         ${known ? '' : `<option value="${escapeHtml(tab.track)}" selected>${escapeHtml(tab.track || '–')} (fehlt)
                         </option>`}
                     </select>
@@ -458,7 +456,7 @@ export class LeadsheetTab {
         const top = scroller.scrollTop;
         const song = findSong(ed.player.slug);
         const parts = generateLeadsheet(ed.alphaTab, ed.score, sheet, this.chordCatalog,
-            {title: song?.title ?? '', artist: song?.artist ?? '', slug: ed.player.slug,
+            {title: song?.title ?? '', artist: song?.artist ?? '', slug: ed.player.slug, wip: Boolean(song?.wip),
                 cover: song?.files.includes('cover') ? coverUrl(song) : ''});
         const run = this.previewRun = (this.previewRun ?? 0) + 1;
         // Gesetzt wird unsichtbar neben der Seite, gleich breit, und erst das fertige Blatt kommt in die Vorschau:
@@ -887,7 +885,7 @@ export class LeadsheetTab {
         const from = Math.min(last ? last.to + 1 : 0, score.masterBars.length - 1);
         // Gesangsspuren sind in Guitar-Pro-Dateien oft "Gitarren" mit Saiten; als Tab taugen sie nicht.
         const vocal = t => /voc|voice|gesang|stimme|sing/i.test(t.name);
-        const name = last?.track ?? stringedTracks(score, false, false).find(t => !vocal(t))?.name
+        const name = last?.track ?? stringedTracks(score).find(t => !vocal(t))?.name
             ?? tabTrack(score, '')?.name ?? '';
         const label = sections(score).find(s => s.from === from)?.name ?? '';
         this.change(sheet => {

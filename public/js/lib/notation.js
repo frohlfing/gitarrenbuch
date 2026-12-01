@@ -212,7 +212,7 @@ export function markWip(score, names) {
  * @param {?Track} [track] Spur
  * @returns {boolean}
  */
-export function isWip(track) {
+function isWip(track) {
     return !!track && WIP_TRACKS.has(track);
 }
 
@@ -1296,11 +1296,13 @@ function cleanImportedScore(alphaTab, score, chordCatalog) {
  * der Server aus der Originaldatei, ihre Sync-Punkte stehen im alphaTex.
  * @param {File} file Guitar-Pro-Datei (GP3 bis GP8)
  * @returns {Promise<{meta: Object<string, string>, tex: string, loss: ?ScoreLoss, changes:
- *   import('./conflicts.js').Change[], lyrics: import('./conflicts.js').LeftoverLyrics[]}>} Angaben (title, artist, die
+ *   import('./conflicts.js').Change[], lyrics: import('./conflicts.js').LeftoverLyrics[], shortBeats:
+ *   ?{name: string, wip: {reason: string, tracks: string[]}}}>} Angaben (title, artist, die
  *   Felder aus INFO_FIELDS, notes;
  *   leere Texte, wenn die Datei sie nicht enthält), Noten als alphaTex, was beim Umwandeln verloren ging (null:
  *   nichts),
- *   was der Konfliktlöser geändert hat und nicht übernommener Liedtext (für Chord-Dateien im Upload-Ordner)
+ *   was der Konfliktlöser geändert hat, nicht übernommener Liedtext (für Chord-Dateien im Upload-Ordner) und zu kurze
+ *   Schläge (64tel …, die der Editor nicht unterstützt) mit Name und Baustelle der Spuren (null: keine)
  * @throws {Error} wenn die Datei nicht lesbar ist oder alphaTab das Ergebnis nicht lesen kann
  */
 export async function readGpFile(file) {
@@ -1324,9 +1326,16 @@ export async function readGpFile(file) {
     const chordCatalog = await loadChordCatalogOrEmpty();
     cleanImportedScore(alphaTab, score, chordCatalog);
     const resolved = resolveConflicts(alphaTab, writeScore(alphaTab, score), chordCatalog);
+    const result = parseScore(alphaTab, resolved.tex);
+    const short = tracksWithShortBeats(result);
     return {
         meta, changes: resolved.changes, lyrics: resolved.lyrics,
-        ...exportScore(alphaTab, parseScore(alphaTab, resolved.tex))
+        // Der Grund einer Baustelle ist auf dem Server auf 500 Zeichen begrenzt.
+        shortBeats: short.length ? {
+            name: shortBeatsName(short),
+            wip: {reason: describeShortBeats(short).slice(0, 500), tracks: short.map(t => t.name)},
+        } : null,
+        ...exportScore(alphaTab, result)
     };
 }
 
@@ -1643,7 +1652,7 @@ export function setDots(beat, dots) {
 }
 
 /**
- * Schaltet die Triole um (drei Schläge in der Zeit von zweien).
+ * Schaltet die Triolennote um (drei davon in der Zeit von zweien).
  * @param {Beat} beat Schlag
  * @returns {void}
  */
@@ -1652,7 +1661,7 @@ export function toggleTriplet(beat) {
 }
 
 /**
- * Ob ein Schlag eine Triole ist (drei Schläge in der Zeit von zweien).
+ * Ob ein Schlag eine Triolennote ist (drei davon in der Zeit von zweien).
  * @param {Beat} beat Schlag
  * @returns {boolean}
  */
@@ -1661,9 +1670,9 @@ export function isTriplet(beat) {
 }
 
 /**
- * Macht einen Schlag zur Triole oder nimmt die Triole weg.
+ * Macht einen Schlag zur Triolennote oder wieder zur normalen Note.
  * @param {Beat} beat Schlag
- * @param {boolean} on Triole an
+ * @param {boolean} on Triolennote an
  * @returns {void}
  */
 export function setTriplet(beat, on) {
@@ -1823,7 +1832,7 @@ const BRUSH_NOTE_PROPS = ['string', 'fret', 'isDead', 'isGhost', 'isTieDestinati
  * @typedef {Object} BrushNotes
  * @property {number} duration Notenwert
  * @property {number} dots Punkte
- * @property {boolean} triplet Triole
+ * @property {boolean} triplet Triolennote
  * @property {Object<string, *>[]} notes je Note die Werte aus BRUSH_NOTE_PROPS, dazu bend ([Stelle, Wert][] oder null)
  */
 
@@ -3268,7 +3277,7 @@ export const WHOLE_TICKS = 3840;
 const MIN_TICKS = WHOLE_TICKS / 32;
 
 /**
- * Länge eines Schlags in MIDI-Ticks, aus Notenwert, Punktierung und Triole berechnet. playbackDuration taugt hier
+ * Länge eines Schlags in MIDI-Ticks, aus Notenwert, Punktierung und Triolennote berechnet. playbackDuration taugt hier
  * nicht: moveContent() teilt Schläge, und neue Schläge haben sie erst nach dem Neueinlesen.
  * @param {Beat} beat Schlag
  * @returns {number} 0 für Vorschläge (sie liegen vor dem Schlag und zählen nicht)
@@ -3280,6 +3289,47 @@ export function beatTicks(beat) {
     else if (beat.dots === 2) ticks *= 1.75;
     if (beat.hasTuplet) ticks = ticks * beat.tupletDenominator / beat.tupletNumerator;
     return ticks;
+}
+
+/**
+ * Notenwerte einer Spur, die kürzer sind als eine Zweiunddreißigstel (64tel, 128tel …) und die der Editor nicht
+ * unterstützt; Vorschläge zählen nicht.
+ * @param {Track} track Spur
+ * @returns {number[]} Notenwerte (64, 128 …), die längsten zuerst; leer ohne
+ */
+function shortDurations(track) {
+    const beats = track.staves.flatMap(s => s.bars).flatMap(b => b.voices).filter(v => !v.isEmpty).flatMap(v => v.beats);
+    return [...new Set(beats.filter(b => !b.graceType && b.duration > DURATIONS.at(-1)).map(b => b.duration))]
+        .sort((x, y) => x - y);
+}
+
+/**
+ * Spuren mit Schlägen, die kürzer sind als eine Zweiunddreißigstel (shortDurations()).
+ * @param {Score} score Noten
+ * @returns {Track[]}
+ */
+export function tracksWithShortBeats(score) {
+    return score.tracks.filter(track => shortDurations(track).length);
+}
+
+/**
+ * Nennt die zu kurzen Schläge von Spuren (shortDurations()).
+ * @param {Track[]} tracks Spuren, mindestens eine mit solchen Schlägen
+ * @returns {string} z. B. "64tel-Schläge" oder "64tel- und 128tel-Schläge"
+ */
+export function shortBeatsName(tracks) {
+    const names = [...new Set(tracks.flatMap(shortDurations))].sort((x, y) => x - y).map(d => `${d}tel-`);
+    return `${[names.slice(0, -1).join(', '), names.at(-1)].filter(Boolean).join(' und ')}Schläge`;
+}
+
+/**
+ * Beschreibt, welche Spuren zu kurze Schläge enthalten (tracksWithShortBeats()).
+ * @param {Track[]} tracks Spuren, mindestens eine
+ * @returns {string} z. B. "Spur „Voice“ beinhaltet noch 64tel-Schläge"
+ */
+function describeShortBeats(tracks) {
+    const names = tracks.map(t => `„${trackName(t)}“`).join(', ');
+    return `${tracks.length === 1 ? `Spur ${names} beinhaltet` : `Spuren ${names} beinhalten`} noch ${shortBeatsName(tracks)}`;
 }
 
 /**
@@ -3364,7 +3414,7 @@ export function barLengthProblems(score) {
 /**
  * Zerlegt eine Länge in darstellbare Notenwerte (auch punktiert), die längsten zuerst.
  * @param {number} ticks Länge in MIDI-Ticks
- * @returns {?{duration: number, dots: number}[]} null, wenn es nicht aufgeht (z. B. Triolenteile)
+ * @returns {?{duration: number, dots: number}[]} null, wenn es nicht aufgeht (z. B. Triolennoten)
  */
 export function splitTicks(ticks) {
     if (ticks <= 0 || ticks % MIN_TICKS) return null;
@@ -3392,7 +3442,7 @@ export function splitTicks(ticks) {
  * @param {Beat} beat Schlag in der ersten Stimme
  * @param {number} at Stelle in Ticks ab Anfang des Schlags (zwischen 0 und seiner Länge)
  * @returns {?Beat} der Schlag, der an der Stelle beginnt; null, wenn sich der Schlag dort nicht teilen lässt
- *   (Triole, Vorschlag oder eine Länge, die keine Notenwerte ergibt)
+ *   (Triolennote, Vorschlag oder eine Länge, die keine Notenwerte ergibt)
  */
 export function splitBeat(alphaTab, beat, at) {
     if (beat.hasTuplet || beat.graceType) return null;
@@ -3410,7 +3460,7 @@ export function splitBeat(alphaTab, beat, at) {
  * einer Pause Pausen). Effekte, die zum nächsten Schlag führen (Slide, Hammer-on/Pull-off), wandern ans Ende. Die
  * neuen Schläge stehen noch in keiner Stimme.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
- * @param {Beat} beat Schlag (ohne Triole)
+ * @param {Beat} beat Schlag (keine Triolennote)
  * @param {{duration: number, dots: number}[]} parts Notenwerte, mindestens einer
  * @returns {Beat[]} die Kette, beginnend mit dem Schlag
  */
@@ -3689,7 +3739,7 @@ export function duplicateTrack(parse, tex, score, index, at = index + 1) {
  * @param {number} index Spur, aus der die Melodie kommt
  * @param {?number} [target] Spur, die überschrieben wird (auch die Quellspur selbst); null für eine neue
  * @returns {?{notes: number, bars: number}} Melodietöne und Takte, deren Pausen nicht zusammengefasst werden konnten
- *   (Triolen, Vorschläge: dort bleiben sie, wie sie sind); null ohne Text
+ *   (Triolennoten, Vorschläge: dort bleiben sie, wie sie sind); null ohne Text
  */
 export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = null) {
     const text = lyricsTrack(score);
@@ -3746,11 +3796,11 @@ export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = n
 
 /**
  * Fasst in einer Stimme aufeinanderfolgende Pausen zu möglichst wenigen Notenwerten zusammen (splitTicks()). Schläge
- * mit Tönen bleiben, wie sie sind (dieselben Objekte, gleiche Dauer und gleicher Anfang). Triolen und Vorschläge
+ * mit Tönen bleiben, wie sie sind (dieselben Objekte, gleiche Dauer und gleicher Anfang). Triolennoten und Vorschläge
  * bleiben ebenfalls, wie sie sind.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Voice} voice Stimme, wird geändert
- * @returns {boolean} ob zusammengefasst wurde (false: Triole oder Vorschlag im Takt)
+ * @returns {boolean} ob zusammengefasst wurde (false: Triolennote oder Vorschlag im Takt)
  */
 function mergeRests(alphaTab, voice) {
     if (voice.beats.some(b => b.hasTuplet || b.graceType)) return false;

@@ -837,7 +837,7 @@ export class NoteEditor {
         this.selection = null;
 
         /**
-         * Ausgewählte Schläge einer Spur (Umschalt+←/→), für Notenwert, Punktierung und Triole; null ohne Auswahl. Der
+         * Ausgewählte Schläge einer Spur (Umschalt+←/→), für Notenwert, Punktierung und Triolennote; null ohne Auswahl. Der
          * Anker ist der Schlag, an dem die Auswahl begann, der andere Rand der Cursor.
          * @type {?{track: number, anchor: {bar: number, beat: number}, from: {bar: number, beat: number},
          *   to: {bar: number, beat: number}}}
@@ -1243,7 +1243,7 @@ export class NoteEditor {
     }
 
     /**
-     * Werkzeugleiste: Speichern, Rückgängig, Wiederholen | Dauer | Punktierung, Triole, Pause,
+     * Werkzeugleiste: Speichern, Rückgängig, Wiederholen | Dauer | Punktierung, Triolennote, Pause,
      * Haltebogen | Schlag und Takt einfügen und löschen | Hilfe, Schließen.
      * @returns {string} HTML
      */
@@ -1330,7 +1330,7 @@ export class NoteEditor {
 
     /**
      * Linkes Panel "Am Cursor" (wie die Palette in Guitar Pro links), alles, was den Schlag bzw. die Note betrifft:
-     * oben "Note" (Notenwert, Triole, Pause; darunter Punktierung und Haltebogen), Tonhöhe, Anschlag, Effekt, Schläge
+     * oben "Note" (Notenwert, Triolennote, Pause; darunter Punktierung und Haltebogen), Tonhöhe, Anschlag, Effekt, Schläge
      * und Takte einfügen/löschen, Taktart und Tempo (ab dem Takt am Cursor), Abschnitt, Akkord, Text über dem Schlag,
      * zuletzt die Silbe. Die Leiste enthält, was am ganzen Song
      * hängt (Tonart, Shuffle, Capo, Tuning), dazu Speichern, Rückgängig, Hilfe, ✕.
@@ -1344,7 +1344,7 @@ export class NoteEditor {
       <div class="edit-panel-body">
         <h4>Note</h4>
         <div class="etools" role="group" aria-label="Dauer">${durations}
-          ${todoButton('3', 'Triole (/)', '', 'triplet')}
+          ${todoButton('3', 'Triolennote (/)', '', 'triplet')}
           ${todoButton(glyph(GLYPHS.restQuarter, true), 'Pause (R)', 'ebtn-note', 'rest')}
         </div>
         <div class="etools">
@@ -1949,8 +1949,8 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     /**
      * Ändert den Schlag am Cursor oder, wenn Schläge ausgewählt sind (Umschalt+←/→), alle ausgewählten.
      * @param {function(Beat): *} fn Änderung eines Schlags
-     * @param {boolean} [byCursor] fn schaltet um (Punkt, Triole): Dann entscheidet der Schlag am Cursor, und alle
-     *   bekommen danach dieselbe Punktierung und Triole wie er, statt einzeln umzuschalten
+     * @param {boolean} [byCursor] fn schaltet um (Punkt, Triolennote): Dann entscheidet der Schlag am Cursor, und alle
+     *   bekommen danach dieselbe Punktierung und Triolennote wie er, statt einzeln umzuschalten
      * @returns {void}
      */
     changeBeats(fn, byCursor = false) {
@@ -2285,7 +2285,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                         const target = this.contentBeatAt(kind, staff, mb.index, tick - mb.start, Boolean(value));
                         if (!target && value) {
                             throw brushConflict(`Abgebrochen: In Takt ${mb.index + 1} lässt sich für ${label} „${value}“ kein Schlag `
-                                + 'teilen (Triole oder Vorschlag).');
+                                + 'teilen (Triolennote oder Vorschlag).');
                         }
                         if (target && kind === 'chords') this.setChordName(target, value);
                         if (target && kind === 'lyrics') this.setSyllableOn(target, value);
@@ -2511,7 +2511,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * Akkordspur stehen.
      * @param {Beat} beat Schlag am Cursor
      * @param {boolean} [create] zum Setzen eines Akkords
-     * @returns {?Beat} null nur mit create, wenn sich dort kein Schlag teilen lässt (Triole, Vorschlag)
+     * @returns {?Beat} null nur mit create, wenn sich dort kein Schlag teilen lässt (Triolennote, Vorschlag)
      */
     chordBeat(beat, create = false) {
         return this.contentBeat('chords', beat, create);
@@ -2521,7 +2521,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * Schlag, an dem die Silbe für den Schlag am Cursor steht: wie chordBeat(), nur in der Textspur.
      * @param {Beat} beat Schlag am Cursor
      * @param {boolean} [create] zum Setzen einer Silbe
-     * @returns {?Beat} null nur mit create, wenn sich dort kein Schlag teilen lässt (Triole, Vorschlag)
+     * @returns {?Beat} null nur mit create, wenn sich dort kein Schlag teilen lässt (Triolennote, Vorschlag)
      */
     syllableBeat(beat, create = false) {
         return this.contentBeat('lyrics', beat, create);
@@ -2698,7 +2698,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     setChordAt(beat, name) {
         const target = this.chordBeat(beat, true);
         if (target) this.setChordName(target, name);
-        else this.toast('Hier kann die Akkordspur keinen Akkord tragen (Triole oder Vorschlag an dieser Stelle).');
+        else this.toast('Hier kann die Akkordspur keinen Akkord tragen (Triolennote oder Vorschlag an dieser Stelle).');
     }
 
     /**
@@ -2711,7 +2711,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     setSyllableAt(beat, syllable) {
         const target = this.syllableBeat(beat, Boolean(syllable));
         if (!target) {
-            if (syllable) this.toast('Hier kann die Textspur keine Silbe tragen (Triole oder Vorschlag an dieser Stelle).');
+            if (syllable) this.toast('Hier kann die Textspur keine Silbe tragen (Triolennote oder Vorschlag an dieser Stelle).');
             return;
         }
         this.setSyllableOn(target, syllable);
@@ -2831,7 +2831,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             for (let i = chain.length - 1; i > 0; i--) moveSyllable(chain[i - 1], chain[i]);
             const target = this.syllableBeat(beat, true);
             if (!target) {
-                this.toast('Hier kann die Textspur keine Silbe tragen (Triole oder Vorschlag an dieser Stelle).');
+                this.toast('Hier kann die Textspur keine Silbe tragen (Triolennote oder Vorschlag an dieser Stelle).');
                 return;
             }
             moveSyllable(from, target);
@@ -3055,7 +3055,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * @param {Track} track Spur, die die Akkorde bekommt
      * @param {{tick: number, name: string}[]} chords Akkordwechsel (Ticks in Notenreihenfolge)
      * @param {Map<string, string>} grips Griff je Name ("" für keinen)
-     * @returns {number} Akkorde ohne Schlag (Triole oder Vorschlag an der Stelle)
+     * @returns {number} Akkorde ohne Schlag (Triolennote oder Vorschlag an der Stelle)
      */
     placeSongChords(score, track, chords, grips) {
         for (const t of score.tracks) for (const st of t.staves) {
@@ -3079,7 +3079,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * @param {import('../../../types/alphatab').model.Staff} staff Notensystem
      * @param {import('../../../types/alphatab').model.MasterBar} mb Takt
      * @param {number} offset Ticks ab Taktanfang
-     * @returns {?Beat} null, wenn sich dort nicht teilen lässt (Triole, Vorschlag)
+     * @returns {?Beat} null, wenn sich dort nicht teilen lässt (Triolennote, Vorschlag)
      */
     beatAtTick(staff, mb, offset) {
         const voice = staff.bars[mb.index]?.voices[0];
@@ -3759,7 +3759,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
 
     /**
      * Zeigt den Stand: Statuszeile ("Takt zu lang/kurz" für den Takt am Cursor, sonst leer), gedrückte Dauer,
-     * Punktierung, Triole, Pause, Haltebogen und die Effekte der Note bzw. des Schlags am Cursor im linken Panel,
+     * Punktierung, Triolennote, Pause, Haltebogen und die Effekte der Note bzw. des Schlags am Cursor im linken Panel,
      * Felder im Reiter "Schlag", Knöpfe für Rückgängig/Wiederholen/Speichern (Speichern nur bei ungespeicherten
      * Änderungen aktiv, dann hervorgehoben).
      * @returns {void}
@@ -4189,7 +4189,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const shuffleButton = toolbar.querySelector('[data-cmd="tripletFeel"]');
         shuffleButton.innerHTML = svgIcon(shuffle ? 'feelShuffle' : 'feelStraight', 52, 60);
         shuffleButton.setAttribute('aria-pressed', String(shuffle));
-        shuffleButton.title = shuffle ? 'Shuffle: Achtel als Triolen (Viertel + Achtel); Klick schaltet aus (Strg+/)'
+        shuffleButton.title = shuffle ? 'Shuffle: zwei Achtel als Triolenviertel + Triolenachtel; Klick schaltet aus (Strg+/)'
             : 'Kein Shuffle: Achtel gerade; Klick schaltet Shuffle ein (Strg+/)';
         // Capo und Tuning nur als Anzeige wie im Kopf des Players (fett: Capo und abweichende Saiten); geändert wird im
         // Dialog.

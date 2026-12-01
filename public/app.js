@@ -117,7 +117,7 @@ async function downloadGpFile(song) {
  * @returns {Promise<void>}
  */
 async function printLeadsheetOf(song) {
-    const head = {title: song.title, artist: song.artist, slug: song.slug,
+    const head = {title: song.title, artist: song.artist, slug: song.slug, wip: Boolean(song.wip),
         cover: song.files.includes('cover') ? coverUrl(song) : ''};
     // Beide Module laden gleichzeitig; erst danach wird gewartet.
     const loadingNotation = import('./js/lib/notation.js');

@@ -1,16 +1,14 @@
 # Musiktheorie
 
-Grundlagen für die Akkorde im Gitarrenbuch. Die Tabellen sind die Vorlage dafür, wie `parseChord()` (`js/lib/chordtheory.js`)
-einen Akkordnamen in Töne zerlegt; `findGrips()` (`js/lib/chordgrips.js`) sucht dafür Griffe, `nameGrip()` und `nameChord()`
-benennen die Töne eines Griffs, `suggestChordNames()` schlägt beim Tippen Namen vor. 
+---
 
-Alle Beispiele stehen mit dem Grundton C.
-
-## Akkordaufbau
+## Akkorde
 
 Ein Akkord entsteht durch **Terzschichtung**: Über den Grundton (1) kommt eine Terz, darüber eine weitere und so fort.
 Eine große Terz hat vier Halbtöne, eine kleine drei. Der Name sagt, welche Töne zu den Terzen dazukommen und welche
 verändert werden.
+
+Alle Beispiele stehen mit dem Grundton C.
 
 ### Intervalle
 
@@ -44,7 +42,7 @@ Drei Töne: Grundton, Terz, Quinte. Es gibt vier Dreiklänge, je nach Terz und Q
 
 | Akkord                       | Intervall | Töne in C | Akkordname für C | Anmerkung                                                            |
 |------------------------------|-----------|-----------|------------------|----------------------------------------------------------------------|
-| Dur                          | 1, 3, 5   | C E G     | C                | Hat die gro0e Terz. Ohne Zusatz im Namen ist ein Akkord Dur.         |
+| Dur                          | 1, 3, 5   | C E G     | C                | Hat die große Terz. Ohne Zusatz im Namen ist ein Akkord Dur.         |
 | Moll                         | 1, b3, 5  | C Eb G    | Cm               | Hat die kleine Terz. Das `m` steht immer direkt hinter dem Grundton. |
 | Vermindert (dim, diminished) | 1, b3, b5 | C Eb Gb   | Cdim (auch C°)   | Besteht aus zwei kleinen Terzen. Wird selten gespielt.               |
 | Übermäßig (aug, augmented)   | 1, 3, #5  | C E G#    | Caug             | Besteht aus zwei großen Terzen. Tonleiterfremd!                      |
@@ -75,7 +73,7 @@ Der Akkord hat keine Terz und ist deshalb weder Dur noch Moll.
 | Sus4   | 1, 4 (statt 3), 5 | C F G     | Csus4, Csus      | Terz durch Quarte ersetzt  |
 
 - `Csus` ohne Zahl heißt immer **sus4**.
-- Sus-Akkorde mit Septime stehen im Kapitel „Vierklang“.
+- Sus-Akkorde mit Septime stehen im Kapitel "Vierklang".
 
 ### Vierklang
 
@@ -96,7 +94,7 @@ im Namen (`C7(b5)`) bedeuten dasselbe wie ohne Klammern:
 | Sus2       | 1, 2, 5   | C7sus2                | Cmaj7sus2           | C6sus2 (²)     | –                | Csus2add4 (³)   |
 
 - (¹) Beim verminderten Dreiklang ist der vierte Ton die **verminderte Septime** (bb7, 9 Halbtöne). Sie klingt wie eine
-  Sexte, daher steht `Cdim7` in der Spalte „Sexte“. Der vollverminderte Akkord (`Cdim7`) besteht nur aus kleinen Terzen,
+  Sexte, daher steht `Cdim7` in der Spalte "Sexte". Der vollverminderte Akkord (`Cdim7`) besteht nur aus kleinen Terzen,
   jede seiner vier Umkehrungen ist wieder ein `dim7`; `Cm7b5` heißt "halbvermindert".
 - (²) Theoretischer Name: Er folgt der Formel, wird auf der Gitarre aber kaum gespielt.
 - (³) `Csus4add9` und `Csus2add4` sind derselbe Klang (C D F G); beide kommen nur theoretisch vor.
@@ -232,14 +230,72 @@ Für das Gitarrenbuch genügt es, Namen mit Erweiterung zu **vereinfachen**: `C9
 `C11` und `C13` → `C7`. `simplifyChord()` (`js/lib/chordfile.js`) macht das nur zum Teil (Namen ohne "7" wie `C9`
 fallen auf `C` zurück); diese Regel ist die Vorlage dafür.
 
-## Variante mit Stern (*)
-
-Ein Stern am Ende eines Akkordnamens ("D7*") kennzeichnet in einem Song eine **zweite Griffvariante** desselben Akkords. alphaTab
-kennt zu einem Namen nur einen Griff; braucht ein Song für denselben Akkord einen zweiten (z. B. eine Lage höher), bekommt dessen
-Name einen Stern. Für die Akkordtheorie zählt der Stern nicht: `parseChord()` ignoriert ihn, die Töne und die Prüfung des Griffs
-gelten für den Akkord ohne Stern. Im Katalog steht die Variante als eigener Eintrag ("d7*") mit ihrem Griff, damit ihr Griffbild
-nicht durch den Standardgriff von "D7" ersetzt wird. Der Dialog "Akkord" schlägt keinen Stern vor.
-
-## Quellen
+### Quellen
 
 Zur Kontrolle der Namen und Griffe: <https://www.oolimo.com/de/gitarrenakkorde>.
+
+---
+
+## Taktarten
+
+Was der "Bruch" bei der Angabe der Taktart bedeutet:
+
+- Die obere Zahl ("Zähler") ist die Anzahl der Zählzeiten pro Takt.
+- Die untere Zahl ("Nenner") ist der Notenwert einer Zählzeit.
+
+Beispiel: 3/4 → 3 Viertel
+
+Ein Takt hat zwei oder drei Zählzeiten oder ist aus solchen Takten zusammengesetzt. Daraus ergibt sich die Betonung.
+
+Meistens trifft in der Praxis diese Regel zu:
+
+- Die erste Zählzeit wird stark betont (Hauptbetonung).
+- Ist der Takt zusammengesetzt, wird die erste Zählzeit jeder weiteren Gruppe mittelstark betont (Nebenbetonung).
+- Alle anderen Zählzeiten bleiben unbetont.
+
+Eine Zählzeit ist meist in zwei Teile unterteilt (binär, `1 +`), bei Shuffle und Triolen in drei (ternär, `1 + +`). 
+An der Taktart ändert das nichts: Ein 4/4-Takt mit Triolen bleibt ein 4/4-Takt.
+
+Aufgeführt sind hier die gebräuchlichsten Taktarten.
+
+| Taktart | Zusammengesetzt aus                                       | Betonungsmuster                                           | Beschreibung                                                                                          |
+|---------|-----------------------------------------------------------|-----------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| 2/2     | –                                                         | `S L`                                                     | Alla breve: so lang wie 4/4, aber in 2 Halben gezählt. Für schnelle Stücke (Marsch, Bluegrass).       |
+| 2/4     | –                                                         | `S L`                                                     | Typische Marschmusik ("Links – Rechts"), Polka. Jede Zählzeit wird in 2 Teile unterteilt (`1 + 2 +`). |
+| 3/4     | –                                                         | `S L L`                                                   | Walzer, Balladen (Piano Man). Jede Zählzeit wird in 2 Teile unterteilt (`1 + 2 + 3 +`).               |
+| 4/4     | 2/4 + 2/4                                                 | `S L M L`                                                 | Standard in Pop, Rock, Jazz und Klassik. Unterteilung wie 2/4 (`1 + 2 + 3 + 4 +`).                    |
+| 5/4     | 3/4 + 2/4 oder 2/4 + 3/4                                  | `S L L M L` oder `S L M L L`                              | Treibend oder leicht "stolpernd" (Take Five: 3 + 2).                                                  |
+| 6/4     | 4/4 + 2/4 oder 3/4 + 3/4                                  | `S L M L M L` oder `S L L M L L`                          | Wie 4/4 mit zwei Zählzeiten mehr (Fell on Black Days). In Pop und Rock selten.                        |
+| 7/4     | 4/4 + 3/4 oder 3/4 + 4/4                                  | `S L M L M L L` oder `S L L M L M L`                      | Progressive Rock, Jazz (Money, Solsbury Hill).                                                        |
+| 3/8     | –                                                         | `S L L`                                                   | Wie 3/4, in Achteln notiert, meist schnell (Für Elise im Original). In Pop und Rock selten.           |
+| 5/8     | 3/8 + 2/8 oder 2/8 + 3/8                                  | `S L L M L` oder `S L M L L`                              | "Hink-Rhythmus": eine lange und eine kurze Gruppe. Tänze vom Balkan.                                  |
+| 6/8     | 3/8 + 3/8                                                 | `S L L M L L`                                             | Wiege- oder Schaukeltakt (House of the Rising Sun). Klingt wie 2/4 mit Triolen.                       |
+| 7/8     | 2/8 + 2/8 + 3/8 oder 3/8 + 2/8 + 2/8 oder 2/8 + 3/8 + 2/8 | `S L M L M L L` oder `S L L M L M L` oder `S L M L L M L` | Zwei kurze Gruppen und eine lange. Balkan-Musik, Metal, Prog-Rock.                                    |
+| 9/8     | 3/8 + 3/8 + 3/8                                           | `S L L M L L M L L`                                       | Irischer Slip Jig (The Butterfly). Klingt wie 3/4 mit Triolen.                                        |
+| 12/8    | 3/8 + 3/8 + 3/8 + 3/8                                     | `S L L M L L M L L M L L`                                 | Slow Blues, Soul, Gospel (Oh! Darling). Klingt wie 4/4 mit Triolen.                                   |
+
+Legende für die Betonung (Akzent):
+
+- `S` = Stark / Hauptbetonung
+- `M` = Mittelstark / Nebenbetonung
+- `L` = Leicht / unbetont
+
+
+## Begriffe, die in der Praxis verschieden verstanden werden
+
+### Schlag, Zählzeit und Off-Beat
+
+Ein Schlag fällt auf eine Zählzeit ("1", "2", ...) oder auf einen Off-Beat ("+", "a", ...).
+ 
+### Triolen
+
+Allgemein:
+- **Triole:** drei gleich lange Noten in der Zeit von zwei.
+- **Triolennote:** eine einzelne Note einer Triole, zwei Drittel so lang wie die normale Note. Zwei Triolennoten können
+  zu einer längeren zusammengefasst sein (Shuffle: Triolenviertel + Triolenachtel).
+
+Im Speziellen:
+- **Achtel-Triole:** drei gleich lange Noten in der Zeit von zwei Achteln (eine Viertel).
+- **Triolenachtel:** eine einzelne Note einer Achtel-Triole (ein Drittel einer Viertel).
+- **Viertel-Triole:** drei gleich lange Noten in der Zeit von zwei Vierteln (eine Halbe).
+- **Triolenviertel:** eine einzelne Note einer Viertel-Triole, so lang wie zwei Triolenachtel (2 Drittel einer Viertel).
