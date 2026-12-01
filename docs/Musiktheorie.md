@@ -281,7 +281,7 @@ Legende für die Betonung (Akzent):
 - `L` = Leicht / unbetont
 
 
-## Begriffe, die in der Praxis verschieden verstanden werden
+## Begriffe, die in der Praxis unterschiedlich verstanden werden
 
 ### Schlag, Zählzeit und Off-Beat
 
