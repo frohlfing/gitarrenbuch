@@ -761,8 +761,7 @@ Der Dialog bietet nur die gebräuchlichen Taktarten an (siehe `docs/Musiktheorie
 
 **Voraussetzung:**
 
-Diese Bedingungen müssen erfüllt sein, sonst ist der Button "Anwenden" deaktiviert:
-
+Diese Bedingungen müssen erfüllt sein:
 - **Umrechnung möglich:** Alle Noten und Takte lassen sich umschreiben. Akkorde wandern mit ihrem Schlag, liegen also
   danach wieder auf einer Zählzeit oder einem Off-Beat.
 - **Taktart ist gelistet:** Die Ziel-Taktart ist eine der gelisteten (2/2, 2/4, 3/4, 4/4, 5/4, 6/4, 7/4, 3/8, 5/8, 6/8,
@@ -786,12 +785,10 @@ dazwischen ein Kreis. Die letzten beiden gelten für den ganzen Song.
 - **Tempo zählbar:** 40 bis 240 BPM.
 - **Metronomklick unverändert:** Aus 4/4 mit Triolen wird z. B. 6/8 oder 12/8, nicht 3/4.
 
-Alle Varianten, die die Voraussetzung und alle Kriterien erfüllen (nur Häkchen), werden empfohlen und grün
-hervorgehoben. Oben im Dialog steht, was am jetzigen Metrum noch nicht optimal ist und welche Taktart besser wäre.
-Erfüllt es schon beides, steht dort, dass es nicht umgeschrieben werden sollte, und es gibt keine Empfehlung.
+Alle Varianten, die die Voraussetzung und alle Kriterien erfüllen, werden empfohlen und grün hervorgehoben. Erfüllt es 
+schon beides, gibt keine Empfehlung.
 
 **Maßnahmen,** um das Ziel-Metrum zu erreichen:
-
 - Notenwerte verlängern oder kürzen und das Tempo im gleichen Verhältnis ändern. Um die Hälfte verlängert, werden aus
   Triolenachteln normale Achtel.
 - Takte teilen oder zusammenfassen. Beispiel: 4/4 aus Viertel plus Achtel-Triole je halbem Takt wird zu 6/8 mit
