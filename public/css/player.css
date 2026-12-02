@@ -685,7 +685,7 @@
 }
 
 /* Geschwindigkeit: Knopf mit Läufer, unter 100 % mit Wert; darüber die Liste der Werte */
-.speed-menu, .view-menu {
+.section-menu, .speed-menu, .view-menu {
     position: relative;
     flex: 0 0 auto;
 }
@@ -752,6 +752,36 @@
 .view-pop button[aria-current="true"] {
     background: var(--accent);
     color: #fff;
+}
+
+/* Liste der Abschnitte: Name und Takt, lange Listen rollen */
+.section-pop {
+    min-width: 12rem;
+    max-height: 70vh;
+    overflow-y: auto;
+}
+
+.section-pop button {
+    display: flex;
+    flex: none;
+    justify-content: space-between;
+    gap: 1.5rem;
+    white-space: nowrap;
+}
+
+.section-pop-bar {
+    opacity: .65;
+}
+
+/* Am Handy ragte die Liste links aus dem Fenster: dort am rechten Rand der Abspielleiste */
+@media (max-width: 600px) {
+    .section-menu {
+        position: static;
+    }
+
+    .section-pop {
+        right: .7rem;
+    }
 }
 
 /* Bereich zum Wiederholen in "Chords" (onLoopTick() in pages/player.js) */

@@ -319,8 +319,12 @@ a {
     width: 100%;
 }
 
+/* Höhe für dreieinhalb Zeilen: Die angeschnittene Zeile zeigt, dass es weitergeht. */
 .form-field textarea {
+    display: block;
+    box-sizing: border-box;
     width: 100%;
+    height: calc(.6rem + 3.5 * 1.4em + 2px);
     resize: vertical;
     line-height: 1.4;
 }

@@ -15,6 +15,7 @@ import {svgIcon} from '../ui/icons.js';
 import {
     applyRecordingTempo,
     applySongMeta,
+    beatsWithNotes,
     fitRecordedTempos,
     halveRows,
     joinSyllables,
@@ -30,16 +31,17 @@ import {
     recordingTempoAt,
     recordingTempoRegion,
     removeSyncPoints,
-    roundTempo,
     rowBreaks,
     setRecordedTempo,
     setRowBreaks,
     sortSyncPoints,
     syncedAudioMs,
+    syncPosition,
     tempoAt,
     timeline,
 } from '../lib/notation.js';
 import {buildTextModel, playTimeline} from '../lib/textmodel.js';
+import {sectionName} from '../lib/sheetmodel.js';
 import {renderTextView} from '../ui/textview.js';
 
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
@@ -951,6 +953,10 @@ export class Player {
                 <span class="ttime" data-ref="time"><span data-ref="timeNow">0:00</span><span class="ttime-sep"> / </span>
                     <span data-ref="timeEnd">0:00</span>
                 </span>
+                <div class="section-menu">
+                    <button class="tbtn" data-ref="sectionBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Springe zu Abschnitt" title="Springe zu Abschnitt">${svgIcon('sections')}</button>
+                    <div class="speed-pop view-pop section-pop" data-ref="sectionPop" data-pop="sections" hidden></div>
+                </div>
                 <button class="tbtn" data-ref="loop" type="button" aria-pressed="false" aria-label="Wiederholen" title="Wiederholen: an, dann einen Takt für den Anfang und einen für das Ende anklicken">&#10227;</button>
                 <div class="speed-menu">
                     <button class="tbtn tbtn-speed" data-ref="speedBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Geschwindigkeit" title="Geschwindigkeit">
@@ -1156,9 +1162,16 @@ export class Player {
             this.setView(view);
             this.toggleViewMenu(false);
         });
+        this.el.sectionBtn.addEventListener('click', () => this.toggleSectionMenu());
+        this.el.sectionPop.addEventListener('click', e => {
+            const choice = /** @type {?HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('[data-bar-goto]'));
+            if (!choice) return;
+            this.toggleSectionMenu(false);
+            this.gotoBar(Number(choice.dataset.barGoto));
+        });
         this.el.mixerBtn.addEventListener('click', () => this.toggleMixerDialog());
 
-        /** Schließt Mixer, Geschwindigkeits- und Ansichtsliste bei einem Klick daneben (nicht darauf, nicht auf den Knopf). */
+        /** Schließt Mixer und die Listen (Abschnitte, Geschwindigkeit, Ansicht) bei einem Klick daneben (nicht darauf, nicht auf den Knopf). */
         this.onOutsideClick = e => {
             const target = /** @type {Node} */ (e.target);
             if (!this.el.mixer.hidden && !this.el.mixer.contains(target) && !this.el.mixerBtn.contains(target)) {
@@ -1169,6 +1182,9 @@ export class Player {
             }
             if (!this.el.viewPop.hidden && !this.el.viewPop.closest('.view-menu').contains(target)) {
                 this.toggleViewMenu(false);
+            }
+            if (!this.el.sectionPop.hidden && !this.el.sectionPop.closest('.section-menu').contains(target)) {
+                this.toggleSectionMenu(false);
             }
         };
         document.addEventListener('pointerdown', this.onOutsideClick);
@@ -1451,6 +1467,78 @@ export class Player {
     }
 
     /**
+     * Öffnet bzw. schließt die Liste der Abschnitte über ihrem Knopf. Beim Öffnen wird sie gefüllt: je Abschnitt ein
+     * Eintrag, der zu seinem ersten Takt springt; der Abschnitt an der Abspielposition (auf der Bearbeitungsseite am
+     * Cursor) ist markiert.
+     * @param {boolean} [open] öffnen; ohne Angabe umschalten
+     * @returns {void}
+     */
+    toggleSectionMenu(open = this.el.sectionPop.hidden) {
+        const pop = this.el.sectionPop;
+        if (open) {
+            const starts = this.sectionStarts();
+            const bar = this.editor?.pos.bar ?? this.currentBar();
+            const current = starts.findLast(mb => mb.index <= bar);
+            pop.innerHTML = starts.map(mb => `
+                <button type="button" data-bar-goto="${mb.index}" aria-current="${mb === current}"><span>${escapeHtml(sectionName(mb.section))}</span>
+                    <span class="section-pop-bar">Takt ${mb.index + 1}</span>
+                </button>
+            `).join('')
+                || '<button type="button" disabled>Keine Abschnitte</button>';
+        }
+        pop.hidden = !open;
+        this.el.sectionBtn.setAttribute('aria-expanded', String(open));
+    }
+
+    /**
+     * Takte, mit denen ein Abschnitt beginnt (auf der Bearbeitungsseite nach dem bearbeiteten Stand).
+     * @returns {import('../../../types/alphatab').model.MasterBar[]} in Song-Reihenfolge
+     */
+    sectionStarts() {
+        const score = this.editor?.score ?? this.api?.score;
+        return score?.masterBars.filter(mb => sectionName(mb.section)) ?? [];
+    }
+
+    /**
+     * Takt an der Abspielposition.
+     * @returns {number} Index, 0 solange die Noten noch nicht gezeichnet sind
+     */
+    currentBar() {
+        const {score, tickCache, tickPosition} = this.api ?? {};
+        if (!score || !tickCache) return 0;
+        return score.masterBars.findLast(mb => tickCache.getMasterBarStart(mb) <= tickPosition)?.index ?? 0;
+    }
+
+    /**
+     * Springt zu einem Takt: Die Wiedergabe spielt von dort weiter, wenn sie läuft, sonst beginnt sie dort beim nächsten
+     * Start. Auf der Bearbeitungsseite springt der Cursor. Ein Bereich zum Wiederholen, in dem der Takt nicht liegt, gilt
+     * danach nicht mehr.
+     * @param {number} bar Index des Takts
+     * @returns {void}
+     */
+    gotoBar(bar) {
+        if (this.editor) {
+            this.editor.moveTo({bar, beat: 0});
+            return;
+        }
+        const api = this.api;
+        if (!api?.tickCache) return;
+        const tick = api.tickCache.getMasterBarStart(api.score.masterBars[bar]);
+        const range = api.playbackRange;
+        if (range && (tick < range.startTick || tick >= range.endTick)) this.clearLoopRange();
+        // Auch dann hinscrollen, wenn die Stelle schon die aktuelle ist.
+        this.textCurrent = -2;
+        api.tickPosition = tick;
+        this.highlightText(tick);
+        // Angehalten scrollt alphaTab nicht zum Cursor.
+        const system = this.prefs.view === 'chords' ? null : api.boundsLookup?.findMasterBarByIndex(bar)?.staffSystemBounds;
+        if (system) {
+            this.scrolledSystem = system.index;
+            this.scrollSystemIntoView(system);
+        }
+    }
+
+    /**
      * Übernimmt die Darstellung aus dem Dialog "Darstellung" und merkt sie für alle Songs.
      * @param {{scale: number}} display Größe (Faktor)
      * @returns {void}
@@ -1716,6 +1804,15 @@ export class Player {
         const system = bounds.barBounds.masterBarBounds.staffSystemBounds;
         if (!system || (!force && system.index === this.scrolledSystem)) return;
         this.scrolledSystem = system.index;
+        this.scrollSystemIntoView(system);
+    }
+
+    /**
+     * Scrollt zu einer Notenzeile (scrollLineIntoView()), in der ersten ganz nach oben.
+     * @param {import('../../../types/alphatab').rendering.StaffSystemBounds} system Lage der Zeile
+     * @returns {void}
+     */
+    scrollSystemIntoView(system) {
         if (system.index === 0) {
             window.scrollTo({top: 0, behavior: 'instant'});
             return;
@@ -2268,21 +2365,6 @@ function formatDelta(ms) {
 }
 
 /**
- * Schläge mit Noten in einem Takt, über alle Spuren (Pausen zählen nicht).
- * @param {Score} score Noten
- * @param {number} index Index des Takts
- * @returns {import('../../../types/alphatab').model.Beat[]}
- */
-function beatsWithNotes(score, index) {
-    /** @type {import('../../../types/alphatab').model.Beat[]} */
-    const beats = [];
-    for (const track of score.tracks) for (const staff of track.staves) for (const voice of staff.bars[index]?.voices ?? []) {
-        for (const beat of voice.beats) if (!beat.isRest && beat.notes.length > 0) beats.push(beat);
-    }
-    return beats;
-}
-
-/**
  * Ob ein Takt in irgendeiner Spur Noten enthält.
  * @param {Score} score Noten
  * @param {number} index Index des Takts
@@ -2535,12 +2617,12 @@ export class SyncEditor {
         const regions = new Map();
         this.tempoMarks = new Map();
         for (const p of this.points) {
-            if (p.barPosition > 0 || (p.barIndex > 0 && !bars[p.barIndex]?.tempoAutomations.length)) continue;
+            if (!this.regular(p) || (p.barIndex > 0 && !bars[p.barIndex]?.tempoAutomations.length)) continue;
             if (!regions.has(p.barIndex)) {
                 regions.set(p.barIndex, recordingTempoRegion(this.player.alphaTab, score, p.barIndex));
             }
             const region = regions.get(p.barIndex);
-            const wrong = Boolean(region) && roundTempo(region.tempo) !== region.recorded;
+            const wrong = Boolean(region) && !region.fits;
             const until = region?.end >= bars.length ? 'bis zum Ende' : 'bis zur nächsten Tempoangabe';
             this.tempoMarks.set(p, {
                 wrong,
@@ -2655,13 +2737,24 @@ export class SyncEditor {
     }
 
     /**
+     * Ob ein Sync-Punkt an der Stelle liegt, an die der Sync-Editor ihn setzt: am Taktanfang, beim Auftakt an der
+     * ersten Note (syncPosition()). Andere stammen aus GP-Dateien.
+     * @param {FlatSyncPoint} p Sync-Punkt
+     * @returns {boolean}
+     */
+    regular(p) {
+        return p.barPosition === syncPosition(this.api.score, p.barIndex, p.barOccurence);
+    }
+
+    /**
      * Beschriftung eines Markers.
      * @param {FlatSyncPoint} p Sync-Punkt
-     * @returns {string} z. B. "12", "12 (2.)" für die zweite Wiederholung, "12 ⇥" für das Taktende
+     * @returns {string} z. B. "12", "12 (2.)" für die zweite Wiederholung, "12 ⇥" für das Taktende; beim Auftakt
+     *   (Punkt an der ersten Note) nur die Nummer
      */
     label(p) {
         return `${p.barIndex + 1}`
-            + (p.barPosition >= 1 ? ' ⇥' : p.barPosition > 0 ? ` +${Math.round(p.barPosition * 100)} %` : '')
+            + (this.regular(p) ? '' : p.barPosition >= 1 ? ' ⇥' : ` +${Math.round(p.barPosition * 100)} %`)
             + (p.barOccurence > 0 ? ` (${p.barOccurence + 1}.)` : '');
     }
 
@@ -2763,20 +2856,23 @@ export class SyncEditor {
 
     /**
      * Setzt einen Sync-Punkt an den Anfang des Takts, in dem der Wellenform-Cursor (Wiedergabeposition) steht, an die
-     * Stelle, die ihm jetzt schon entspricht; danach lässt er sich ziehen. Im ersten Takt mit Noten kommt er dorthin,
-     * wo die Audiospur hörbar wird (firstBarStart()), Punkte davor fallen weg. Hat der Takt schon einen, wird er
-     * ausgewählt.
+     * Stelle, die ihm jetzt schon entspricht; danach lässt er sich ziehen. Beim Auftakt kommt er auf die erste Note
+     * (syncPosition()). Im ersten Takt mit Noten kommt er dorthin, wo die Audiospur hörbar wird (firstBarStart()),
+     * Punkte davor fallen weg. Sync-Punkte liegen immer auf der Audiospur: Läge die Stelle davor oder dahinter, wird
+     * keiner gesetzt. Hat der Takt schon einen, wird er ausgewählt.
      * @returns {void}
      */
     addAtCursor() {
         const tick = this.api.tickPosition;
         const entry = this.playOrder().find(e => e.lookup.start <= tick && tick < e.lookup.end);
         if (!entry) return;
+        const score = this.api.score;
+        const index = entry.lookup.masterBar.index;
         const point = {
-            barIndex: entry.lookup.masterBar.index, barOccurence: entry.occurrence, barPosition: 0,
-            millisecondOffset: 0,
+            barIndex: index, barOccurence: entry.occurrence,
+            barPosition: syncPosition(score, index, entry.occurrence), millisecondOffset: 0,
         };
-        const existing = this.points.findIndex(p => this.tickOf(p) === entry.lookup.start);
+        const existing = this.points.findIndex(p => p.barIndex === index && p.barOccurence === entry.occurrence);
         if (existing >= 0) {
             this.selected = existing;
             this.updateButtons();
@@ -2784,21 +2880,25 @@ export class SyncEditor {
             this.setStatus(escapeHtml(`Takt ${this.label(point)} hat schon einen Sync-Punkt (ausgewählt).`));
             return;
         }
-        const score = this.api.score;
-        const first = entry.occurrence === 0
-            && entry.lookup.masterBar.index === score.masterBars.findIndex(mb => barHasNotes(score, mb.index));
+        const first = entry.occurrence === 0 && index === score.masterBars.findIndex(mb => barHasNotes(score, mb.index));
         const start = first ? this.firstBarStart(entry.lookup) : null;
         if (start) {
-            point.millisecondOffset = Math.round(start.bar);
-            this.placePoint(point, true);
-            const sound = start.bar !== start.sound
+            // Beim Auftakt liegt der Punkt auf der ersten Note, sonst am Taktanfang.
+            const at = point.barPosition > 0 ? start.sound : start.bar;
+            const sound = start.bar !== start.sound && !point.barPosition
                 ? `, hörbar ab ${formatClock(start.sound)} (erste Note)` : ' (hörbar ab da)';
-            this.setStatus(escapeHtml(`Takt ${this.label(point)} beginnt bei ${formatClock(start.bar)}${sound}`
+            const begins = point.barPosition > 0 ? 'Auftakt: erste Note' : 'beginnt';
+            if (!this.onAudio(at)) return;
+            point.millisecondOffset = Math.round(at);
+            this.placePoint(point, true);
+            this.setStatus(escapeHtml(`Takt ${this.label(point)} ${begins} bei ${formatClock(at)}${sound}`
                 + '. Beginnt die Aufnahme mit Sprechen oder Geräuschen, den Punkt an die richtige Stelle ziehen.'));
             return;
         }
-        const ms = this.mixer.synced ? this.mixer.tickToAudioMs(entry.lookup.start) : this.api.timePosition;
-        point.millisecondOffset = Math.round(Math.max(0, ms));
+        const at = entry.lookup.start + point.barPosition * (entry.lookup.end - entry.lookup.start);
+        const ms = this.mixer.synced ? this.mixer.tickToAudioMs(at) : this.api.timePosition;
+        if (!this.onAudio(ms)) return;
+        point.millisecondOffset = Math.round(ms);
         this.placePoint(point, false);
         this.setStatus(escapeHtml(`Sync-Punkt für Takt ${this.label(point)} gesetzt. Jetzt an die richtige Stelle `
             + 'ziehen oder die Stelle ins Feld eintragen.'));
@@ -2837,13 +2937,40 @@ export class SyncEditor {
     }
 
     /**
-     * Verschiebt alle Sync-Punkte um eine feste Zeit.
+     * Ob eine Stelle für einen neuen Sync-Punkt auf der Audiospur liegt (davor oder dahinter gäbe es nichts, woran sich
+     * die Wiedergabe ausrichten könnte); sonst steht der Grund in der Statuszeile.
+     * @param {number} ms Stelle
+     * @returns {boolean}
+     */
+    onAudio(ms) {
+        const outside = ms < 0 ? 'vor dem Anfang' : this.durationMs && ms > this.durationMs ? 'hinter dem Ende' : '';
+        if (outside) {
+            this.setStatus(escapeHtml(`Kein Sync-Punkt: Die Stelle (${formatClock(ms)}) liegt ${outside} der Audiospur.`));
+        }
+        return !outside;
+    }
+
+    /**
+     * Begrenzt eine Stelle auf die Audiospur (beim Verschieben eines Sync-Punkts), auf ganze ms gerundet.
+     * @param {number} ms gewünschte Stelle
+     * @returns {number} ms
+     */
+    clampToAudio(ms) {
+        return Math.round(Math.max(0, Math.min(this.durationMs || Infinity, ms)));
+    }
+
+    /**
+     * Verschiebt alle Sync-Punkte um eine feste Zeit, höchstens bis an Anfang bzw. Ende der Audiospur.
      * @param {number} ms Verschiebung (negativ: Audiospur früher)
      * @param {boolean} [merge] mit dem letzten Schritt für Rückgängig zusammenfassen
      * @returns {void}
      */
     shiftAll(ms, merge = false) {
-        if (!ms || !this.points.length) return;
+        if (!this.points.length) return;
+        // Nur so weit, wie alle auf der Audiospur bleiben.
+        const offsets = this.points.map(p => p.millisecondOffset);
+        ms = Math.max(-Math.min(...offsets), Math.min((this.durationMs || Infinity) - Math.max(...offsets), ms));
+        if (!ms) return;
         for (const p of this.points) p.millisecondOffset += ms;
         this.apply(false, merge);
         this.setStatus(escapeHtml(`Alle Sync-Punkte um ${formatDelta(ms)} verschoben.`));
@@ -3096,7 +3223,10 @@ export class SyncEditor {
         ctx.font = '11px "Segoe UI", Roboto, Arial, sans-serif';
         ctx.textBaseline = 'top';
         this.flags = [];
-        for (const [i, p] of this.points.entries()) {
+        // Die ausgewählte Fahne zuletzt: Liegen Fahnen übereinander (z. B. Takt 1 und 2 am Anfang), liegt sie oben.
+        const order = [...this.points.entries()];
+        if (this.selected >= 0) order.push(...order.splice(this.selected, 1));
+        for (const [i, p] of order) {
             const x = (p.millisecondOffset - this.viewStart) / msPerPx;
             if (x < -40 || x > width + 40) continue;
             const active = i === this.selected;
@@ -3234,7 +3364,7 @@ export class SyncEditor {
     }
 
     /**
-     * Setzt den ausgewählten Marker auf eine Stelle zwischen seinen Nachbarn.
+     * Setzt den ausgewählten Marker auf eine Stelle zwischen seinen Nachbarn, auf der Audiospur (clampToAudio()).
      * @param {number} ms neue Stelle
      * @param {boolean} commit sofort in den Player übernehmen (sonst erst beim Loslassen)
      * @param {boolean} [merge] mit dem letzten Schritt für Rückgängig zusammenfassen
@@ -3246,7 +3376,7 @@ export class SyncEditor {
         const min = i > 0 ? this.points[i - 1].millisecondOffset + MIN_GAP_MS : -Infinity;
         const max = i < this.points.length - 1 ? this.points[i + 1].millisecondOffset - MIN_GAP_MS : Infinity;
         const p = this.points[i];
-        p.millisecondOffset = Math.round(Math.max(min, Math.min(max, ms)));
+        p.millisecondOffset = this.clampToAudio(Math.max(min, Math.min(max, ms)));
         this.setStatus(escapeHtml(`Takt ${this.label(p)} bei ${formatClock(p.millisecondOffset)}`));
         if (commit) this.apply(false, merge);
         else {

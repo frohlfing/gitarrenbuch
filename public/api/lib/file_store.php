@@ -97,8 +97,8 @@ function validate_score(string $tex): void
  * Speichert die Noten eines neuen Songs als score.atex, beim Import zusammen mit der Original-GP-Datei: Diese
  * kommt unverändert als Rohmaterial in den Upload-Ordner (siehe store_original()), eine eingebettete Audiospur wird zu
  * audio.mp3 (siehe extract_gp_audio()). Die Noten wandelt der Browser vorher mit alphaTab um, ohne Titel, Interpret
- * und die übrigen Angaben (die stehen nur in song.json). Nur einmal je Song möglich: Gibt es schon Noten, wird
- * abgelehnt.
+ * und die übrigen Angaben (die stehen nur in song.json). Hat der Song eine Audiospur, fallen Sync-Punkte außerhalb
+ * von ihr weg (siehe drop_sync_points_outside()). Nur einmal je Song möglich: Gibt es schon Noten, wird abgelehnt.
  * @param string $slug Song, zu dem die Noten gehören
  * @param string $tex Noten als alphaTex
  * @param string|null $gpPath lokale Original-GP-Datei; wird nur gelesen, Aufräumen bleibt Sache des Aufrufers.
@@ -134,6 +134,10 @@ function store_new_score(
         $original = store_original($slug, $gpPath, $gpName, $ext);
         record_upload($slug, $original, $gpSource !== '' ? $gpSource : null);
         extract_gp_audio(upload_dir($slug) . "/$original", $dir);
+    }
+    $seconds = is_file("$dir/" . SONG_FILES['audio']) ? mp3_duration("$dir/" . SONG_FILES['audio']) : null;
+    if ($seconds !== null) {
+        $tex = drop_sync_points_outside($tex, $seconds);
     }
     if (file_put_contents($scorePath, $tex) === false) {
         throw new RuntimeException('Noten konnten nicht gespeichert werden');
@@ -301,7 +305,8 @@ function delete_score_history(string $slug, string $id): void
 /**
  * Ersetzt die Noten eines Songs (score.atex), z. B. aus dem Sync-Editor oder dem Editor. Nur für Songs, die schon
  * Noten haben; neue Noten kommen über store_new_score(). Die bisherige Fassung kommt vorher nach history/ (siehe
- * keep_score_history()). Geschrieben wird erst daneben und dann umbenannt, damit nie eine halbe Datei
+ * keep_score_history()). Hat der Song eine Audiospur, fallen Sync-Punkte außerhalb von ihr weg
+ * (drop_sync_points_outside()). Geschrieben wird erst daneben und dann umbenannt, damit nie eine halbe Datei
  * entsteht.
  * @param string $slug Slug des Songs
  * @param string $tex Noten als alphaTex
@@ -318,6 +323,11 @@ function store_score(string $slug, string $tex, string $note = ''): array
     $target = song_dir($slug) . '/' . SONG_FILES['score'];
     if (!is_file($target)) {
         throw new NotFoundException('Der Song hat noch keine Noten');
+    }
+    $audio = song_dir($slug) . '/' . SONG_FILES['audio'];
+    $seconds = is_file($audio) ? mp3_duration($audio) : null;
+    if ($seconds !== null) {
+        $tex = drop_sync_points_outside($tex, $seconds);
     }
     keep_score_history($slug, $note);
     $tmp = "$target.tmp";
@@ -353,7 +363,8 @@ function send_file(string $path, string $mime): never
 
 /**
  * Legt eine MP3 als audio.mp3 eines Songs ab (ersetzt eine vorhandene). Geprüft wird nur der Anfang der Datei
- * (ID3-Kopf oder MP3-Frame); Länge und Qualität bestimmt bin/fetchaudio.php beim Umwandeln.
+ * (ID3-Kopf oder MP3-Frame); Länge und Qualität bestimmt bin/fetchaudio.php beim Umwandeln. Sync-Punkte der Noten,
+ * die außerhalb der neuen Audiospur liegen, werden entfernt (drop_sync_points_outside(), mit Eintrag im Verlauf).
  * @param string $slug Slug des Songs
  * @param string $localPath lokale MP3-Datei; wird nur gelesen, Aufräumen bleibt Sache des Aufrufers
  * @return array der aktualisierte Song
@@ -383,5 +394,95 @@ function store_audio(string $slug, string $localPath): array
         @unlink($tmp);
         throw new RuntimeException('Audiodatei konnte nicht gespeichert werden');
     }
+    $scorePath = song_dir($slug) . '/' . SONG_FILES['score'];
+    $seconds = mp3_duration($target);
+    if ($seconds !== null && is_file($scorePath)) {
+        $tex = (string)file_get_contents($scorePath);
+        $fitted = drop_sync_points_outside($tex, $seconds);
+        if ($fitted !== $tex) {
+            return store_score($slug, $fitted, 'Sync-Punkte außerhalb der neuen Audiospur entfernt');
+        }
+    }
     return touch_song($slug);
+}
+
+/**
+ * Entfernt die Sync-Punkte, die nicht auf der Audiospur liegen (vor ihrem Anfang oder hinter ihrem Ende): Dort gibt
+ * es nichts, woran sich die Wiedergabe ausrichten könnte. Die übrigen Zeilen bleiben unverändert.
+ * @param string $tex Noten als alphaTex
+ * @param float $seconds Länge der Audiospur in Sekunden
+ * @return string Noten ohne diese Sync-Punkte
+ */
+function drop_sync_points_outside(string $tex, float $seconds): string
+{
+    // alphaTex: \sync (Takt Wiederholung Millisekunden [Position im Takt]), eine Zeile je Punkt.
+    return (string)preg_replace_callback(
+        '/^[ \t]*\\\\sync \(\d+ \d+ (-?[\d.]+)(?: [\d.]+)?\)[ \t]*(?:\r?\n|$)/m',
+        fn(array $m): string => (float)$m[1] < 0 || (float)$m[1] > $seconds * 1000 ? '' : $m[0],
+        $tex
+    );
+}
+
+/**
+ * Länge einer MP3 in Sekunden, aus ihren Frames gezählt (auf dem Server gibt es kein ffprobe). Gezählt werden
+ * MPEG-Layer-III-Frames; ein Xing-/Info-Frame am Anfang enthält keinen Klang und zählt nicht. Bis auf einige
+ * Millisekunden (Verzögerung des Encoders) dasselbe wie bei ffprobe.
+ * @param string $path MP3-Datei
+ * @return float|null Sekunden; null, wenn die Datei keine lesbaren Frames hat
+ */
+function mp3_duration(string $path): ?float
+{
+    $data = @file_get_contents($path);
+    if ($data === false) {
+        return null;
+    }
+    $length = strlen($data);
+    $pos = 0;
+    if (str_starts_with($data, 'ID3') && $length >= 10) {
+        // Größe des ID3v2-Kopfs: 4 Bytes zu je 7 Bit, mit Fußzeile 10 Bytes mehr.
+        $size = (ord($data[6]) & 0x7F) << 21 | (ord($data[7]) & 0x7F) << 14 | (ord($data[8]) & 0x7F) << 7
+            | (ord($data[9]) & 0x7F);
+        $pos = 10 + $size + ((ord($data[5]) & 0x10) ? 10 : 0);
+    }
+    $bitrates = [
+        1 => [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+        2 => [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+    ];
+    $rates = [44100, 48000, 32000];
+    $seconds = 0.0;
+    $frames = 0;
+    while ($pos + 4 <= $length) {
+        $h = unpack('N', $data, $pos)[1];
+        $version = ($h >> 19) & 3; // 3 = MPEG 1, 2 = MPEG 2, 0 = MPEG 2.5
+        $bitrate = ($h >> 12) & 15;
+        $rate = ($h >> 10) & 3;
+        if (($h & 0xFFE00000) !== 0xFFE00000 || $version === 1 || (($h >> 17) & 3) !== 1 || $bitrate === 0
+            || $bitrate === 15 || $rate === 3) {
+            // Kein Frame (Metadaten, Müll): Byte für Byte weitersuchen.
+            $pos++;
+            continue;
+        }
+        $mpeg1 = $version === 3;
+        $sampleRate = $rates[$rate] / ($mpeg1 ? 1 : ($version === 2 ? 2 : 4));
+        $size = intdiv(($mpeg1 ? 144 : 72) * $bitrates[$mpeg1 ? 1 : 2][$bitrate] * 1000, $sampleRate)
+            + (($h >> 9) & 1);
+        $info = $frames === 0 ? strpos(substr($data, $pos, $size), 'Xing') ?: strpos(substr($data, $pos, $size), 'Info')
+            : false;
+        if ($info !== false) {
+            // LAME-Kopf hinter den Feldern des Info-Frames ("LAME", bei ffmpeg "Lavc"): Stille, die der Encoder vorn
+            // und hinten angefügt hat (je 12 Bit, 21 Bytes nach dem Namen); ffprobe rechnet sie ebenso heraus.
+            $flags = unpack('N', $data, $pos + $info + 4)[1];
+            $lame = $pos + $info + 8 + ($flags & 1 ? 4 : 0) + ($flags & 2 ? 4 : 0) + ($flags & 4 ? 100 : 0)
+                + ($flags & 8 ? 4 : 0);
+            if (in_array(substr($data, $lame, 4), ['LAME', 'Lavc'], true)) {
+                $gap = unpack('N', "\0" . substr($data, $lame + 21, 3))[1];
+                $seconds -= (($gap >> 12) + ($gap & 0xFFF)) / $sampleRate;
+            }
+        } else {
+            $seconds += ($mpeg1 ? 1152 : 576) / $sampleRate;
+        }
+        $frames++;
+        $pos += $size;
+    }
+    return $frames ? max(0.0, $seconds) : null;
 }

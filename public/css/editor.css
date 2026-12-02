@@ -87,25 +87,6 @@
     min-width: 12rem;
 }
 
-/* Menü "Abschnitte" am rechten Ende der Leiste: klappt nach links auf, lange Listen rollen */
-.etool-pop-end {
-    left: auto;
-    right: 0;
-    max-height: 70vh;
-    overflow-y: auto;
-}
-
-.etool-pop-end button {
-    display: flex;
-    justify-content: space-between;
-    gap: 1.5rem;
-    white-space: nowrap;
-}
-
-.etool-pop-bar {
-    opacity: .65;
-}
-
 /* Sync-Editor (pages/player.js): liegt im Reiter "Audio" der Bearbeitungsseite, im Fluss des Panels */
 .sync-editor {
     padding: 0;

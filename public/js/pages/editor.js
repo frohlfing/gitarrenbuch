@@ -1175,6 +1175,7 @@ export class NoteEditor {
         const loop = this.player.el.loop;
         if (this.player.api.isLooping) loop.click();
         loop.title = LOOP_TITLE;
+        this.player.el.sectionBtn.title = 'Springe zu Abschnitt (Alt+Umschalt+G)';
         this.onFieldChange = e => {
             const input = /** @type {HTMLInputElement} */ (e.target);
             this.fromPanel(input, () => this.applyField(input));
@@ -1293,12 +1294,6 @@ export class NoteEditor {
                 <label class="etool-field" title="Springe zu Takt (Alt+G)"><span>Gehe zu</span>
                     <input type="number" min="1" placeholder="Takt" data-goto aria-label="Gehe zu Takt">
                 </label>
-                <div class="etool-menu">
-                    <button type="button" class="ebtn" data-action="sectionMenu" aria-haspopup="true" aria-expanded="false" title="Springe zu Abschnitt (Alt+Umschalt+G)" aria-label="Springe zu Abschnitt">
-                        ${svgIcon('sections')}
-                    </button>
-                    <div class="speed-pop view-pop etool-pop etool-pop-end" data-pop="sections" hidden></div>
-                </div>
                 <button type="button" class="ebtn ebtn-help" data-action="help" title="Tastenkürzel (?)" aria-label="Tastenkürzel">?</button>
                 <button type="button" class="edit-close" data-action="done" title="Bearbeiten beenden" aria-label="Bearbeiten beenden">&#10005;</button>
             </div>
@@ -1553,7 +1548,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         // Ein Eintrag in einem Menü der Leiste schließt es (der Befehl läuft weiter unten).
         if (target.closest('[data-pop]')) this.toggleMenu(null);
         const el =/** @type {?HTMLElement} */ (target.closest('[data-action], [data-collapse], '
-            + '[data-duration], [data-cmd], [data-todo], [data-bar-goto], [data-ls-action], '
+            + '[data-duration], [data-cmd], [data-todo], [data-ls-action], '
             + '[data-show-track], [data-track-audible], [data-clear-section]'));
         if (!el) return;
         if (el.dataset.clearSection !== undefined) {
@@ -1562,16 +1557,12 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             this.toggleTrackEye(Number(el.dataset.showTrack));
         } else if (el.dataset.trackAudible !== undefined) {
             this.toggleTrackAudible(Number(el.dataset.trackAudible));
-        } else if (el.dataset.barGoto) {
-            this.moveTo({bar: Number(el.dataset.barGoto), beat: 0});
         } else if (el.dataset.lsAction) {
             this.leadsheetTab.action(el);
         } else if (el.dataset.cmd) {
             this.run((alt && ALT_COMMANDS[el.dataset.cmd]) || el.dataset.cmd, el);
         } else if (el.dataset.action === 'cleanMenu') {
             this.toggleMenu('clean');
-        } else if (el.dataset.action === 'sectionMenu') {
-            this.toggleMenu('sections');
         } else if (el.dataset.action === 'done') {
             this.finish();
         } else if (el.dataset.action === 'tempoHint') {
@@ -1598,7 +1589,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         if (target.closest('input, textarea, select, [contenteditable]') || document.querySelector('.overlay.open')) return;
         // Auf der Wellenform verschieben Pfeile und Entf den Sync-Punkt; Strg+Z usw. gelten weiter.
         if (target.closest('.sync-wave') && !e.ctrlKey && !e.metaKey && e.key !== ' ') return;
-        // In einem Menü der Leiste gehören die Tasten dem Menü (Enter und Leertaste klicken den Eintrag).
+        // In einem Menü (Leiste, Abschnitte) gehören die Tasten dem Menü (Enter und Leertaste klicken den Eintrag).
         const pop = /** @type {?HTMLElement} */ (target.closest('[data-pop]'));
         if (pop) {
             if (this.menuKey(e.key, pop)) e.preventDefault();
@@ -1657,7 +1648,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         if (alt && !shift && key === 'Insert') return 'insertBeatAfter';
         if (alt && !shift && key === 'c') return 'brush';
         if (alt && !shift && key === 'v') return 'brushApply';
-        if (alt && shift && key === 'g') return () => this.openMenuByKey('sections');
+        if (alt && shift && key === 'g') return () => this.openSectionMenu();
         if (alt && !shift && key === 'g') return () => {
             const input = /** @type {HTMLInputElement} */ (this.part('edit-toolbar').querySelector('[data-goto]'));
             input.focus();
@@ -2564,8 +2555,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Schaltet ein Menü der Leiste um ("clean": Bereinigen, "sections": Abschnitte; klappt unter dem Knopf auf); die
-     * anderen schließen.
+     * Schaltet ein Menü der Leiste um ("clean": Bereinigen; klappt unter dem Knopf auf); die anderen schließen.
      * @param {?string} name data-pop des Menüs; null schließt alle
      * @returns {void}
      */
@@ -2573,28 +2563,26 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const pops = this.part('edit-toolbar')?.querySelectorAll('[data-pop]') ?? [];
         for (const pop of /** @type {NodeListOf<HTMLElement>} */ (pops)) {
             const show = pop.dataset.pop === name && pop.hidden;
-            if (show && name === 'sections') this.fillSectionMenu(pop);
             pop.hidden = !show;
             pop.previousElementSibling.setAttribute('aria-expanded', String(show));
         }
     }
 
     /**
-     * Öffnet ein Menü der Leiste per Tastenkürzel (bzw. schließt es, wenn es offen ist) und setzt den Fokus auf den
-     * markierten oder ersten Eintrag, damit die Pfeiltasten darin wandern.
-     * @param {string} name data-pop des Menüs
+     * Öffnet die Liste der Abschnitte in der Abspielleiste per Tastenkürzel (bzw. schließt sie, wenn sie offen ist) und
+     * setzt den Fokus auf den markierten oder ersten Eintrag, damit die Pfeiltasten darin wandern.
      * @returns {void}
      */
-    openMenuByKey(name) {
-        this.toggleMenu(name);
-        const pop = /** @type {?HTMLElement} */ (this.part('edit-toolbar')?.querySelector(`[data-pop="${name}"]`));
-        if (!pop || pop.hidden) return;
+    openSectionMenu() {
+        this.player.toggleSectionMenu();
+        const pop = this.player.el.sectionPop;
+        if (pop.hidden) return;
         (/** @type {?HTMLElement} */ (pop.querySelector('[aria-current="true"]')
             ?? pop.querySelector('button:not(:disabled)')))?.focus();
     }
 
     /**
-     * Taste in einem Menü der Leiste: ↑/↓ wandern durch die Einträge (am Ende weiter am anderen Ende), Pos1/Ende
+     * Taste in einem Menü (Leiste, Abschnitte): ↑/↓ wandern durch die Einträge (am Ende weiter am anderen Ende), Pos1/Ende
      * zum ersten bzw. letzten, Esc schließt das Menü und gibt den Fokus an seinen Knopf zurück.
      * @param {string} key KeyboardEvent.key
      * @param {HTMLElement} pop Menü
@@ -2607,36 +2595,12 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const next = {ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last}[key];
         if (key === 'Escape') {
             this.toggleMenu(null);
+            this.player.toggleSectionMenu(false);
             (/** @type {HTMLElement} */ (pop.previousElementSibling)).focus();
         } else if (next !== undefined) {
             items[next]?.focus();
         }
         return key === 'Escape' || next !== undefined;
-    }
-
-    /**
-     * Füllt das Menü "Abschnitte": je Abschnitt ein Eintrag, der zu seinem ersten Takt springt; der Abschnitt am
-     * Cursor ist markiert.
-     * @param {HTMLElement} pop Menü
-     * @returns {void}
-     */
-    fillSectionMenu(pop) {
-        const starts = this.sectionStarts();
-        const current = starts.findLast(mb => mb.index <= this.pos.bar);
-        pop.innerHTML = starts.map(mb => `
-            <button type="button" data-bar-goto="${mb.index}" aria-current="${mb === current}"><span>${escapeHtml(sectionName(mb.section))}</span>
-                <span class="etool-pop-bar">Takt ${mb.index + 1}</span>
-            </button>
-        `).join('')
-            || '<button type="button" disabled>Keine Abschnitte</button>';
-    }
-
-    /**
-     * Takte, mit denen ein Abschnitt beginnt.
-     * @returns {import('../../../types/alphatab').model.MasterBar[]} in Song-Reihenfolge
-     */
-    sectionStarts() {
-        return this.score?.masterBars.filter(mb => sectionName(mb.section)) ?? [];
     }
 
     /**
@@ -2647,7 +2611,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      */
     stepSection(direction) {
         const {bar, beat} = this.pos;
-        const starts = this.sectionStarts().map(mb => mb.index);
+        const starts = this.player.sectionStarts().map(mb => mb.index);
         const target = direction > 0 ? starts.find(i => i > bar)
             : starts.findLast(i => i < bar || (i === bar && beat > 0));
         if (target !== undefined) this.moveTo({bar: target, beat: 0});
@@ -3096,13 +3060,15 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * Name und Instrument bleiben); mit audio setzt danach die Erkennung aus der
      * Audiospur die Tonhöhe jeder Silbe (detectMelody(), applyMelody() in pitchdetect.js). Beides ist ein Schritt für
      * "Rückgängig". Die Meldung ist kurz: "Melodie erfolgreich abgeleitet."; ging die Erkennung nicht ganz, bleibt die
-     * Spur, und eine Warnung sagt warum; ohne Spur sagt eine Warnung, warum keine angelegt wurde.
+     * Spur, und eine Warnung sagt warum; ohne Spur sagt eine Warnung, warum keine angelegt wurde. Beim Vereinfachen
+     * nennt die Meldung die gerückten Noten und warnt vor Takten, die so blieben.
      * @param {number} index Spur, aus der die Melodie kommt
      * @param {boolean} audio Tonhöhe aus der Audiospur
      * @param {boolean} overwrite Quellspur überschreiben statt eine neue anzulegen
+     * @param {import('../lib/notation.js').RhythmSimplification} [simplify] Notenwerte vereinfachen
      * @returns {Promise<void>}
      */
-    async deriveMelody(index, audio, overwrite) {
+    async deriveMelody(index, audio, overwrite, simplify = {grid: 0, triplets: false}) {
         const at = this.alphaTab;
 
         /** @type {?Float32Array} */
@@ -3121,7 +3087,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             }
             const target = overwrite ? index : null;
             this.changeTracks(score => {
-                result = edit.deriveMelodyTrack(at, t => parseScore(at, t), this.tex, score, index, target);
+                result = edit.deriveMelodyTrack(at, t => parseScore(at, t), this.tex, score, index, target, simplify);
             }, target ?? this.score.tracks.length, 0, 'Melodie abgeleitet');
             if (result && samples) {
                 try {
@@ -3139,10 +3105,21 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         } finally {
             done();
         }
-        if (!result) this.toast('Keine Melodie abgeleitet: Der Song hat keinen Liedtext.', {warn: true});
-        else if (failed) this.toast(`Melodie abgeleitet, die Tonhöhe aber nicht ganz aus der Audiospur:\n• ${failed}`,
-            {warn: true});
-        else this.toast('Melodie erfolgreich abgeleitet.');
+        if (!result) {
+            this.toast('Keine Melodie abgeleitet: Der Song hat keinen Liedtext.', {warn: true});
+            return;
+        }
+        const moved = result.moved ? ` ${result.moved} ${result.moved === 1 ? 'Note' : 'Noten'} auf das Raster gerückt.`
+            : '';
+        const problems = [];
+        if (failed) problems.push(`Die Tonhöhe kam nicht ganz aus der Audiospur: ${failed}`);
+        if (result.kept.length) {
+            const bars = result.kept.map(i => i + 1);
+            const shown = bars.slice(0, 8).join(', ') + (bars.length > 8 ? ` und ${bars.length - 8} weitere` : '');
+            problems.push(`Nicht vereinfacht (Noten fielen auf dieselbe Stelle, Vorschläge oder Triolen): Takt ${shown}`);
+        }
+        if (problems.length) this.toast(`Melodie abgeleitet.${moved}\n• ${problems.join('\n• ')}`, {warn: true});
+        else this.toast(`Melodie erfolgreich abgeleitet.${moved}`);
     }
 
     /**
@@ -3881,7 +3858,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             // Baustelle: umbenannte bzw. gelöschte Spuren in song.json nachtragen.
             const wip = findSong(this.player.slug)?.wip;
             if (wip && JSON.stringify(this.sheet.wip) !== JSON.stringify(this.wipAtLoad)) {
-                song = await saveSongFields(this.player.slug, {wip: {reason: wip.reason, tracks: this.sheet.wip}});
+                song = await saveSongFields(this.player.slug, {wip: {...wip, tracks: this.sheet.wip}});
                 this.wipAtLoad = [...this.sheet.wip];
             }
             this.saved = true;
@@ -4023,6 +4000,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         this.player.el.play.removeEventListener('click', this.onPlay, true);
         this.offStopped?.();
         this.player.el.loop.removeAttribute('title');
+        this.player.el.sectionBtn.title = 'Springe zu Abschnitt';
         this.offRender?.();
         this.player.el.at.removeEventListener('pointerdown', this.onPointer);
         this.cursorEl?.remove();
@@ -4213,7 +4191,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         for (let bar = 0; bar < bars.length;) {
             const region = edit.recordingTempoRegion(this.alphaTab, this.score, bar);
             if (region) {
-                if (region.recorded !== region.tempo) list.push(region);
+                if (!region.fits) list.push(region);
                 bar = region.end;
             } else {
                 bar++;

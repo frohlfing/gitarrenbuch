@@ -626,7 +626,17 @@ const INFO_FIELDS = {
  * @property {number} tempo notiertes Tempo
  * @property {number} factor Faktor, > 1: Die Audiospur ist schneller als notiert
  * @property {number} recorded Tempo in der Audiospur (ganzzahlig)
+ * @property {boolean} fits ob das notierte Tempo zur Audiospur passt (höchstens TEMPO_TOLERANCE daneben)
  */
+
+/**
+ * So weit (in BPM) darf das notierte Tempo vom Tempo der Audiospur abweichen und passt noch: Ganzzahlig gerundet
+ * liegt es bis zu 0,5 daneben. Dazu etwas Spielraum, denn gemessen wird mit den Zeiten der Wiedergabe, und die hängen
+ * minimal vom notierten Tempo ab. Ohne ihn kippt ein Tempo um x,5 beim Korrigieren hin und her (96,50 → 97, mit 97
+ * gemessen 96,49 → 96).
+ * @type {number}
+ */
+const TEMPO_TOLERANCE = 0.6;
 
 /**
  * Tempo der Audiospur im Abschnitt ohne Tempowechsel um einen Takt: Faktor zwischen Audiospur und Noten, also
@@ -655,7 +665,10 @@ export function recordingTempoRegion(alphaTab, score, bar = 0) {
     const factor = recorded > 0 ? (last.synthTime - first.synthTime) / recorded : 0;
     if (!factor) return null;
     const tempo = tempoAt(score, start);
-    return {start, end, tempo, factor, recorded: roundTempo(tempo * factor)};
+    return {
+        start, end, tempo, factor, recorded: roundTempo(tempo * factor),
+        fits: Math.abs(tempo * factor - tempo) <= TEMPO_TOLERANCE,
+    };
 }
 
 /**
@@ -969,6 +982,67 @@ function fingerprint(score) {
 }
 
 /**
+ * Schläge mit Noten in einem Takt, über alle Spuren (Pausen zählen nicht).
+ * @param {Score} score Noten
+ * @param {number} index Index des Takts
+ * @returns {Beat[]}
+ */
+export function beatsWithNotes(score, index) {
+    /** @type {Beat[]} */
+    const beats = [];
+    for (const track of score.tracks) for (const staff of track.staves) for (const voice of staff.bars[index]?.voices ?? []) {
+        for (const beat of voice.beats) if (!beat.isRest && beat.notes.length > 0) beats.push(beat);
+    }
+    return beats;
+}
+
+/**
+ * Stelle eines Sync-Punkts im Takt (Anteil der Taktlänge, wie FlatSyncPoint.barPosition): der Taktanfang. Ausnahme
+ * Auftakt (Takt 1): der erste Schlag mit Noten, denn Pausen davor sind in der Aufnahme nicht zu hören, und der
+ * Taktanfang läge oft vor ihrem Anfang.
+ * @param {Score} score Noten
+ * @param {number} index Index des Takts
+ * @param {number} [occurrence] Durchgang (ab 0); ein Auftakt hat nur den ersten
+ * @returns {number} 0 bis unter 1
+ */
+export function syncPosition(score, index, occurrence = 0) {
+    const mb = score.masterBars[index];
+    if (index !== 0 || occurrence !== 0 || !mb?.isAnacrusis) return 0;
+    const first = Math.min(...beatsWithNotes(score, 0).map(b => b.playbackStart));
+    return Number.isFinite(first) && first > 0 ? first / mb.calculateDuration() : 0;
+}
+
+/**
+ * Versetzt Sync-Punkte, die nicht am Anfang ihres Takts liegen (aus GP-Dateien, z. B. am Ende des letzten Takts), an
+ * den Anfang des Takts (beim Auftakt an die erste Note, syncPosition()). Der Sync-Editor setzt und verschiebt nur
+ * solche Punkte; andere könnte man dort nicht bearbeiten. Die neue Stelle in der Audiospur ist die, an der die
+ * Wiedergabe mit allen Punkten den Taktanfang spielt (syncedAudioMs()); bis dorthin klingt also alles gleich. Hat der
+ * Takt dort schon einen Punkt oder läge die Stelle vor der Audiospur, fällt der Punkt weg.
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Score} score Noten (Sync-Punkte werden geändert)
+ * @returns {number} Anzahl der versetzten bzw. entfernten Sync-Punkte
+ */
+export function moveSyncPointsToBarStart(alphaTab, score) {
+    const points = score.exportFlatSyncPoints();
+    const regular = p => p.barPosition === syncPosition(score, p.barIndex, p.barOccurence);
+    const moving = points.filter(p => !regular(p));
+    if (!moving.length) return 0;
+    const synced = playbackSyncPoints(alphaTab, score);
+    const bars = playedBars(alphaTab, score);
+    const kept = points.filter(regular);
+    for (const p of moving) {
+        const same = q => q.barIndex === p.barIndex && q.barOccurence === p.barOccurence;
+        const bar = bars.find(b => b.masterBar.index === p.barIndex && b.occurrence === p.barOccurence);
+        if (!bar || kept.some(same)) continue;
+        const position = syncPosition(score, p.barIndex, p.barOccurence);
+        const ms = Math.round(syncedAudioMs(synced, bar.start + position * bar.masterBar.calculateDuration()));
+        if (ms >= 0) kept.push({...p, barPosition: position, millisecondOffset: ms});
+    }
+    score.applyFlatSyncPoints(sortSyncPoints(kept));
+    return moving.length;
+}
+
+/**
  * Sortiert Sync-Punkte wie alphaTab: nach Takt, Wiederholung und Position im Takt.
  * @param {FlatSyncPoint[]} points Sync-Punkte (werden nicht verändert)
  * @returns {FlatSyncPoint[]} sortierte Kopie
@@ -1089,7 +1163,7 @@ export function fitRecordedTempos(alphaTab, score) {
     }
     let adjusted = 0;
     for (const region of regions) {
-        if (roundTempo(region.tempo) === region.recorded) continue;
+        if (region.fits) continue;
         adjusted++;
         for (const a of bars[region.start].tempoAutomations) a.value = roundTempo(a.value * region.factor);
     }
@@ -1229,8 +1303,8 @@ export function applyRecordingTempo(alphaTab, midi, points) {
  * - Name des Tunings nur das Tuning selbst (GP-Dateien haben dort oft Notizen), doppelte Taktstriche nur vor
  *   Abschnitten
  * - ein notierter Auftakt (kurzer Takt oder Pausen am Anfang) wird Auftakt in der Taktart des Songs (setAnacrusis())
- * - mit Audiospur ein Sync-Punkt in Takt 1 und an jedem Tempowechsel (completeSyncPoints()); Tempi ganzzahlig,
- *   sichtbar und ohne Wechsel auf dasselbe Tempo
+ * - Sync-Punkte nur am Anfang eines Takts (moveSyncPointsToBarStart()), mit Audiospur einer in Takt 1 und an jedem
+ *   Tempowechsel (completeSyncPoints()); Tempi ganzzahlig, sichtbar und ohne Wechsel auf dasselbe Tempo
  * Tonart, Vorzeichen, Spurnamen und Capo je Spur bleiben; Abweichungen von der Konvention löst danach
  * resolveConflicts() in conflicts.js.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
@@ -1273,6 +1347,7 @@ function cleanImportedScore(alphaTab, score, chordCatalog) {
         }
     }
     if (isImplicitAnacrusis(score)) setAnacrusis(alphaTab, score, true);
+    moveSyncPointsToBarStart(alphaTab, score);
     // Erst die Sync-Punkte ergänzen, dann runden: Mit einem Sync-Punkt an jedem Tempowechsel ändert das Runden die
     // Wiedergabe mit Audiospur nicht mehr.
     completeSyncPoints(alphaTab, score);
@@ -1336,10 +1411,10 @@ export async function readGpFile(file) {
     const short = tracksWithShortBeats(result);
     return {
         meta, changes: resolved.changes, lyrics: resolved.lyrics,
-        // Der Grund einer Baustelle ist auf dem Server auf 500 Zeichen begrenzt.
+        // Der Grund einer Baustelle ist auf dem Server auf 5000 Zeichen begrenzt.
         shortBeats: short.length ? {
             name: shortBeatsName(short),
-            wip: {reason: describeShortBeats(short).slice(0, 500), tracks: short.map(t => t.name)},
+            wip: {reason: describeShortBeats(short).slice(0, 5000), tracks: short.map(t => t.name)},
         } : null,
         ...exportScore(alphaTab, result)
     };
@@ -2072,8 +2147,10 @@ export function barLength(mb) {
 }
 
 /**
- * Stimmen von Takt 1 und wie viele Pausen am Anfang alle mit Inhalt (Noten, Akkorde, Texte, Silben) gemeinsam haben.
- * Eine Pause, die über diese Grenze reicht, muss sich dort teilen lassen, sonst endet die Grenze vor ihr.
+ * Stimmen von Takt 1 und wie viele Pausen am Anfang alle mit Inhalt (Noten, Akkorde, Silben) gemeinsam haben. Ein
+ * Text über einer Pause zählt nicht (z. B. "Lead Guitar" am Anfang einer Spur): Er wandert beim Auftakt mit, siehe
+ * setAnacrusis(). Eine Pause, die über diese Grenze reicht, muss sich dort teilen lassen, sonst endet die Grenze vor
+ * ihr.
  * @param {Score} score Noten
  * @returns {{voices: Voice[], filled: Voice[], cut: number}} Stimmen mit Schlägen, davon die mit Inhalt, gemeinsame
  *   Pausen in Ticks (Infinity ohne Inhalt)
@@ -2086,7 +2163,7 @@ function firstBarRests(score) {
     }
 
     /** @param {Beat} beat @returns {boolean} */
-    const content = beat => !beat.isRest || !!beat.chordId || !!beat.text || !!beat.lyrics?.some(l => l);
+    const content = beat => !beat.isRest || !!beat.chordId || !!beat.lyrics?.some(l => l);
     const filled = voices.filter(v => v.beats.some(content));
     let cut = Math.min(...filled.map(v => timeline(v).find(e => content(e.beat)).start));
     for (let changed = true; changed;) {
@@ -2147,7 +2224,8 @@ function shiftFirstSyncPoints(score, cut, length) {
  * Macht Takt 1 zum Auftakt bzw. wieder zum vollen Takt und rechnet ihn um. Als Auftakt bekommt er die Taktart von
  * Takt 2, Pausen am Anfang, die alle Spuren mit Inhalt gemeinsam haben, fallen weg, und Spuren ohne Inhalt bekommen
  * Pausen so lang wie der Auftakt. Ohne Auftakt bekommt er die Taktart, die zu seiner Länge passt (z. B. 7/16).
- * Inhalt sind Noten, Akkorde, Texte und Silben. Geht es nicht, bleibt alles unverändert.
+ * Inhalt sind Noten, Akkorde und Silben; ein Text über einer wegfallenden Pause kommt auf den ersten Schlag, der
+ * bleibt. Geht es nicht, bleibt alles unverändert.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten, werden geändert
  * @param {boolean} on Auftakt oder voller Takt
@@ -2193,15 +2271,28 @@ export function setAnacrusis(alphaTab, score, on) {
         beat.dots = dots;
         return beat;
     });
+    /**
+     * Texte der Schläge, die wegfallen, auf den ersten Schlag, der bleibt (vor einen eigenen Text).
+     * @param {Beat[]} removed wegfallende Schläge
+     * @param {Beat} [kept] erster Schlag, der bleibt
+     * @returns {void}
+     */
+    const keepTexts = (removed, kept) => {
+        const texts = removed.map(b => b.text).filter(Boolean);
+        if (kept && texts.length) kept.text = [...texts, kept.text].filter(Boolean).join(' ');
+    };
     shiftFirstSyncPoints(score, cut, length);
     for (const voice of voices) {
         if (!filled.includes(voice)) {
-            voice.beats.splice(0, voice.beats.length, ...restBeats(voice, rests));
+            const removed = voice.beats.splice(0, voice.beats.length, ...restBeats(voice, rests));
+            keepTexts(removed, voice.beats[0]);
             continue;
         }
         const before = timeline(voice).filter(e => e.start < cut);
         const across = before.find(e => e.end > cut);
-        voice.beats.splice(0, before.length, ...(across ? restBeats(voice, splitTicks(across.end - cut)) : []));
+        const removed = voice.beats.splice(0, before.length,
+            ...(across ? restBeats(voice, splitTicks(across.end - cut)) : []));
+        keepTexts(removed, voice.beats[0]);
     }
     first.timeSignatureNumerator = second.timeSignatureNumerator;
     first.timeSignatureDenominator = second.timeSignatureDenominator;
@@ -2301,7 +2392,9 @@ export function playedBars(alphaTab, score) {
 /**
  * Ein Tempowechsel braucht einen Sync-Punkt am Anfang seines Takts: Sonst verteilt die Wiedergabe die Zeit zwischen
  * den Sync-Punkten nach dem neuen Tempo, und alles bis zum nächsten verrutscht. Setzt ihn (in jeder Wiederholung des
- * Takts) an die Stelle, an der der Takt in der Audiospur jetzt beginnt. Ohne Sync-Punkte im Song geschieht nichts.
+ * Takts) an die Stelle, an der der Takt in der Audiospur jetzt beginnt, nicht vor ihren Anfang (dort gäbe es nichts,
+ * woran sich die Wiedergabe ausrichten könnte; hinter ihr Ende räumt der Server auf, siehe
+ * drop_sync_points_outside() in api/lib/file_store.php). Ohne Sync-Punkte im Song geschieht nichts.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten, noch mit dem alten Tempo (Sync-Punkte werden ergänzt)
  * @param {number} index Takt
@@ -2315,10 +2408,9 @@ export function syncTempoBar(alphaTab, score, index) {
     for (const bar of playedBars(alphaTab, score)) {
         if (bar.masterBar.index !== index) continue;
         if (points.some(p => p.barIndex === index && p.barOccurence === bar.occurrence && p.barPosition === 0)) continue;
-        points.push({
-            barIndex: index, barOccurence: bar.occurrence, barPosition: 0,
-            millisecondOffset: Math.round(syncedAudioMs(synced, bar.start)),
-        });
+        const ms = Math.round(syncedAudioMs(synced, bar.start));
+        if (ms < 0) continue;
+        points.push({barIndex: index, barOccurence: bar.occurrence, barPosition: 0, millisecondOffset: ms});
         added++;
     }
     if (added) score.applyFlatSyncPoints(sortSyncPoints(points));
@@ -2326,12 +2418,13 @@ export function syncTempoBar(alphaTab, score, index) {
 }
 
 /**
- * Ergänzt fehlende Sync-Punkte beim Import (nur mit Audiospur, also wenn die Noten Sync-Punkte haben): einen am Anfang
- * von Takt 1 und einen am Anfang jedes Takts mit Tempowechsel (syncTempoBar()). Gesetzt wird jeder an die Stelle, an
+ * Ergänzt fehlende Sync-Punkte beim Import (nur mit Audiospur, also wenn die Noten Sync-Punkte haben): einen in Takt 1
+ * (am Anfang, beim Auftakt an der ersten Note, siehe syncPosition(); ein Punkt am Anfang eines Auftakts wandert
+ * dorthin) und einen am Anfang jedes Takts mit Tempowechsel (syncTempoBar()). Gesetzt wird jeder an die Stelle, an
  * der die Wiedergabe den Takt jetzt schon erwartet; am Klang ändert sich also nichts. Danach hängt die Wiedergabe nicht
  * mehr am Verhältnis der notierten Tempi (siehe syncTempoBar()), und das Runden der Tempi verschiebt nichts. Vor Takt 1
- * gilt das Tempo des ersten Abschnitts rückwärts (syncedAudioMs()), auch ein negativer Wert ist möglich (die
- * Audiospur setzt erst nach dem Taktanfang ein).
+ * gilt das Tempo des ersten Abschnitts rückwärts (syncedAudioMs()). Sync-Punkte liegen immer auf der Audiospur: Läge
+ * die Stelle vor ihrem Anfang, bekommt Takt 1 keinen.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten (Sync-Punkte werden ergänzt)
  * @returns {number} Anzahl der gesetzten Sync-Punkte
@@ -2341,12 +2434,16 @@ export function completeSyncPoints(alphaTab, score) {
     if (!synced.length) return 0;
     let added = 0;
     const points = score.exportFlatSyncPoints();
-    if (!points.some(p => p.barIndex === 0 && p.barOccurence === 0 && p.barPosition === 0)) {
-        points.push({
-            barIndex: 0, barOccurence: 0, barPosition: 0, millisecondOffset: Math.round(syncedAudioMs(synced, 0)),
-        });
-        score.applyFlatSyncPoints(sortSyncPoints(points));
-        added++;
+    const position = syncPosition(score, 0);
+    const inFirst = p => p.barIndex === 0 && p.barOccurence === 0;
+    if (!points.some(p => inFirst(p) && p.barPosition === position)) {
+        const ms = Math.round(syncedAudioMs(synced, position * score.masterBars[0].calculateDuration()));
+        const kept = points.filter(p => !inFirst(p));
+        if (ms >= 0) {
+            kept.push({barIndex: 0, barOccurence: 0, barPosition: position, millisecondOffset: ms});
+            added++;
+        }
+        score.applyFlatSyncPoints(sortSyncPoints(kept));
     }
     for (const mb of score.masterBars) {
         if (mb.index > 0 && mb.tempoAutomations.length) added += syncTempoBar(alphaTab, score, mb.index);
@@ -3736,18 +3833,21 @@ export function duplicateTrack(parse, tex, score, index, at = index + 1) {
  * bleibt auch die Fortsetzung samt Haltebogen. Alle anderen Schläge werden Pausen, und aufeinanderfolgende Pausen
  * werden zu möglichst wenigen zusammengefasst (mergeRests()); weitere Stimmen der Spur werden Pausen. Ghost Notes
  * werden normale Töne. Die neue Spur heißt "Melodie", hat das Instrument Gesang, kommt ans Ende und bekommt den Text
- * (moveContent()). Mit Ziel ersetzt sie die Zielspur: Stelle, Name und Instrument bleiben, trug sie die Akkorde,
- * ziehen sie mit.
+ * (moveContent()). Mit simplify werden danach die Notenwerte vereinfacht (simplifyRhythm()), bevor die Akkorde
+ * kommen. Mit Ziel ersetzt sie die Zielspur: Stelle, Name und Instrument bleiben, trug sie die Akkorde, ziehen sie
+ * mit.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {function(string): Score} parse liest alphaTex ein
  * @param {string} tex alphaTex der Noten (Stand vor der Änderung)
  * @param {Score} score dieselben Noten als Modell, werden geändert
  * @param {number} index Spur, aus der die Melodie kommt
  * @param {?number} [target] Spur, die überschrieben wird (auch die Quellspur selbst); null für eine neue
- * @returns {?{notes: number, bars: number}} Melodietöne und Takte, deren Pausen nicht zusammengefasst werden konnten
- *   (Triolennoten, Vorschläge: dort bleiben sie, wie sie sind); null ohne Text
+ * @param {RhythmSimplification} [simplify] wie die Notenwerte vereinfacht werden; ohne bleiben sie, wie sie sind
+ * @returns {?{notes: number, bars: number, moved: number, kept: number[]}} Melodietöne, Takte, deren Pausen nicht
+ *   zusammengefasst werden konnten (Triolennoten, Vorschläge: dort bleiben sie, wie sie sind), beim Vereinfachen
+ *   gerückte Noten und Takte (Indizes), die sich nicht vereinfachen ließen; null ohne Text
  */
-export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = null) {
+export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = null, simplify = {grid: 0, triplets: false}) {
     const text = lyricsTrack(score);
     if (!text) return null;
 
@@ -3758,7 +3858,7 @@ export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = n
     }
     const copy = parse(tex).tracks[index];
     stripContent(copy);
-    const result = {notes: 0, bars: 0};
+    const result = {notes: 0, bars: 0, moved: 0, kept: []};
     for (const staff of copy.staves) {
         /** @type {?Note} zuletzt behaltener Melodieton; klingt er per Haltebogen weiter, bleibt die Fortsetzung */
         let held = null;
@@ -3792,12 +3892,147 @@ export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = n
     insertTrack(score, copy, old ? target : score.tracks.length);
     setInstrument(alphaTab, copy, old ? instrumentOf(old) : instrumentByKey('voice'));
     moveContent(alphaTab, score, 'lyrics', copy.index, 'insert');
+    if (simplify.grid || simplify.triplets) {
+        for (const bar of copy.staves[0].bars) {
+            const voice = bar.voices[0];
+            if (!voice || voice.isEmpty) continue;
+            const moved = simplifyRhythm(alphaTab, voice, simplify);
+            if (moved === null) result.kept.push(bar.index);
+            else result.moved += moved;
+        }
+    }
     if (old) {
         if (chordsTrack(score) === old) moveContent(alphaTab, score, 'chords', copy.index, 'insert');
         deleteTrack(score, old.index);
         copy.name = copy.shortName = old.name;
     }
     return result;
+}
+
+/**
+ * Wie "Melodie ableiten" die Notenwerte vereinfacht ("Notenwerte vereinfachen").
+ * @typedef {Object} RhythmSimplification
+ * @property {0|8|16} grid feinstes Raster (Achtel bzw. Sechzehntel); 0: Noten bleiben, wo sie sind
+ * @property {boolean} triplets Triolen auflösen
+ */
+
+/**
+ * Vereinfacht den Rhythmus einer Stimme (eine Melodie: höchstens ein Ton je Schlag), so wie "Metrum umschreiben"
+ * ungenau Notiertes rückt:
+ * - Einsätze und Enden der Noten rücken auf das nächste Rasterpunkt (höchstens ein halbes Raster weit). Eine Note
+ *   bleibt mindestens ein Raster lang und reicht höchstens bis zum nächsten Einsatz; eine kurze Pause nach einer Note
+ *   geht so in ihr auf, längere bleiben (Atempausen). Reichte eine Note bis zum nächsten Einsatz, bleibt das so.
+ * - Triolen auflösen: Eine Triole füllt die Länge zweier ihrer Notenwerte (Triolenachtel eine Viertel, Triolenviertel
+ *   eine Halbe). Steht nur die zweite oder die dritte Stelle der Triole, kommt sie auf die Mitte (Triolenviertel und
+ *   Triolenachtel werden zwei Achtel, wie Swing); stehen beide, kommen sie auf die Mitte und drei Viertel (drei
+ *   Triolenachtel werden Achtel und zwei Sechzehntel, das geht nur mit dem Raster der Sechzehntel). Ohne Raster gilt
+ *   für die Triolen das der Sechzehntel.
+ * - Danach schreibt splitTicks() jede Note neu, angebundene Schläge mit möglichst wenigen Notenwerten; Silben,
+ *   Akkorde und Haltebögen in den Takt davor und danach bleiben am ersten bzw. letzten Schlag der Note.
+ * Schläge mit Silbe ohne Ton (Pausen) rücken wie Noten. Der Takt bleibt unverändert, wenn er Vorschläge hat, wenn er
+ * Triolen hat und sie nicht aufgelöst werden sollen, oder wenn zwei Einsätze auf dieselbe Stelle fielen.
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Voice} voice Stimme, wird geändert
+ * @param {RhythmSimplification} simplify Raster und Triolen
+ * @returns {?number} gerückte Noten (Einsatz oder Ende); null, wenn der Takt so bleiben muss
+ */
+export function simplifyRhythm(alphaTab, voice, simplify) {
+    const beats = timeline(voice);
+    if (beats.some(e => e.beat.graceType)) return null;
+    const tuplets = beats.some(e => e.beat.hasTuplet);
+    if (tuplets && !simplify.triplets) return simplify.grid ? null : 0;
+    if (!simplify.grid && !tuplets) return 0;
+    const total = beats.at(-1)?.end ?? 0;
+
+    /** Noten (und Silben ohne Ton): erster Schlag, Anfang und Ende samt angebundener Schläge im Takt. */
+    const events = [];
+    for (const e of beats) {
+        const head = e.beat.notes.length > 0 || e.beat.lyrics?.some(l => l?.trim());
+        const last = events.at(-1);
+        const tied = e.beat.notes.length > 0 && e.beat.notes.every(n => n.isTieDestination)
+            && !e.beat.lyrics?.some(l => l?.trim())
+            && last && last.end === e.start && !last.beat.isRest;
+        if (tied) {
+            last.end = e.end;
+        } else if (head) {
+            events.push({beat: e.beat, start: e.start, end: e.end, tuplet: e.beat.hasTuplet});
+        }
+    }
+    /**
+     * Triole, in der eine Stelle liegt: Anfang und Länge (zwei Notenwerte). Triolen folgen ab dem Anfang ihrer Reihe
+     * von Triolennoten aufeinander; mit Triolenvierteln darin ist eine eine Halbe lang, sonst eine Viertel.
+     * @param {number} tick Stelle (Anfang einer Triolennote)
+     * @returns {{start: number, span: number}}
+     */
+    const tripletAt = tick => {
+        const i = beats.findIndex(e => e.start === tick);
+        let a = i;
+        while (a > 0 && beats[a - 1].beat.hasTuplet) a--;
+        let b = i;
+        while (b < beats.length - 1 && beats[b + 1].beat.hasTuplet) b++;
+        const run = beats.slice(a, b + 1);
+        const span = run.some(e => e.beat.duration <= 4) ? 2 * QUARTER_TICKS : QUARTER_TICKS;
+        return {start: beats[a].start + Math.floor((tick - beats[a].start + 1) / span) * span, span};
+    };
+    const unit = grid => (grid ? WHOLE_TICKS / grid : 0);
+    const near = (t, step) => Math.round(t / step) * step;
+
+    // Neue Einsätze.
+    const starts = events.map(ev => {
+        if (!ev.tuplet) return simplify.grid ? near(ev.start, unit(simplify.grid)) : ev.start;
+        const step = unit(simplify.grid || 16);
+        const {start, span} = tripletAt(ev.start);
+        const at = x => Math.abs(ev.start - start - x) < 1;
+        const second = span / 3;
+        const third = span * 2 / 3;
+        if (at(second) || at(third)) {
+            const used = x => events.some(o => o.tuplet && Math.abs(o.start - start - x) < 1);
+            const to = used(second) && used(third) && at(third) ? span * 3 / 4 : span / 2;
+            return to % step ? NaN : start + to;
+        }
+        return near(ev.start, step);
+    });
+    for (let i = 0; i < starts.length; i++) {
+        if (!Number.isFinite(starts[i]) || starts[i] >= total || (i > 0 && starts[i] <= starts[i - 1])) return null;
+    }
+    // Neue Enden: auf das Raster, mindestens eines lang, höchstens bis zum nächsten Einsatz (gebunden: bis dorthin).
+    const ends = events.map((ev, i) => {
+        const next = starts[i + 1] ?? total;
+        if (ev.end === (events[i + 1]?.start ?? total)) return next;
+        const step = ev.tuplet ? unit(simplify.grid || 16) : unit(simplify.grid);
+        const end = step ? Math.max(near(ev.end, step), starts[i] + step) : ev.end;
+        return Math.min(end, next);
+    });
+    const restParts = ticks => (ticks > 0 ? splitTicks(ticks) : []);
+    const plan = events.map((ev, i) => ({
+        ev, gap: restParts(starts[i] - (i ? ends[i - 1] : 0)), parts: splitTicks(ends[i] - starts[i]),
+    }));
+    const tail = restParts(total - (ends.at(-1) ?? 0));
+    if (!tail || plan.some(p => !p.gap || !p.parts)) return null;
+
+    const rest = ({duration, dots}) => {
+        const beat = new alphaTab.model.Beat();
+        beat.voice = voice;
+        beat.duration = duration;
+        beat.dots = dots;
+        return beat;
+    };
+    /** @type {Beat[]} */
+    const rebuilt = [];
+    for (const {ev, gap, parts} of plan) {
+        rebuilt.push(...gap.map(rest));
+        ev.beat.tupletNumerator = -1;
+        ev.beat.tupletDenominator = -1;
+        rebuilt.push(...tieChain(alphaTab, ev.beat, parts));
+    }
+    rebuilt.push(...tail.map(rest));
+    voice.beats.splice(0, voice.beats.length, ...rebuilt);
+    let start = 0;
+    for (const beat of rebuilt) {
+        beat.playbackStart = start;
+        start += beatTicks(beat);
+    }
+    return events.filter((ev, i) => ev.start !== starts[i] || ev.end !== ends[i]).length;
 }
 
 /**

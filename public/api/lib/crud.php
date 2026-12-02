@@ -59,7 +59,7 @@ const SONG_LEVELS = ['can', 'practice', 'cannot'];
  * Höchstlänge des Grunds einer Baustelle (Feld wip.reason in song.json).
  * @var int
  */
-const SONG_WIP_REASON_MAX = 500;
+const SONG_WIP_REASON_MAX = 5000;
 
 
 /**

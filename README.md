@@ -869,11 +869,25 @@ Proben 90 bis 100 % der Akkorde (je Viertel).
 
 Die höchsten Töne mit Liedtext werden zur Melodiespur.
 
+##### Notenwerte vereinfachen
+
+Melodien aus Guitar Pro sind oft ungenau notiert: Silben setzen auf Achteln ein, enden aber auf Zweiunddreißigsteln
+(kurz gesungen, mit kleinen Pausen dazwischen). Wie bei "Metrum umschreiben" rücken dann Einsätze und Enden der Noten
+auf das nächste Rasterpunkt, höchstens ein halbes Raster weit. Voreingestellt ist "nicht".
+
+- **Raster:** Sechzehntel oder Achtel. Damit verschwinden auch 32tel und punktierte 16tel.
+- **Keine Silbe geht verloren:** Jede Note bleibt mindestens ein Raster lang. Fielen zwei Einsätze auf dieselbe Stelle,
+  bleibt der Takt, wie er ist, und die Meldung nennt ihn.
+- **Kurze Pausen** nach einer Note gehen in ihr auf, längere (Atempausen) bleiben. Was gebunden war, bleibt gebunden.
+- **Triolen auflösen** (Schalter): Triolenviertel und Triolenachtel werden zwei Achtel (wie Swing), drei Triolenachtel
+  Achtel und zwei Sechzehntel; Triolenviertel über eine Halbe entsprechend Viertel und zwei Achtel. Ohne den Schalter
+  bleiben Takte mit Triolen, wie sie sind.
+
 ##### Tonhöhe mithilfe der Audiospur korrigieren
 
 Der Rhythmus der Melodie kommt aus den Noten (eine Silbe je Note), die Tonhöhe jeder Silbe aus dem Gesang in der
-Aufnahme. Der Schalter geht nur, wenn die Audiospur Sync-Punkte hat. Gerechnet wird im Browser, in reinem JavaScript
-ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
+Aufnahme. Der Schalter ist aus und geht nur, wenn die Audiospur Sync-Punkte hat. Gerechnet wird im Browser, in reinem
+JavaScript ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 
 1. **Zeit jeder Silbe:** Über die Sync-Punkte bekommt jede Silbe ihren Abschnitt in der Aufnahme, vom Anschlag bis zum
    Ende ihrer angebundenen Noten. Stellen ohne Melodienote ab 250 ms sind Gesangspausen.

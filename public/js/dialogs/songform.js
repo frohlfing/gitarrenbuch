@@ -93,7 +93,7 @@ export function openSongForm(song, onSaved, onDeleted = null) {
     ${isEdit ? wipHtml(s) : ''}
     <div class="form-field">
       <label for="notesInput">Notizen</label>
-      <textarea id="notesInput" rows="6">${escapeHtml(s.notes ?? '')}</textarea>
+      <textarea id="notesInput">${escapeHtml(s.notes ?? '')}</textarea>
     </div>
     <div class="btn-row">
       <button class="btn btn-primary" id="saveBtn" type="button">Speichern</button>
@@ -137,7 +137,7 @@ export function openSongForm(song, onSaved, onDeleted = null) {
                 level: document.querySelector('#ratingLine [data-level][aria-pressed="true"]')?.dataset.level ?? null,
                 favorite: byId('favoriteInput').getAttribute('aria-pressed') === 'true',
                 wip: /** @type {HTMLInputElement} */ (byId('wipInput')).checked ? {
-                    reason: /** @type {HTMLInputElement} */ (byId('wipReason')).value.trim(),
+                    reason: /** @type {HTMLTextAreaElement} */ (byId('wipReason')).value.trim(),
                     tracks: [...document.querySelectorAll('#wipFields [data-wip-track]:checked')]
                         .map(b => /** @type {HTMLInputElement} */ (b).value),
                     audio: /** @type {HTMLInputElement} */ (byId('wipAudio')).checked,
@@ -202,7 +202,7 @@ function wipHtml(s) {
                 Baustelle ${WIP_MARK}
             </label>
             <div id="wipFields"${s.wip ? '' : ' hidden'}>
-                <input type="text" id="wipReason" maxlength="500" value="${escapeHtml(s.wip?.reason ?? '')}" placeholder="Grund, z. B. Melodie fehlt noch" aria-label="Grund der Baustelle">
+                <textarea id="wipReason" maxlength="5000" placeholder="Grund, z. B. Melodie fehlt noch" aria-label="Grund der Baustelle">${escapeHtml(s.wip?.reason ?? '')}</textarea>
                 <div class="wip-tracks">${tracks.map(name => `<label>
                     <input type="checkbox" data-wip-track value="${escapeHtml(name)}"${s.wip?.tracks.includes(name) ? ' checked' : ''}> ${escapeHtml(name)}</label>`)
                         .join('')}<label><input type="checkbox" id="wipAudio"${s.wip?.audio ? ' checked' : ''}> Audio</label></div>

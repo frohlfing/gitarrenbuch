@@ -9,7 +9,7 @@
     <!-- Versionszähler: nur hier erhöhen, bei jedem Hochladen mit geänderten Dateien, damit Browser keine alten Fassungen
          aus dem Cache nehmen. Er gilt für die Stylesheets unter css/, app.js und alle Module unter js/ (Import-Map am Ende der Seite). -->
     <script>
-        const VERSION = '20261203n';
+        const VERSION = '20261204c';
         // css/editor.css lädt erst die Bearbeitungsseite (openNoteEditor() in app.js).
         for (const stylesheet of ['base', 'overview', 'player']) {
             document.write(`<link rel="stylesheet" href="css/${stylesheet}.css?v=${VERSION}">`);
