@@ -953,7 +953,7 @@ export class RhythmDialog {
         const message = (target === null ? `Spur „${name}“ als erste Spur angelegt` : `Spur „${name}“ überschrieben`)
             + ', sie trägt jetzt die Akkorde.'
             + (result.gripless.length ? ` Ohne Griff (Pausen): ${result.gripless.join(', ')}.` : '');
-        if (lost) ed.toast(`${message}\n• ${lost} abgeleitete Akkorde ohne Schlag (Triolennote oder Vorschlag an der Stelle).`,
+        if (lost) ed.toast(`${message}\n• ${lost} abgeleitete Akkorde ohne Schlag (Triolennote oder Grace Note an der Stelle).`,
             {warn: true});
         else ed.toast(message);
     }

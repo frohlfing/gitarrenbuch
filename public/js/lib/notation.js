@@ -834,13 +834,60 @@ export function parseScore(alphaTab, tex, settings) {
 
 /**
  * Schreibt ein Modell als alphaTex, ungeprüft (die Bearbeitungsseite nach jeder Änderung; gespeichert wird mit
- * writeScoreChecked()).
+ * writeScoreChecked()). Vorher werden eingesetzte Schläge verkettet (linkBeats()).
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
- * @param {Score} score Noten
+ * @param {Score} score Noten, Takte mit eingesetzten Schlägen werden neu berechnet
  * @returns {string} alphaTex
  */
 export function writeScore(alphaTab, score) {
+    linkBeats(alphaTab, score);
     return new alphaTab.exporter.AlphaTexExporter().exportToString(score, new alphaTab.Settings());
+}
+
+/**
+ * Verkettet eingesetzte Schläge wie alphaTab beim Einlesen: Index, Schlag davor und danach (auch über die Taktgrenze:
+ * letzter Schlag einer Stimme ↔ erster derselben Stimme im nächsten Takt), Haltebögen zur Note davor (chain()), dann
+ * rechnet alphaTab den Takt neu (finish()). Der Exporter schreibt Angaben wie Dynamik und Instrument nur, wo sie sich
+ * gegenüber dem Schlag davor ändern; einem neuen Schlag ohne Verkettung schriebe er sie jedes Mal dazu ("dy f" an
+ * jeder Pause), dem ersten Schlag der Spur fehlte das Instrument. Richtig verkettete Takte bleiben unberührt.
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Score} score Noten, werden geändert
+ * @returns {number} neu verkettete Takte
+ */
+export function linkBeats(alphaTab, score) {
+    /** @type {?Settings} */
+    let settings = null;
+    let count = 0;
+    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
+        // Letzter Schlag derselben Stimme im Takt davor (null: keiner, dann bleibt die Verkettung, wie sie ist).
+        const before = (/** @type {Voice} */ voice) => bar.previousBar?.voices[voice.index]?.beats.at(-1) ?? null;
+        const inner = bar.voices.some(voice => voice.beats.some((beat, i, beats) => beat.index !== i
+            || beat.voice !== voice || (i > 0 && beat.previousBeat !== beats[i - 1])
+            || (i < beats.length - 1 && beat.nextBeat !== beats[i + 1])));
+        const across = bar.voices.some(voice => {
+            const last = before(voice);
+            const first = voice.beats[0];
+            return last && first && (first.previousBeat !== last || last.nextBeat !== first);
+        });
+        if (!inner && !across) continue;
+        for (const voice of bar.voices) {
+            const last = before(voice);
+            voice.beats.forEach((beat, i, beats) => {
+                beat.index = i;
+                beat.voice = voice;
+                if (i > 0) beat.previousBeat = beats[i - 1];
+                else if (last) beat.previousBeat = last;
+                if (i < beats.length - 1) beat.nextBeat = beats[i + 1];
+            });
+            if (last && voice.beats[0]) last.nextBeat = voice.beats[0];
+        }
+        // Haltebögen: Die Note davor sucht alphaTab nur mit Datenablage (wie beim Einlesen), sonst bleibt sie leer.
+        const bag = new Map();
+        for (const voice of bar.voices) for (const beat of voice.beats) beat.chain(bag);
+        bar.finish(settings ??= new alphaTab.Settings());
+        count++;
+    }
+    return count;
 }
 
 /** Höchstens so viele Takte nennt describeScoreLoss(), danach "…". */
@@ -1295,7 +1342,43 @@ export function applyRecordingTempo(alphaTab, midi, points) {
 }
 
 /**
+ * Entfernt alle Grace Notes: Der Editor kann sie nicht eingeben, und für Anfänger sind sie zu schwer.
+ * Sie nehmen keine Zeit im Takt ein, der Rhythmus bleibt. Akkord, Text, Silben und Automationen (z. B. Instrument)
+ * einer Grace Note gehen an den Schlag danach, wenn der keine eigenen hat; Haltebögen von einer Grace Note entfallen.
+ * Die Schläge verkettet writeScore() neu (linkBeats()).
+ * @param {Score} score Noten, werden geändert
+ * @returns {number} entfernte Grace Notes
+ */
+export function removeGraceNotes(score) {
+    let count = 0;
+    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
+        for (const voice of bar.voices) {
+            if (!voice.beats.some(b => b.graceType)) continue;
+            const kept = voice.beats.filter(b => !b.graceType);
+            // Ein Takt nur aus Grace Notes kommt nicht vor (sie hängen am Schlag danach); dann bleibt er.
+            if (!kept.length) continue;
+            voice.beats.forEach((beat, i) => {
+                if (!beat.graceType) return;
+                count++;
+                const next = voice.beats.slice(i + 1).find(b => !b.graceType) ?? null;
+                if (!next) return;
+                if (beat.chordId && !next.chordId) next.chordId = beat.chordId;
+                if (beat.text && !next.text) next.text = beat.text;
+                if (beat.lyrics?.some(l => l.trim()) && !next.lyrics?.some(l => l.trim())) next.lyrics = beat.lyrics;
+                next.automations.push(...beat.automations.filter(a => !next.automations.some(b => b.type === a.type)));
+                for (const note of next.notes) {
+                    if (note.isTieDestination && note.tieOrigin?.beat === beat) note.isTieDestination = false;
+                }
+            });
+            voice.beats.splice(0, voice.beats.length, ...kept);
+        }
+    }
+    return count;
+}
+
+/**
  * Bereinigt Noten aus Guitar Pro für das Gitarrenbuch, ohne Rückfrage:
+ * - keine Grace Notes (removeGraceNotes())
  * - je Spur und Akkordname ein Griffbild aus dem Katalog (normalizeChords()), keine Griffbilder in den Noten
  * - keine Rhythmus-Schrägstriche (alphaTab 1.8.4 stürzt bei nur Tabs daran ab), keine Anzeige-Angaben je Spur, keine
  *   Zeilenaufteilung (rowBreaks()), kein Systemtrenner, keine Fingerangaben, nur einfache Betonungen
@@ -1313,6 +1396,7 @@ export function applyRecordingTempo(alphaTab, midi, points) {
  * @returns {void}
  */
 function cleanImportedScore(alphaTab, score, chordCatalog) {
+    removeGraceNotes(score);
     normalizeChords(alphaTab, score, chordCatalog);
     for (const mb of score.masterBars) {
         if (!mb.section) continue;
@@ -3383,7 +3467,7 @@ const MIN_TICKS = WHOLE_TICKS / 32;
  * Länge eines Schlags in MIDI-Ticks, aus Notenwert, Punktierung und Triolennote berechnet. playbackDuration taugt hier
  * nicht: moveContent() teilt Schläge, und neue Schläge haben sie erst nach dem Neueinlesen.
  * @param {Beat} beat Schlag
- * @returns {number} 0 für Vorschläge (sie liegen vor dem Schlag und zählen nicht)
+ * @returns {number} 0 für Grace Notes (sie liegen vor dem Schlag und zählen nicht)
  */
 export function beatTicks(beat) {
     if (beat.graceType) return 0;
@@ -3396,7 +3480,7 @@ export function beatTicks(beat) {
 
 /**
  * Notenwerte einer Spur, die kürzer sind als eine Zweiunddreißigstel (64tel, 128tel …) und die der Editor nicht
- * unterstützt; Vorschläge zählen nicht.
+ * unterstützt; Grace Notes zählen nicht.
  * @param {Track} track Spur
  * @returns {number[]} Notenwerte (64, 128 …), die längsten zuerst; leer ohne
  */
@@ -3515,6 +3599,67 @@ export function barLengthProblems(score) {
 }
 
 /**
+ * Notenwerte, die für Anfänger schwer zu lesen sind (durationProblems()). Nicht ins Raster der Patterns (Achtel und
+ * Sechzehntel) passen short: kürzer als eine Sechzehntel (32tel, 64tel …); dotted16: punktierte Sechzehntel oder
+ * doppelt punktierte Achtel (beide enden auf einer 32tel); tuplet: Triolen und andere N-tolen. Ins Raster passt
+ * sixteenth: Sechzehntel.
+ * @type {readonly string[]}
+ */
+export const HARD_DURATIONS = ['short', 'dotted16', 'tuplet', 'sixteenth'];
+
+/**
+ * Takte einer Spur mit schwer lesbaren Notenwerten einer Art (durationProblems()).
+ * @typedef {Object} DurationProblem
+ * @property {Track} track Spur
+ * @property {boolean} melody ob die Spur die Melodie trägt: die Spur mit dem Text (lyricsTrack()) oder eine
+ *   Fingerstyle-Spur (Name enthält "fingerstyle")
+ * @property {string} kind Art (HARD_DURATIONS)
+ * @property {boolean} avoid true: passt nicht ins Raster der Patterns, muss geändert werden; false: wenn möglich
+ *   vermeiden (Triolen in der Melodie, Sechzehntel außerhalb der Melodie)
+ * @property {number[]} bars Takte (Index, aufsteigend)
+ */
+
+/**
+ * Sucht die Notenwerte, die das Gitarrenbuch für Anfänger meidet: Die Patterns kennen nur Achtel und Sechzehntel; was
+ * nicht in dieses Raster passt (Triolen, punktierte Sechzehntel, kürzer als Sechzehntel), muss geändert werden.
+ * Ausnahme sind Spuren mit der Melodie (Spur mit dem Text, Fingerstyle): Dort sind Sechzehntel in Ordnung und Triolen
+ * erlaubt, aber wenn möglich zu vermeiden. In den anderen Spuren (Begleitung nach einem Pattern) sind Sechzehntel
+ * wenn möglich zu vermeiden; Triolen-Feeling schreibt man dort als Achtel mit Shuffle.
+ * Pausen zählen mit (eine 32tel-Pause liest sich so schwer wie eine 32tel-Note), Grace Notes nicht. Leere Takte und
+ * Stimmen zählen nicht.
+ * @param {Score} score Noten
+ * @returns {DurationProblem[]} nach Spur, dann Art (HARD_DURATIONS)
+ */
+export function durationProblems(score) {
+    const melody = lyricsTrack(score);
+    /** @type {DurationProblem[]} */
+    const problems = [];
+    for (const track of score.tracks) {
+        const isMelody = track === melody || track.name.toLowerCase().includes('fingerstyle');
+        /** @type {Map<string, Set<number>>} */
+        const found = new Map(HARD_DURATIONS.map(kind => [kind, new Set()]));
+        for (const staff of track.staves) for (const bar of staff.bars) for (const voice of bar.voices) {
+            if (voice.isEmpty) continue;
+            for (const beat of voice.beats) {
+                if (beat.graceType) continue;
+                const dotted16 = (beat.duration === 16 && beat.dots > 0) || (beat.duration === 8 && beat.dots > 1);
+                const kind = beat.duration > 16 ? 'short' : dotted16 ? 'dotted16' : beat.hasTuplet ? 'tuplet'
+                    : beat.duration === 16 && !isMelody ? 'sixteenth' : null;
+                if (kind) found.get(kind).add(bar.index);
+                // Eine Triole aus Sechzehnteln o. Ä. gehört in beide Listen.
+                if (kind !== 'tuplet' && beat.hasTuplet) found.get('tuplet').add(bar.index);
+            }
+        }
+        for (const [kind, bars] of found) {
+            if (!bars.size) continue;
+            const avoid = kind === 'short' || kind === 'dotted16' || (kind === 'tuplet' && !isMelody);
+            problems.push({track, melody: isMelody, kind, avoid, bars: [...bars].sort((a, b) => a - b)});
+        }
+    }
+    return problems;
+}
+
+/**
  * Zerlegt eine Länge in darstellbare Notenwerte (auch punktiert), die längsten zuerst.
  * @param {number} ticks Länge in MIDI-Ticks
  * @returns {?{duration: number, dots: number}[]} null, wenn es nicht aufgeht (z. B. Triolennoten)
@@ -3545,7 +3690,7 @@ export function splitTicks(ticks) {
  * @param {Beat} beat Schlag in der ersten Stimme
  * @param {number} at Stelle in Ticks ab Anfang des Schlags (zwischen 0 und seiner Länge)
  * @returns {?Beat} der Schlag, der an der Stelle beginnt; null, wenn sich der Schlag dort nicht teilen lässt
- *   (Triolennote, Vorschlag oder eine Länge, die keine Notenwerte ergibt)
+ *   (Triolennote, Grace Note oder eine Länge, die keine Notenwerte ergibt)
  */
 export function splitBeat(alphaTab, beat, at) {
     if (beat.hasTuplet || beat.graceType) return null;
@@ -3555,6 +3700,173 @@ export function splitBeat(alphaTab, beat, at) {
     const [, ...added] = tieChain(alphaTab, beat, [...head, ...tail]);
     beat.voice.beats.splice(beat.voice.beats.indexOf(beat) + 1, 0, ...added);
     return added[head.length - 1];
+}
+
+/**
+ * Schafft in der Spur mit dem Text Platz für weitere Silben eines Worts ("Silben prüfen": "einer" → "ei-ner"), damit
+ * beim Verteilen des neuen Texts (setLyricsText()) nichts nachrutscht: freie Noten zwischen dem Wort und der nächsten
+ * Silbe (vor until), so viele wie need. Zuerst wird jede Silbe des Worts, die auf einer Pause steht, eine Note (Ton
+ * der Note davor). Dann der Reihe nach:
+ * 1. Schon freie Noten dort zählen mit.
+ * 2. Die Pause direkt nach dem Wort wird eine Note (Ton der letzten Silbe), wenn sie mindestens eine Sechzehntel lang
+ *    ist, höchstens eine Viertel lang (der Rest bleibt Pause).
+ * 3. Eine angebundene Fortsetzung der letzten Silbe wird neu angeschlagen.
+ * 4. Die längste Note der letzten Silbe (auch die aus 2.) wird geteilt, auf der gröbsten Zählzeit darin (Achtel vor
+ *    Sechzehntel vor Zweiunddreißigstel), möglichst in der Mitte; beide Teile mindestens eine Zweiunddreißigstel, keine
+ *    Triolennoten.
+ * 5. Die Pause direkt vor dem Wort wird eine Note (Ton der ersten Silbe), und die Silben rücken je einen Schlag nach
+ *    vorn (nur die erste Strophe).
+ * Reicht das alles nicht, ist das Ergebnis null (die Spur kann dann halb geändert sein: vorher an einer Kopie
+ * probieren).
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Beat} first Schlag der ersten Silbe des Worts
+ * @param {Beat} last Schlag der letzten Silbe des Worts
+ * @param {number} need weitere Silben
+ * @param {number} until Ende des Abschnitts in Ticks (Silben gehen nicht darüber hinaus)
+ * @returns {?Beat} Schlag der ersten Silbe danach; null, wenn nicht genug Platz war
+ */
+export function makeSyllableRoom(alphaTab, first, last, need, until) {
+    const time = b => b.voice.bar.masterBar.start + b.playbackStart;
+    const sung = b => Boolean(b.lyrics?.[0]?.trim());
+    const struck = b => b.notes.length > 0 && !b.notes.every(n => n.isTieDestination);
+    const all = first.voice.bar.staff.bars.flatMap(bar => bar.voices[0]?.beats ?? []);
+    const i = all.indexOf(last);
+    const k = all.indexOf(first);
+    if (i < 0 || k < 0) return null;
+    let end = all.findIndex((b, j) => j > i && (sung(b) || time(b) >= until));
+    if (end < 0) end = all.length;
+    const after = all.slice(i + 1, end);
+    const free = after.filter(b => struck(b)).length;
+    // Fortsetzungen der letzten Silbe (angebunden, direkt dahinter) und die Pause danach.
+    const ties = [];
+    for (const b of after) {
+        if (b.notes.length && b.notes.every(n => n.isTieDestination)) ties.push(b);
+        else break;
+    }
+    const restAfter = after[ties.length];
+    const canRestAfter = Boolean(restAfter && !restAfter.notes.length && !restAfter.graceType && !restAfter.hasTuplet
+        && beatTicks(restAfter) >= WHOLE_TICKS / 16);
+    const before = all[k - 1];
+    const canRestBefore = Boolean(before && !before.notes.length && !sung(before) && !before.graceType
+        && !before.hasTuplet && time(before) < time(first));
+    // Wie oft sich teilen lässt: je Note so oft, wie Zweiunddreißigstel hineinpassen, weniger eins.
+    const splittable = b => !b.hasTuplet && !b.graceType && beatTicks(b) % MIN_TICKS === 0;
+    const pieces = [splittable(last) ? beatTicks(last) : 0, canRestAfter ? Math.min(beatTicks(restAfter), QUARTER_TICKS) : 0];
+    const splits = pieces.reduce((sum, len) => sum + Math.max(0, len / MIN_TICKS - 1), 0);
+    if (free + Number(canRestAfter) + ties.length + splits + Number(canRestBefore) < need) return null;
+
+    /**
+     * Teilt eine Note auf der gröbsten Zählzeit in ihr, möglichst in der Mitte; der zweite Teil wird neu angeschlagen.
+     * @param {Beat} beat Schlag
+     * @returns {?Beat} der zweite Teil; null, wenn es nicht geht
+     */
+    const divide = beat => {
+        const start = timeline(beat.voice).find(e => e.beat === beat)?.start ?? 0;
+        const length = beatTicks(beat);
+        for (const step of [WHOLE_TICKS / 8, WHOLE_TICKS / 16, MIN_TICKS]) {
+            const points = [];
+            for (let t = Math.ceil((start + 1) / step) * step; t < start + length; t += step) points.push(t);
+            if (!points.length) continue;
+            const at = points.reduce((a, b) => (Math.abs(b - start - length / 2) < Math.abs(a - start - length / 2) ? b : a));
+            const second = splitBeat(alphaTab, beat, at - start);
+            if (!second) return null;
+            for (const note of second.notes) {
+                note.isTieDestination = false;
+                note.tieOrigin = null;
+            }
+            return second;
+        }
+        return null;
+    };
+
+    /**
+     * Neuer Ton wie der eines anderen Schlags (angeschlagen, nicht angebunden).
+     * @param {Beat} beat Schlag, der den Ton bekommt (Pause)
+     * @param {Beat} from Schlag mit dem Ton
+     * @returns {void}
+     */
+    const strike = (beat, from) => {
+        for (const note of from.notes) {
+            const copy = new alphaTab.model.Note();
+            copy.string = note.string;
+            copy.fret = note.fret;
+            copy.octave = note.octave;
+            copy.tone = note.tone;
+            beat.addNote(copy);
+        }
+    };
+    // Silben des Worts auf Pausen bekommen eine Note: Ton der nächsten Note davor (sonst danach).
+    for (let j = k; j <= i; j++) {
+        if (!sung(all[j]) || all[j].notes.length) continue;
+        const tone = all.slice(0, j).findLast(struck) ?? all.slice(j + 1).find(struck);
+        if (!tone) return null;
+        strike(all[j], tone);
+    }
+    let left = need - free;
+    // Noten der letzten Silbe, die sich teilen lassen.
+    const parts = splittable(last) ? [last] : [];
+    if (left > 0 && canRestAfter) {
+        if (beatTicks(restAfter) > QUARTER_TICKS) splitBeat(alphaTab, restAfter, QUARTER_TICKS);
+        strike(restAfter, last);
+        if (splittable(restAfter)) parts.push(restAfter);
+        left--;
+    }
+    for (const b of ties) {
+        if (left <= 0) break;
+        for (const note of b.notes) {
+            note.isTieDestination = false;
+            note.tieOrigin = null;
+        }
+        left--;
+    }
+    // Teilen: immer die längste Note.
+    while (left > 0 && parts.length) {
+        const longest = parts.reduce((a, b) => (beatTicks(b) > beatTicks(a) ? b : a));
+        const second = beatTicks(longest) >= 2 * MIN_TICKS ? divide(longest) : null;
+        if (!second) break;
+        parts.push(second);
+        left--;
+    }
+    if (left > 0 && canRestBefore) {
+        strike(before, first);
+        const word = all.slice(k, i + 1).filter(sung);
+        const syllables = [before, ...word].map(b => b.lyrics?.[0] ?? '');
+        setSyllable(before, syllables[1]);
+        word.forEach((b, n) => setSyllable(b, n + 2 < syllables.length ? syllables[n + 2] : ''));
+        left--;
+        if (!left) return before;
+    }
+    return left > 0 ? null : first;
+}
+
+/**
+ * Setzt die Silben eines Worts in der Spur mit dem Text ("Silben prüfen"): auf die Schläge seiner bisherigen Silben
+ * (count, ab first) und, wenn es mehr sind, auf die freien Noten dahinter bis zur nächsten Silbe; übrige Schläge des
+ * alten Worts verlieren ihre Silbe. Ein Zeilenumbruch am Ende des alten Worts bleibt am Ende. Nur die erste Strophe.
+ * @param {Beat} first Schlag der ersten Silbe
+ * @param {number} count Silben des alten Worts
+ * @param {string[]} parts Silben des neuen Worts (mit Bindestrich, z. B. "et-", "was")
+ * @returns {boolean} ob genug Schläge da waren (sonst bleibt alles unverändert)
+ */
+export function setWordSyllables(first, count, parts) {
+    const sung = b => Boolean(b.lyrics?.[0]?.trim());
+    const struck = b => b.notes.length > 0 && !b.notes.every(n => n.isTieDestination);
+    const all = first.voice.bar.staff.bars.flatMap(bar => bar.voices[0]?.beats ?? []);
+    const own = [];
+    for (let j = all.indexOf(first); j >= 0 && j < all.length && own.length < count; j++) {
+        if (sung(all[j])) own.push(all[j]);
+    }
+    if (own.length < count) return false;
+    const extra = [];
+    for (let j = all.indexOf(own.at(-1)) + 1; j < all.length && own.length + extra.length < parts.length; j++) {
+        if (sung(all[j])) break;
+        if (struck(all[j])) extra.push(all[j]);
+    }
+    const targets = [...own, ...extra];
+    if (targets.length < parts.length) return false;
+    const end = own.at(-1).lyrics[0].match(/\s*$/)?.[0] ?? '';
+    targets.forEach((b, k) => setSyllable(b, k < parts.length ? parts[k] + (k === parts.length - 1 ? end : '') : ''));
+    return true;
 }
 
 /**
@@ -3844,7 +4156,7 @@ export function duplicateTrack(parse, tex, score, index, at = index + 1) {
  * @param {?number} [target] Spur, die überschrieben wird (auch die Quellspur selbst); null für eine neue
  * @param {RhythmSimplification} [simplify] wie die Notenwerte vereinfacht werden; ohne bleiben sie, wie sie sind
  * @returns {?{notes: number, bars: number, moved: number, kept: number[]}} Melodietöne, Takte, deren Pausen nicht
- *   zusammengefasst werden konnten (Triolennoten, Vorschläge: dort bleiben sie, wie sie sind), beim Vereinfachen
+ *   zusammengefasst werden konnten (Triolennoten, Grace Notes: dort bleiben sie, wie sie sind), beim Vereinfachen
  *   gerückte Noten und Takte (Indizes), die sich nicht vereinfachen ließen; null ohne Text
  */
 export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = null, simplify = {grid: 0, triplets: false}) {
@@ -3884,6 +4196,19 @@ export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = n
                 if (v === 0) held = keep;
             }
             if (v === 0 && !mergeRests(alphaTab, voice)) result.bars++;
+        }
+        // Hammer-on/Pull-off und Legato-Slide führen zur nächsten Note auf derselben Saite; fiel sie weg (nur
+        // Gitarre, keine Silbe), hätten sie kein Ziel und ließen sich nicht schreiben.
+        const {SlideOutType} = alphaTab.model;
+        for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) {
+            for (const note of beat.notes) {
+                const target = beat.nextBeat?.notes.find(n => n.string === note.string) ?? null;
+                if (target) continue;
+                note.isHammerPullOrigin = false;
+                if (note.slideOutType === SlideOutType.Shift || note.slideOutType === SlideOutType.Legato) {
+                    note.slideOutType = SlideOutType.None;
+                }
+            }
         }
     }
     const old = target === null ? null : score.tracks[target];
@@ -3929,7 +4254,7 @@ export function deriveMelodyTrack(alphaTab, parse, tex, score, index, target = n
  *   für die Triolen das der Sechzehntel.
  * - Danach schreibt splitTicks() jede Note neu, angebundene Schläge mit möglichst wenigen Notenwerten; Silben,
  *   Akkorde und Haltebögen in den Takt davor und danach bleiben am ersten bzw. letzten Schlag der Note.
- * Schläge mit Silbe ohne Ton (Pausen) rücken wie Noten. Der Takt bleibt unverändert, wenn er Vorschläge hat, wenn er
+ * Schläge mit Silbe ohne Ton (Pausen) rücken wie Noten. Der Takt bleibt unverändert, wenn er Grace Notes hat, wenn er
  * Triolen hat und sie nicht aufgelöst werden sollen, oder wenn zwei Einsätze auf dieselbe Stelle fielen.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Voice} voice Stimme, wird geändert
@@ -3958,6 +4283,12 @@ export function simplifyRhythm(alphaTab, voice, simplify) {
             events.push({beat: e.beat, start: e.start, end: e.end, tuplet: e.beat.hasTuplet});
         }
     }
+    // Nur Pausen: nichts zu rücken.
+    if (!events.length) return 0;
+    // Pausen werden neu geschrieben: Ihre Automationen (z. B. das Instrument am Anfang der Spur) kommen an den neuen
+    // ersten Schlag, wenn sie am Taktanfang stehen; mitten im Takt bliebe ihre Stelle nicht sicher, der Takt bleibt.
+    const automated = beats.filter(e => e.beat.automations.length && !events.some(ev => ev.beat === e.beat));
+    if (automated.some(e => e.start > 0)) return null;
     /**
      * Triole, in der eine Stelle liegt: Anfang und Länge (zwei Notenwerte). Triolen folgen ab dem Anfang ihrer Reihe
      * von Triolennoten aufeinander; mit Triolenvierteln darin ist eine eine Halbe lang, sonst eine Viertel.
@@ -4026,6 +4357,7 @@ export function simplifyRhythm(alphaTab, voice, simplify) {
         rebuilt.push(...tieChain(alphaTab, ev.beat, parts));
     }
     rebuilt.push(...tail.map(rest));
+    for (const e of automated) rebuilt[0].automations.push(...e.beat.automations);
     voice.beats.splice(0, voice.beats.length, ...rebuilt);
     let start = 0;
     for (const beat of rebuilt) {
@@ -4037,11 +4369,11 @@ export function simplifyRhythm(alphaTab, voice, simplify) {
 
 /**
  * Fasst in einer Stimme aufeinanderfolgende Pausen zu möglichst wenigen Notenwerten zusammen (splitTicks()). Schläge
- * mit Tönen bleiben, wie sie sind (dieselben Objekte, gleiche Dauer und gleicher Anfang). Triolennoten und Vorschläge
+ * mit Tönen bleiben, wie sie sind (dieselben Objekte, gleiche Dauer und gleicher Anfang). Triolennoten und Grace Notes
  * bleiben ebenfalls, wie sie sind.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Voice} voice Stimme, wird geändert
- * @returns {boolean} ob zusammengefasst wurde (false: Triolennote oder Vorschlag im Takt)
+ * @returns {boolean} ob zusammengefasst wurde (false: Triolennote oder Grace Note im Takt)
  */
 function mergeRests(alphaTab, voice) {
     if (voice.beats.some(b => b.hasTuplet || b.graceType)) return false;
@@ -4054,10 +4386,12 @@ function mergeRests(alphaTab, voice) {
     const flush = () => {
         if (!run.length) return;
         const ticks = run.reduce((sum, b) => sum + beatTicks(b), 0);
-        for (const {duration, dots} of splitTicks(ticks) ?? []) {
+        for (const [i, {duration, dots}] of (splitTicks(ticks) ?? []).entries()) {
             const rest = new alphaTab.model.Beat();
             rest.voice = voice;
             rest.dynamics = run[0].dynamics;
+            // Automationen (z. B. das Instrument am Anfang der Spur) bleiben an der ersten Pause.
+            if (i === 0) rest.automations = run[0].automations;
             rest.duration = duration;
             rest.dots = dots;
             beats.push(rest);
@@ -4069,6 +4403,8 @@ function mergeRests(alphaTab, voice) {
             flush();
             beats.push(beat);
         } else {
+            // Eine Pause mit Automation beginnt eine neue Folge, damit die Automation an ihrer Stelle bleibt.
+            if (beat.automations.length) flush();
             run.push(beat);
         }
     }

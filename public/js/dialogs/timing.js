@@ -194,7 +194,7 @@ function setLength(alphaTab, beat, ticks) {
 }
 
 /**
- * Rechnet den Notenwert eines Schlags um (setLength()). Vorschläge bleiben, wie sie sind.
+ * Rechnet den Notenwert eines Schlags um (setLength()). Grace Notes bleiben, wie sie sind.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Beat} beat Schlag
  * @param {Ratio} ratio Faktor
@@ -220,7 +220,7 @@ const SNAP_MAX = WHOLE_TICKS / 32;
  * wird, was erst durch die Umrechnung zu kurz wird (tooShort()).
  * @param {Beat[]} beats Schläge der Stimme
  * @param {Ratio} ratio Faktor
- * @returns {?{lengths: number[], snapped: boolean[]}} Länge je Schlag (Vorschläge 0) und ob er gerückt wurde; null,
+ * @returns {?{lengths: number[], snapped: boolean[]}} Länge je Schlag (Grace Notes 0) und ob er gerückt wurde; null,
  *   wenn es nicht geht
  */
 function planVoice(beats, ratio) {
@@ -229,7 +229,7 @@ function planVoice(beats, ratio) {
     if (!bad.includes(true)) return {lengths, snapped: beats.map(() => false)};
     if (tooShort(beats, ratio)) return null;
 
-    // Grenzen der Schläge; die ungenauen Grenzen schlechter Schläge rücken (gleiche Stellen, z. B. an Vorschlägen,
+    // Grenzen der Schläge; die ungenauen Grenzen schlechter Schläge rücken (gleiche Stellen, z. B. an Grace Notes,
     // zusammen).
     const bounds = [0];
     for (const length of lengths) bounds.push(bounds.at(-1) + length);
@@ -1330,7 +1330,7 @@ function valueOf(beat) {
 }
 
 /**
- * Notenwerte, die in einer Spur vorkommen (Noten und Pausen, ohne Vorschläge), längste zuerst.
+ * Notenwerte, die in einer Spur vorkommen (Noten und Pausen, ohne Grace Notes), längste zuerst.
  * @param {?Track} [track] Spur
  * @returns {{key: string, ticks: number, html: string, name: string}[]}
  */

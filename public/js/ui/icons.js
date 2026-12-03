@@ -73,6 +73,17 @@ const PATHS = {
     // Akkord erkennen: Zauberstab mit Funken
     chordDetect: '<path d="M4 20 14 10" stroke-width="2.2"/><path d="M17 3v3M17 9v3M13.5 6.5h3M17.5 6.5h3"/>'
         + '<path d="M8 4v2M7 5h2M20 15v2M19 16h2" stroke-width="1.4"/>',
+    // Chord-Datei importieren: Blatt mit Pfeil hinein
+    chordFile: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M12 10v7M9 14l3 3 3-3"/>',
+    // Silben prüfen: "a-b" mit Häkchen darunter
+    syllableCheck: '<text x="12" y="10" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor"'
+        + ' stroke="none" font-family="sans-serif">a-b</text><path d="M6 15.5l3.5 3.5L18 12"/>',
+    // Rechtschreibung prüfen: "abc" mit Wellenlinie darunter
+    spellCheck: '<text x="12" y="12" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor"'
+        + ' stroke="none" font-family="sans-serif">abc</text><path d="M4 17q2-2.5 4 0t4 0 4 0 4 0"/>',
+    // Silben auf Pausen: Viertelpause mit "a" darunter
+    restCheck: '<path d="M10 3l3.5 4-3 3.5 3.5 4h-3.5q-2 2 .5 5"/><text x="18" y="21" font-size="8" font-weight="700"'
+        + ' text-anchor="middle" fill="currentColor" stroke="none" font-family="sans-serif">a</text>',
     // Abschnitte (Springe zu Abschnitt): Lesezeichen
     sections: '<path d="M6.5 3.5h11v17L12 16l-5.5 4.5z"/>',
     // Neu laden: Kreispfeil

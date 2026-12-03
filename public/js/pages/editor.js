@@ -56,12 +56,14 @@ import {chordTimeline, parseTimeSignature, TIME_SIGNATURES} from '../lib/pattern
 import {LeadsheetTab, SECTION_NAMES} from '../dialogs/leadsheet.js';
 import {buildTextModel, lyricsLines, lyricsSectionStarts} from '../lib/textmodel.js';
 import {renderTextView} from '../ui/textview.js';
+import {detectLanguage, findIssues, loadLanguage} from '../lib/lyricscheck.js';
 
 /**
  * Module der Dialoge, die loadDialog() nachlädt.
  * @typedef {{
  *     brush: typeof import('../dialogs/brush.js'),
  *     chord: typeof import('../dialogs/chord.js'),
+ *     durationcheck: typeof import('../dialogs/durationcheck.js'),
  *     gripcheck: typeof import('../dialogs/gripcheck.js'),
  *     history: typeof import('../dialogs/history.js'),
  *     melody: typeof import('../dialogs/melody.js'),
@@ -100,6 +102,8 @@ function loadDialog(name) {
             return import('../dialogs/melody.js');
         case 'gripcheck':
             return import('../dialogs/gripcheck.js');
+        case 'durationcheck':
+            return import('../dialogs/durationcheck.js');
         case 'trackimport':
             return import('../dialogs/trackimport.js');
         case 'save':
@@ -979,6 +983,25 @@ export class NoteEditor {
         this.lyricsBase = '';
 
         /**
+         * Prüfungen im Liedtext: die gezeigte Stelle (null: keine), ihre Prüfung und der Text, für den sie gilt.
+         * @type {?{issue: import('../lib/lyricscheck.js').LyricsIssue, check: import('../lib/lyricscheck.js').LyricsCheck,
+         *   text: string}}
+         */
+        this.lyricsIssue = null;
+
+        /**
+         * Suche im Liedtext: Suchtext und Nummer des gezeigten Treffers (-1: noch keiner).
+         * @type {{query: string, index: number}}
+         */
+        this.lyricsSearch = {query: '', index: -1};
+
+        /**
+         * Prüfungen im Liedtext: übersprungene Stellen (LyricsIssue.key), solange die Seite offen ist.
+         * @type {Set<string>}
+         */
+        this.lyricsIgnored = new Set();
+
+        /**
          * Gewählte Spur für Akkorde bzw. Text, solange der Song keine hat (Radiobuttons im Dialog "Spuren", siehe
          * contentTrack()). Mit Inhalt gilt die Spur, in der er steht.
          * @type {{chords: ?number, lyrics: ?number}}
@@ -1190,7 +1213,7 @@ export class NoteEditor {
         const lyrics = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
         lyrics.addEventListener('input', () => {
             this.lyricsInputAt = Date.now();
-            this.showChordFileButton();
+            this.hideLyricsIssue();
             clearTimeout(this.lyricsTimer);
             this.lyricsTimer = window.setTimeout(() => this.applyLyrics(), LYRICS_MS);
         });
@@ -1201,6 +1224,14 @@ export class NoteEditor {
             }
             this.lyricsTyping = false;
             this.fillLyrics();
+        });
+        // Suche: beim Tippen der erste Treffer ab dem Cursor, Enter der nächste, Umschalt+Enter der vorige.
+        const search = /** @type {HTMLInputElement} */ (this.part('edit-right').querySelector('[data-lyrics-search]'));
+        search.addEventListener('input', () => this.searchLyrics(0));
+        search.addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            this.searchLyrics(e.shiftKey ? -1 : 1);
         });
         // Die roten Markierungen liegen hinter dem Feld und rollen mit.
         lyrics.addEventListener('scroll', () => {
@@ -1286,6 +1317,7 @@ export class NoteEditor {
                     <div class="speed-pop view-pop etool-pop" data-pop="clean" hidden>
                         <button type="button" data-cmd="tidyChords" title="Überflüssige Akkorde entfernen; fehlende am Abschnittsanfang setzen">Akkorde bereinigen</button>
                         <button type="button" data-cmd="checkChordNotes" title="Prüft, ob die Noten der Akkordspur zu ihren Akkorden passen">Griffe prüfen</button>
+                        <button type="button" data-cmd="checkDurations" title="Zeigt Takte, deren Notenwerte nicht ins Raster aus Achteln und 16teln passen, außerhalb der Melodie auch 16tel">Notenwerte prüfen</button>
                         <button type="button" data-cmd="compareSections" title="Zwei Abschnitte nebeneinander, Unterschiede markiert; eine Fassung für beide übernehmen">Abschnitte vergleichen</button>
                     </div>
                 </div>
@@ -1394,10 +1426,18 @@ export class NoteEditor {
       ${this.panelHead('Liedtext', 'right')}
       <div class="edit-panel-body elyrics">
         <div class="elyrics-edit">
-          <div class="elyrics-tools" data-chord-tools hidden>
-            ${todoButton('Chord-Datei importieren', 'ChordPro oder Akkord-über-Text', 'ebtn-text',
-            'chordFile')}
+          <div class="elyrics-tools ebtn-group">
+            ${todoButton(svgIcon('chordFile'), 'Chord-Datei importieren (ChordPro oder Akkord-über-Text, ersetzt den Liedtext)',
+            '', 'chordFile')}${todoButton(svgIcon('syllableCheck'),
+            'Silben prüfen: zum nächsten Wort, das anders getrennt wird', '', 'lyricsCheckSyllables')}${
+            todoButton(svgIcon('spellCheck'), 'Rechtschreibung prüfen: zum nächsten Wort, das nicht im Wörterbuch steht',
+                '', 'lyricsCheckSpelling')}${todoButton(svgIcon('restCheck'),
+            'Silben auf Pausen: zur nächsten Silbe, unter der in der Melodie keine Note steht', '', 'lyricsCheckRests')}
+            <label class="etool-field elyrics-find"
+              title="Text suchen, wie er im Feld steht: Enter weiter, Umschalt+Enter zurück"><input type="search"
+                data-lyrics-search placeholder="Suchen" aria-label="Text im Liedtext suchen"></label>
           </div>
+          <div class="elyrics-check" data-lyrics-check hidden></div>
           <div class="elyrics-wrap">
             <div class="elyrics-marks" aria-hidden="true"></div>
             <textarea rows="4" data-lyrics spellcheck="false"
@@ -1757,6 +1797,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             save: () => this.askSave(),
             tidyChords: () => this.tidyChords(),
             checkChordNotes: () => void this.checkChordNotes(),
+            checkDurations: () => void this.checkDurations(),
             compareSections: () => this.leadsheetTab.compareDialog(),
             undo: () => this.undo(this.undoStack, this.redoStack),
             redo: () => this.undo(this.redoStack, this.undoStack),
@@ -1868,6 +1909,9 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             },
             trackRhythm: () => void loadDialog('rhythm').then(m => new m.RhythmDialog(this, Number(el.dataset.track)).open()),
             trackMelody: () => this.openMelodyDialog(Number(el.dataset.track)),
+            lyricsCheckSyllables: () => void this.checkLyrics('syllables'),
+            lyricsCheckSpelling: () => void this.checkLyrics('spelling'),
+            lyricsCheckRests: () => void this.checkLyrics('rests'),
             chordFile: () => void loadDialog('uploads').then(m => m.openUploads(this.player.slug, {
                 title: 'ChordPro- oder Textdatei',
                 extensions: m.CHORD_EXTENSIONS,
@@ -2653,6 +2697,14 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
+     * Siehe checkDurations() in dialogs/durationcheck.js.
+     * @returns {Promise<void>}
+     */
+    async checkDurations() {
+        (await loadDialog('durationcheck')).checkDurations(this);
+    }
+
+    /**
      * Setzt einen Akkord an die Stelle des Schlags am Cursor, in der Akkordspur (chordBeat()); geht das dort nicht,
      * sagt es ein Hinweis.
      * @param {Beat} beat Schlag am Cursor
@@ -2825,7 +2877,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Übernimmt Text und Akkorde einer Akkorddatei (readChordFile()) in den leeren Liedtext. Hat die Datei Taktstriche
+     * Übernimmt Text und Akkorde einer Akkorddatei (readChordFile()) als Liedtext (ein vorhandener wird ersetzt). Hat die Datei Taktstriche
      * oder passen ihre Akkorde zu den Noten, liegen die Silben daran (anchorLyrics()), sonst der Reihe nach. Akkorde
      * kommen nur dorthin, wo noch keiner steht; unbekannte werden vereinfacht (simplifyChord()) oder, wenn auch das
      * nicht geht, weggelassen und gemeldet.
@@ -2840,8 +2892,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         }
         const area = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
         area.value = text;
-        // Auch wenn der Text zu lang ist (dann füllt fillLyrics() das Feld nicht neu): Der Knopf verschwindet.
-        this.showChordFileButton();
+        this.hideLyricsIssue();
         const applied = this.applyLyrics({marks: chords});
         this.lyricsTyping = false;
         if (!applied) return;
@@ -4474,20 +4525,261 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         area.title = this.lyricsTitle(track, []);
         this.lyricsRed = [];
         this.showLyricsAt(edit.beatAt(this.score, this.pos));
-        this.showChordFileButton();
     }
 
     /**
-     * Zeigt den Knopf "Chord-Datei importieren" über dem Liedtext-Feld nur, solange das Feld leer ist (die Zeilen mit
-     * den Abschnittsnamen zählen nicht).
+     * Silben im Liedtext-Feld mit ihrem Schlag (gezählt wie lyricsRangeOf()): Takt, ob er eine Pause ist, und wie
+     * viele Noten ohne Silbe danach bis zur nächsten Silbe desselben Abschnitts frei sind.
+     * @returns {(import('../lib/lyricscheck.js').PlacedSyllable & {beat: Beat, until: number})[]} dazu der Schlag und das
+     *   Ende des Abschnitts (Ticks); leer, solange der Text nicht passt
+     */
+    lyricsPlacedSyllables() {
+        const area = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
+        const track = this.lyricsTarget();
+        if (!track || this.lyricsOverflow) return [];
+        const time = b => b.voice.bar.masterBar.start + b.playbackStart;
+        const text = area.value;
+        const lines = text.split('\n');
+        const blocks = edit.splitLyricsBlocks(text);
+        const ranges = edit.lyricsBlockRanges(blocks, lyricsSectionStarts(this.score, track));
+        const all = track.staves[0].bars.flatMap(bar => bar.voices[0]?.beats ?? []);
+        const out = [];
+        blocks.forEach((block, i) => {
+            const range = ranges[i];
+            if (!range) return;
+            const from = lines.slice(0, block.line).reduce((n, l) => n + l.length + 1, 0);
+            const own = all.filter(b => time(b) >= range.from && time(b) < range.to);
+            const sung = own.filter(b => b.lyrics?.[0]?.trim());
+            edit.syllableRanges(block.text).forEach((r, k) => {
+                const beat = sung[k];
+                if (!beat) return;
+                const next = sung[k + 1];
+                const free = own.filter(b => time(b) > time(beat) && (!next || time(b) < time(next))
+                    && b.notes.length && !b.notes.every(n => n.isTieDestination) && !b.lyrics?.[0]?.trim()).length;
+                out.push({
+                    from: from + r.from, to: from + r.to, bar: beat.voice.bar.index, rest: !beat.notes.length, free, beat,
+                    until: range.to,
+                });
+            });
+        });
+        return out;
+    }
+
+    /**
+     * Prüfung im Liedtext ("Silben prüfen", "Rechtschreibung prüfen", "Silben auf Pausen", lyricscheck.js): springt
+     * mit dem Cursor zur nächsten fragwürdigen Stelle nach der Silbe am Cursor (ist von derselben Prüfung schon eine
+     * gezeigt, nach dieser; am Ende geht es vorn weiter) und zeigt über dem Feld den Vorschlag. Beim ersten Mal werden
+     * Trennmuster und Wörterbuch der Sprache des Texts geladen (nicht für die Pausen).
+     * @param {import('../lib/lyricscheck.js').LyricsCheck} check Prüfung
+     * @returns {Promise<void>}
+     */
+    async checkLyrics(check) {
+        const area = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
+        if (this.lyricsTimer) {
+            clearTimeout(this.lyricsTimer);
+            this.applyLyrics();
+            this.lyricsTyping = false;
+            this.fillLyrics();
+        }
+        const syllables = this.lyricsPlacedSyllables();
+        if (!syllables.length) {
+            this.toast(this.lyricsOverflow ? 'Erst den roten Text passend machen, dann die Silben prüfen.'
+                : 'Der Song hat keinen Liedtext.', {warn: Boolean(this.lyricsOverflow)});
+            return;
+        }
+        const text = area.value;
+        let tools = null;
+        if (check !== 'rests') {
+            const lang = detectLanguage(text);
+            const done = await showBusy(`Wörterbuch (${lang === 'de' ? 'Deutsch' : 'Englisch'}) wird geladen …`);
+            try {
+                tools = await loadLanguage(lang);
+            } catch (err) {
+                this.toast(`Wörterbuch nicht geladen: ${err.message}`, {warn: true});
+                return;
+            } finally {
+                done();
+            }
+        }
+        const issues = findIssues(check, text, syllables, tools, this.lyricsIgnored);
+        if (!issues.length) {
+            this.hideLyricsIssue();
+            this.toast({
+                syllables: 'Alle bekannten Wörter sind richtig getrennt.',
+                spelling: 'Alle Wörter stehen im Wörterbuch.',
+                rests: 'Keine Silbe steht auf einer Pause.',
+            }[check]);
+            return;
+        }
+        // Ab der Silbe am Cursor; ist dort schon eine Stelle gezeigt, ab der nächsten.
+        const lyricBeat = this.lyricsBeatAt(edit.beatAt(this.score, this.pos));
+        const at = lyricBeat ? this.lyricsRangeOf(lyricBeat)?.from ?? -1 : -1;
+        const shown = this.lyricsIssue && this.lyricsIssue.check === check && this.lyricsIssue.text === text;
+        const issue = issues.find(i => (shown ? i.from > at : i.to > at)) ?? issues[0];
+        const syllable = syllables.find(s => s.from >= issue.from && s.to <= issue.to);
+        if (syllable) this.moveToLyricBeat(syllable.beat);
+        this.showLyricsIssue(issue, check, text);
+    }
+
+    /**
+     * Setzt den Cursor auf den Schlag einer Silbe (in der Spur mit dem Text, sonst in ihren Takt), rollt dorthin und
+     * hebt die Silbe im Feld und in der Vorschau hervor.
+     * @param {Beat} beat Schlag mit Silbe
      * @returns {void}
      */
-    showChordFileButton() {
+    moveToLyricBeat(beat) {
+        const track = beat.voice.bar.staff.track.index;
+        const bar = beat.voice.bar.index;
+        this.pos = edit.clampPosition(this.score, this.trackIndexes.includes(track)
+            ? movedPosition(this.pos, {track, bar, beat: beat.index}) : movedPosition(this.pos, {bar, beat: 0}));
+        this.updateState();
+        this.drawCursor(true);
+        this.showLyricsAt(beat);
+    }
+
+    /**
+     * Zeigt über dem Liedtext-Feld eine fragwürdige Stelle: Takt und Erklärung, je Vorschlag einen Knopf (übernimmt
+     * ihn, replaceLyricsWord()) und "Überspringen" (das Wort kommt nicht wieder, solange die Seite offen ist). Beides
+     * geht danach zur nächsten Stelle.
+     * @param {import('../lib/lyricscheck.js').LyricsIssue} issue Stelle
+     * @param {import('../lib/lyricscheck.js').LyricsCheck} check Prüfung, aus der sie kommt
+     * @param {string} text Text im Feld, für den sie gilt
+     * @returns {void}
+     */
+    showLyricsIssue(issue, check, text) {
+        const box = /** @type {HTMLElement} */ (this.part('edit-right').querySelector('[data-lyrics-check]'));
+        this.lyricsIssue = {issue, check, text};
+        const buttons = issue.suggestions.map((s, i) => `<button type="button" class="ebtn ebtn-text ebtn-accept"
+            data-suggestion="${i}" title="Übernehmen">${escapeHtml(s)}</button>`).join('');
+        box.innerHTML = `<p class="elyrics-check-msg"><strong>Takt ${issue.bar + 1}:</strong> ${escapeHtml(issue.message)}</p>
+            <div class="elyrics-check-actions">${buttons}<button type="button" class="ebtn ebtn-text" data-skip
+              title="Diese Stelle nicht mehr zeigen, solange die Seite offen ist">Überspringen</button><button
+              type="button" class="ebtn" data-close title="Schließen" aria-label="Schließen">×</button></div>`;
+        box.hidden = false;
+        box.querySelectorAll('[data-suggestion]').forEach(btn => btn.addEventListener('click', () => {
+            this.replaceLyricsWord(issue, issue.suggestions[Number(/** @type {HTMLElement} */ (btn).dataset.suggestion)]);
+        }));
+        box.querySelector('[data-skip]').addEventListener('click', () => {
+            this.lyricsIgnored.add(issue.key);
+            void this.checkLyrics(check);
+        });
+        box.querySelector('[data-close]').addEventListener('click', () => this.hideLyricsIssue());
+    }
+
+    /**
+     * Treffer eines Suchtexts im Liedtext-Feld, so wie der Text dort steht (mit Trennstrichen und "_"), nur ohne
+     * Groß-/Kleinschreibung.
+     * @param {string} text Text im Feld
+     * @param {string} query Suchtext
+     * @returns {{from: number, to: number}[]} Stellen im Feld
+     */
+    lyricsMatches(text, query) {
+        const q = query.toLowerCase();
+        if (!q.trim()) return [];
+        const flat = text.toLowerCase();
+        const out = [];
+        for (let i = flat.indexOf(q); i >= 0; i = flat.indexOf(q, i + 1)) out.push({from: i, to: i + q.length});
+        return out;
+    }
+
+    /**
+     * Sucht im Liedtext (Feld über dem Text) und setzt den Cursor auf die Silbe des Treffers, die dann im Feld und in
+     * der Vorschau hervorgehoben ist; ohne Treffer ist nichts markiert.
+     * @param {-1|0|1} step 0: erster Treffer ab dem Cursor (neuer Suchtext), 1: nächster, -1: voriger (jeweils rundum)
+     * @returns {void}
+     */
+    searchLyrics(step) {
         const panel = this.part('edit-right');
         const area = /** @type {HTMLTextAreaElement} */ (panel.querySelector('[data-lyrics]'));
-        const empty = area.value.split('\n').every(line => !line.trim() || /^\s*\[[^\]]*]\s*$/.test(line));
-        const tools = /** @type {HTMLElement} */ (panel.querySelector('[data-chord-tools]'));
-        tools.hidden = !empty;
+        const input = /** @type {HTMLInputElement} */ (panel.querySelector('[data-lyrics-search]'));
+        const matches = this.lyricsMatches(area.value, input.value);
+        if (!input.value.trim()) {
+            this.lyricsSearch = {query: '', index: -1};
+            return;
+        }
+        if (!matches.length) {
+            this.lyricsSearch = {query: input.value, index: -1};
+            // Keine Markierung, die nach einem Treffer aussieht (die nächste Bewegung des Cursors zeigt sie wieder).
+            this.lyricsCur = null;
+            this.drawLyricsMarks();
+            for (const el of panel.querySelectorAll('.tv-now-syl')) el.classList.remove('tv-now-syl');
+            return;
+        }
+        let index;
+        if (step === 0 || this.lyricsSearch.query !== input.value || this.lyricsSearch.index < 0) {
+            const lyricBeat = this.lyricsBeatAt(edit.beatAt(this.score, this.pos));
+            const from = lyricBeat ? this.lyricsRangeOf(lyricBeat)?.from ?? 0 : 0;
+            index = Math.max(0, matches.findIndex(m => m.to > from));
+        } else {
+            index = (this.lyricsSearch.index + step + matches.length) % matches.length;
+        }
+        this.lyricsSearch = {query: input.value, index};
+        const syllable = this.lyricsPlacedSyllables().find(s => s.to > matches[index].from);
+        if (syllable) this.moveToLyricBeat(syllable.beat);
+    }
+
+    /**
+     * Schließt den Vorschlag von "Silben prüfen".
+     * @returns {void}
+     */
+    hideLyricsIssue() {
+        const box = /** @type {?HTMLElement} */ (this.part('edit-right')?.querySelector('[data-lyrics-check]'));
+        if (box) box.hidden = true;
+        this.lyricsIssue = null;
+    }
+
+    /**
+     * Übernimmt einen Vorschlag von "Silben prüfen" direkt in den Noten (nicht über den Text im Feld: Dort wäre z. B.
+     * "et-was was" mehrdeutig, und Silben rutschten nach): Die Silben des neuen Worts kommen auf die Schläge des alten
+     * und, wenn es mehr sind, auf die freien Noten dahinter (setWordSyllables() in notation.js). Reichen die nicht,
+     * schafft makeSyllableRoom() vorher Platz (Pause wird Note, Note wird geteilt). Geht das nicht, bleibt alles, wie es
+     * ist, und eine Warnung sagt es. Ein Schritt für "Rückgängig"; danach kommt die nächste Stelle.
+     * @param {import('../lib/lyricscheck.js').LyricsIssue} issue Stelle
+     * @param {string} word neues Wort
+     * @returns {void}
+     */
+    replaceLyricsWord(issue, word) {
+        const area = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
+        const placed = this.lyricsPlacedSyllables().filter(s => s.from >= issue.from && s.to <= issue.to);
+        const check = this.lyricsIssue?.check ?? 'syllables';
+        if (area.value !== this.lyricsIssue?.text || area.value.slice(issue.from, issue.to) !== issue.word
+            || !placed.length) {
+            this.hideLyricsIssue();
+            void this.checkLyrics(check);
+            return;
+        }
+        const parts = (word.match(/[^-]+-?|-/g) ?? [word]).map(s => s.replace(/_/g, ' '));
+        const need = parts.length - placed.length;
+        // Platz schaffen, wenn die freien Noten nicht reichen oder eine Silbe des Worts auf einer Pause steht.
+        const room = (need > 0 && placed.at(-1).free < need) || placed.some(s => s.rest);
+
+        /**
+         * Setzt das Wort in einer Spur (mit Platz schaffen, wenn nötig).
+         * @param {Beat} first Schlag der ersten Silbe
+         * @param {Beat} last Schlag der letzten Silbe
+         * @returns {boolean} ob es ging (sonst kann die Spur halb geändert sein)
+         */
+        const apply = (first, last) => {
+            const start = room ? edit.makeSyllableRoom(this.alphaTab, first, last, need, placed[0].until) : first;
+            return Boolean(start) && edit.setWordSyllables(start, placed.length, parts);
+        };
+        // Erst an einer Kopie probieren: Geht es nicht, bleiben die Noten unverändert.
+        const copy = parseScore(this.alphaTab, this.tex, this.player.api.settings);
+        const find = b => copy.tracks[b.voice.bar.staff.track.index].staves[0].bars[b.voice.bar.index].voices[0]
+            .beats[b.voice.beats.indexOf(b)];
+        if (!apply(find(placed[0].beat), find(placed.at(-1).beat))) {
+            this.toast(`Kein Platz in der Melodie für „${word}“ (Takt ${issue.bar + 1}): Bitte die Noten von Hand `
+                + 'ergänzen.', {warn: true});
+            return;
+        }
+        clearTimeout(this.lyricsTimer);
+        this.lyricsTimer = 0;
+        this.lyricsTyping = false;
+        this.change(() => apply(placed[0].beat, placed.at(-1).beat), {label: `Liedtext: ${word}`});
+        this.fillLyrics();
+        // Die nächste Stelle nach diesem Wort (der Cursor steht noch auf seiner ersten Silbe).
+        this.lyricsIssue = {issue, check, text: area.value};
+        void this.checkLyrics(check);
     }
 
     /**

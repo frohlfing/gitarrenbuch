@@ -208,6 +208,7 @@ gitarrenbuch/                         # Projektroot
  │    │    │    ├── chordtheory.js    # Zerlegt einen Akkordnamen in seine Töne (Regeln aus docs/Musiktheorie.md)
  │    │    │    ├── conflicts.js      # Konfliktlöser für den Importer (Regeln im Kopf der Datei)
  │    │    │    ├── format.js         # HTML maskieren, Zeiten formatieren
+ │    │    │    ├── lyricscheck.js    # Liedtext prüfen: Silben, Rechtschreibung, Silben auf Pausen
  │    │    │    ├── notation.js       # Noten lesen und schreiben, Bearbeiten, Transponieren
  │    │    │    ├── patterns.js       # Strumming und Picking Patterns
  │    │    │    ├── pitchdetect.js    # Tonhöhe der Melodie aus der Audiospur erkennen
@@ -234,6 +235,7 @@ gitarrenbuch/                         # Projektroot
  │    │         ├── chordcatalog.js   # "Akkorde" (Menü ☰ der Übersichtsseite): Akkord-Katalog
  │    │         ├── cover.js          # "Cover" (aus den Stammdaten)
  │    │         ├── display.js        # "Darstellung" (Player)
+ │    │         ├── durationcheck.js  # "Notenwerte prüfen" (Menü Bereinigen)
  │    │         ├── fretboard.js      # "Griffbrett" (Menü ☰ der Übersichtsseite)
  │    │         ├── gripcheck.js      # "Griffe prüfen" (Menü Bereinigen)
  │    │         ├── history.js        # "Verlauf"
@@ -254,6 +256,8 @@ gitarrenbuch/                         # Projektroot
  │    │         └── uploads.js        # "Uploads"
  │    ├── vendor/                     # JS-Bibliotheken von anderen Autoren
  │    │    ├── alphatab/              # alphaTab 1.8.4 (MPL-2.0), alphaTab.core.mjs angepasst, s. Kommentar in Datei
+ │    │    ├── hyphen/                # Silbentrennung für "Silben prüfen" (ISC), Trennmuster de-1996 und en-us
+ │    │    ├── nspell/                # "Rechtschreibung prüfen" (MIT), Wörterbücher de (GPL) und en
  │    │    ├── qrcode/                # QR-Codes für das Leadsheet (MIT)
  │    │    └── signalsmith/           # Zeitdehnung der Audiospur im Mixer (MIT)
  │    ├── .htaccess                   # Apache Zugriffsschutz
@@ -577,6 +581,8 @@ Reihenfolge, steht im Kopf von `conflicts.js` und bei `cleanImportedScore()`.
   vereinfacht. Zwei Griffe desselben Akkords heißen z. B. "G" und "G*". Jede Spur hat je Akkordname ein Griffbild,
   den Standardgriff des Akkord-Katalogs; nur Akkorde, die der Katalog nicht kennt, behalten ihren Griff aus der Datei.
 - **Triolen-Feeling nur als Shuffle:** Achtel-Varianten werden Shuffle, Sechzehntel-Varianten fallen weg.
+- **Keine Grace Notes** (kleine Verzierungsnoten vor einer Hauptnote): Sie fallen weg; sie nehmen keine Zeit im Takt 
+  ein, der Rhythmus bleibt. Akkord, Text und Silben einer Grace Note gehen an die Note danach.
 - **Volle Takte:** Zu kurze Takte werden mit Pausen aufgefüllt, zu lange gekürzt.
 - **Gleiche Lautstärke:** Alle Spuren sind gleich laut, ohne Dynamik und Automationen; den Rest regelt der Mixer.
   Starke Betonung wird zur einfachen.
@@ -805,6 +811,14 @@ schon beides, gibt keine Empfehlung.
 
 "Akkorde" entfernt doppelte Akkorde und setzt an jeden Abschnittsanfang den Akkord, der dort klingt. "Griffe prüfen"
 zeigt, wo die Noten der Akkordspur nicht zu ihrem Akkord passen, und ersetzt sie auf Wunsch durch den Griff des Akkords.
+
+"Notenwerte prüfen" nennt je Spur die Takte mit Notenwerten (inkl Pausen), die für Anfänger schwer zu lesen sind. 
+Maßstab sind die Patterns, sie kennen nur Achtel und Sechzehntel:
+
+- **Ändern:** was nicht in dieses Raster passt: punktierte Sechzehntel, kürzer als Sechzehntel, außerhalb der Melodie
+  auch Triolen. Triolen-Feeling schreibt man in der Begleitung als Achtel mit Shuffle.
+- **Wenn möglich vermeiden:** in der Melodie (Spur mit dem Text) und in Fingerstyle Triolen; in den anderen Spuren
+  Sechzehntel.
 
 #### Spuren-Dialog (Toolbar)
 
@@ -1042,9 +1056,9 @@ und das Feld zeigt wieder den Text der Noten.
 
 ##### Chord-Datei importieren
 
-Solange der Text im Liedtext-Editor leer ist, kann der Text und die Akkorde einer hochgeladenen ChordPro-Datei, oder einer 
-Textdatei im Format "Akkorde über Text", importtiert werden (über den Button "Chord-Datei importieren" ). Zugeordnet 
-wird, soweit die Datei die Angaben hat:
+Text und Akkorde einer hochgeladenen ChordPro-Datei oder einer Textdatei im Format "Akkorde über Text" lassen sich
+über den Knopf "Chord-Datei importieren" über dem Liedtext-Editor übernehmen; ein vorhandener Text wird ersetzt.
+Zugeordnet wird, soweit die Datei die Angaben hat:
 
 1. **Nach Abschnitt:** Die Abschnitte der Datei gehen über ihren Namen auf die Abschnitte der Noten. Ohne Abschnitte
    gilt der Text für den ganzen Song.
@@ -1058,6 +1072,39 @@ Die Akkorde kommen an den Schlag ihrer Silbe in der Akkordspur, nur wo dort noch
 werden gemeldet; einen unbekannten Akkord ersetzt ein einfacherer (Am7b5 → Am7 → Am).
 
 [ChordPro – Formatbeschreibung](https://www.chordpro.org/chordpro/)
+
+##### Liedtext prüfen
+
+Neben "Chord-Datei importieren" stehen drei Prüfungen, je ein Knopf. Jeder springt mit dem Cursor zur nächsten
+fragwürdigen Stelle seiner Prüfung (ab dem Cursor, am Ende wieder vorn) und zeigt über dem Feld einen kurzen Hinweis
+mit Vorschlag. Übernehmen setzt die Silben direkt in den Noten (ein Schritt für "Rückgängig"), danach kommt die
+nächste Stelle. "Überspringen" zeigt die Stelle in dieser Prüfung nicht wieder, solange die Seite offen ist. Die
+Sprache (Deutsch oder Englisch) erkennt der Editor an häufigen Wörtern im Text.
+
+- **Silben prüfen:** nur Wörter aus dem Wörterbuch. Hat ein Wort mehr Silben, als im Text getrennt sind ("betrunken"
+  auf einer Note), kommt die Trennung als Vorschlag ("be-trun-ken"). Die neuen Silben kommen auf freie Noten direkt
+  dahinter. Steht eine Silbe des Worts auf einer Pause, wird diese zuerst eine Note (Ton der Note davor). Reichen
+  die freien Noten nicht, schafft das Übernehmen vorher Platz, damit nichts nachrutscht, der Reihe nach: Die Pause
+  direkt nach dem Wort wird eine Note (mindestens eine Sechzehntel, höchstens eine Viertel, Ton der letzten Silbe);
+  eine angebundene Fortsetzung wird neu angeschlagen; die längste Note wird geteilt, auf der gröbsten Zählzeit darin (Achtel vor
+  Sechzehntel vor 32tel, nicht kürzer als eine 32tel, keine Triolen); zuletzt wird die Pause direkt davor eine Note,
+  und die Silben rücken einen Schlag vor. Reicht das nicht, bleibt alles, wie es ist, und eine Warnung sagt es. Sind
+  es gleich viele Silben, nur anders getrennt ("bis-schen"), kommt die richtige Trennung ("biss-chen").
+- **Rechtschreibung prüfen:** Wörter, die nicht im Wörterbuch stehen, mit bis zu drei Vorschlägen. Deutsche
+  zusammengesetzte Wörter gelten, wenn ihre Teile bekannt sind ("Machoschwein"). Verkürzungen wie "quäln" oder
+  "vertraun" meldet die Prüfung auch; die überspringt man.
+- **Silben auf Pausen:** In der Melodie fehlt dort eine Note. Das lässt sich nicht im Text lösen, darum gibt es
+  keinen Vorschlag.
+
+Trennmuster und Wörterbücher werden erst beim ersten Prüfen von Silben oder Rechtschreibung geladen (Deutsch etwa
+1,5 MB, Englisch 0,6 MB).
+
+##### Text suchen
+
+Das Suchfeld neben den Knöpfen springt beim Tippen zum ersten Treffer ab dem Cursor, Enter zum nächsten,
+Umschalt+Enter zum vorigen (rundum). Der Cursor steht dann auf der Silbe, sie ist im Text und in der Vorschau
+markiert (ohne Treffer ist nichts markiert). Gesucht wird der Text so, wie er im Feld steht, mit Trennstrichen und
+"_"; nur Groß- und Kleinschreibung zählen nicht.
 
 #### Sync-Editor (unteres Panel)
 
@@ -1143,13 +1190,24 @@ der Datei), unverändert; das Leadsheet zeichnet damit die QR-Codes der Links.
 Unter `public/vendor/signalsmith/` liegt `SignalsmithStretch.mjs` aus signalsmith-stretch 1.3.2 (Signalsmith Audio, 
 MIT, Lizenztext in `LICENSE` dort), unverändert; der Mixer dehnt damit die Audiospur ohne Tonhöhenänderung.
 
+Unter `public/vendor/hyphen/` liegt `hyphen.mjs` aus hyphen 1.14.1 (Yevhen Tiurin, ISC, `LICENSE` dort), nur die
+UMD-Hülle durch einen ES-Export ersetzt, dazu die Trennmuster `de-1996.json` und `en-us.json` aus demselben Paket
+(unverändert, als JSON gespeichert); "Silben prüfen" trennt damit Wörter.
+
+Unter `public/vendor/nspell/` liegt `nspell.mjs` aus nspell 2.1.5 (Titus Wormer, MIT, `LICENSE` dort), die Dateien
+des Pakets unverändert zu einem ES-Modul zusammengefasst, die Abhängigkeit is-buffer ersetzt (Kommentar oben in der
+Datei). Dazu die Wörterbücher `de.aff`/`de.dic` aus dictionary-de 3.0.0 (igerman98, GPL-2.0 oder GPL-3.0,
+`LICENSE-de`) und `en.aff`/`en.dic` aus dictionary-en 4.0.0 (MIT und BSD, `LICENSE-en`), unverändert; damit
+arbeitet "Rechtschreibung prüfen".
+
 Dazu im Code die Pfade der Symbole "directions_run" (`js/pages/player.js`, `RUN_ICON`), "edit" (`app.js`) sowie "save",
 "undo" und "redo" (`js/ui/icons.js`) aus Google Material Icons (Apache 2.0). Die übrigen Symbole in `js/ui/icons.js` sind
 selbst gezeichnet.
 
 Alle Lizenzen sind mit der GPL-3.0 vereinbar: Die MPL-2.0 erlaubt die Verbindung mit der GPL ausdrücklich
 (alphaTab trägt nicht den Vermerk "Incompatible With Secondary Licenses"), MIT und Apache 2.0 lassen sich in
-GPL-3.0-Software übernehmen, und die Schrift liegt als eigene Datei neben dem Programm. Die Fremdbestandteile
+GPL-3.0-Software übernehmen (ebenso ISC und BSD), das deutsche Wörterbuch steht selbst unter der GPL, und die Schrift
+liegt als eigene Datei neben dem Programm. Die Fremdbestandteile
 behalten ihre eigene Lizenz; die Lizenzdateien müssen beim Weitergeben dabeibleiben.
 
 Die Cover gehören den jeweiligen Rechteinhabern und werden nur für die private Übersicht geladen.

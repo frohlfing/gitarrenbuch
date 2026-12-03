@@ -1653,6 +1653,49 @@ div.rh-where {
     flex: none;
 }
 
+/* Suche im Liedtext: neben den Knöpfen, füllt den Rest der Zeile */
+.elyrics-find {
+    flex: 1;
+    min-width: 0;
+    margin-left: .4rem;
+}
+
+.elyrics-find input {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+}
+
+/* "Silben prüfen": Erklärung und Knöpfe über dem Liedtext-Feld */
+.elyrics-check {
+    flex: none;
+    padding: .45rem .55rem;
+    font-size: .85rem;
+    background: var(--card);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+}
+
+.elyrics-check[hidden] {
+    display: none;
+}
+
+.elyrics-check-msg {
+    margin: 0 0 .4rem;
+}
+
+.elyrics-check-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .3rem;
+}
+
+/* Vorschlag übernehmen: hervorgehoben wie die Hauptaktion */
+.elyrics-check .ebtn-accept {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
 .elyrics-wrap {
     flex: 1;
     min-height: 0;
