@@ -1643,15 +1643,14 @@ function laneHtml(label, bars, lines, scale, base) {
 }
 
 /**
- * Klicks des Metronoms in einem Takt: bei Dreiergruppen (6/8, 9/8, 12/8) am Anfang jeder Gruppe, sonst auf jeder
- * Zählzeit. Betont ist nur die 1; Nebenbetonungen (3 in 4/4, 4 in 6/8) unterscheidet das Gitarrenbuch nicht.
+ * Klicks des Metronoms in einem Takt, wie beim Abspielen (clickLength()): auf jedem Wert des Nenners, auch bei
+ * Dreiergruppen (12/8: zwölf Achtel). Betont ist nur die 1; Nebenbetonungen (3 in 4/4, 4 in 6/8) unterscheidet das
+ * Gitarrenbuch nicht.
  * @param {TimeSig} ts Taktart
  * @returns {{at: number, accent: boolean}[]} Stelle in Ticks ab Taktanfang; ob betont
  */
 function barClicks(ts) {
-    const three = groupsOfThree(ts.num, ts.den);
-    const count = three ? ts.num / 3 : ts.num;
-    return Array.from({length: count}, (_, i) => ({at: i * clickLength(ts), accent: i === 0}));
+    return Array.from({length: ts.num}, (_, i) => ({at: i * clickLength(ts), accent: i === 0}));
 }
 
 /**
@@ -1729,12 +1728,12 @@ function allVariants(main) {
 }
 
 /**
- * Abstand der Klicks des Metronoms in einer Taktart: bei Dreiergruppen drei Zählzeiten (6/8: punktierte Viertel), sonst
- * eine.
+ * Abstand der Klicks des Metronoms in einer Taktart, wie alphaTab beim Abspielen klickt: ein Wert des Nenners, auch bei
+ * Dreiergruppen (6/8: Achtel, nicht punktierte Viertel).
  * @param {TimeSig} ts Taktart
  * @returns {number} Ticks
  */
-const clickLength = ts => WHOLE_TICKS / ts.den * (groupsOfThree(ts.num, ts.den) ? 3 : 1);
+const clickLength = ts => WHOLE_TICKS / ts.den;
 
 /**
  * Ob eine Taktart beide Gruppierungen kennt: 6/4 ist 4/4 + 2/4 oder 3/4 + 3/4.
@@ -1744,22 +1743,14 @@ const clickLength = ts => WHOLE_TICKS / ts.den * (groupsOfThree(ts.num, ts.den) 
 const groupsBothWays = ts => ts.num === 6 && ts.den === 4;
 
 /**
- * Mögliche Abstände der Klicks des Metronoms: wie clickLength(), bei 6/4 auch der Anfang jeder Dreiergruppe.
- * @param {TimeSig} ts Taktart
- * @returns {number[]} Ticks
- */
-const clickLengths = ts => groupsBothWays(ts) ? [clickLength(ts), 3 * clickLength(ts)] : [clickLength(ts)];
-
-/**
- * Wie schnell das Metronom danach klickt, verglichen mit vorher (gleich schnell, wenn eine Gruppierung passt).
+ * Wie schnell das Metronom danach klickt, verglichen mit vorher (clickLength()).
  * @param {TimeSig} before Taktart vorher
  * @param {TimeSig} after Taktart danach
  * @param {Ratio} notes Faktor der Notenwerte
  * @returns {number} Klicks danach je Klick vorher
  */
 function clickRate(before, after, notes) {
-    const rates = clickLengths(before).flatMap(from => clickLengths(after).map(to => times(from, notes) / to));
-    return rates.find(x => Math.abs(x - 1) < 1e-6) ?? rates[0];
+    return times(clickLength(before), notes) / clickLength(after);
 }
 
 /**

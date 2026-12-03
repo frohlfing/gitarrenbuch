@@ -789,7 +789,8 @@ dazwischen ein Kreis. Die letzten beiden gelten für den ganzen Song.
 - **Pattern passt:** Es passt genau in einen Takt, wiederholt sich nicht im Takt und verteilt sich nicht auf mehrere.
   Spielt die Spur kaum Akkorde, wird es nicht geprüft.
 - **Tempo zählbar:** 40 bis 240 BPM.
-- **Metronomklick unverändert:** Aus 4/4 mit Triolen wird z. B. 6/8 oder 12/8, nicht 3/4.
+- **Metronomklick unverändert:** Das Metronom klickt auf jedem Wert des Nenners, auch bei Dreiergruppen (12/8: zwölf
+  Achtel). Aus 3/4 wird so z. B. 6/4, nicht 12/8.
 
 Alle Varianten, die die Voraussetzung und alle Kriterien erfüllen, werden empfohlen und grün hervorgehoben. Erfüllt es 
 schon beides, gibt keine Empfehlung.
