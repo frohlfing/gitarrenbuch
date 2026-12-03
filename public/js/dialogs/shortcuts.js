@@ -75,6 +75,7 @@ export const SHORTCUTS = [
         ['V', 'Vibrato'],
         ['X', 'Dead-Note (Saite dämpfen)'],
         ['O', 'Ghost-Note (in Klammern, leise)'],
+        ['M', 'Palm Mute (mit der Handkante gedämpft)'],
         ['Umschalt+D/U', 'Plektrum abwärts, aufwärts'],
         ['Strg+D/U', 'Anschlag abwärts, aufwärts'],
         ['Strg+Umschalt+D/U', 'Arpeggio abwärts, aufwärts'],

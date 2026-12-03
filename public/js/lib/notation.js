@@ -1989,8 +1989,8 @@ export function deleteBeat(beat) {
 }
 
 /** Eigenschaften einer Note, die der Pinsel mit den Tönen überträgt (Betonung gehört zum Anschlag). */
-const BRUSH_NOTE_PROPS = ['string', 'fret', 'isDead', 'isGhost', 'isTieDestination', 'isHammerPullOrigin',
-    'slideOutType', 'vibrato', 'accidentalMode'];
+const BRUSH_NOTE_PROPS = ['string', 'fret', 'isDead', 'isGhost', 'isPalmMute', 'isTieDestination',
+    'isHammerPullOrigin', 'slideOutType', 'vibrato', 'accidentalMode'];
 
 /**
  * Notenwerte und Töne eines Schlags für den Pinsel.

@@ -722,7 +722,7 @@ const NOTE_NAMES = {1: 'Ganze', 2: 'Halbe', 4: 'Viertel', 8: 'Achtel', 16: 'Sech
  * löschen" (insertToolsHtml()).
  *
  * Nicht aus Guitar Pro übernommen (kein Knopf, aber was ein Song davon hat, bleibt beim Bearbeiten erhalten, denn
- * alphaTex speichert es): Fermate, Dynamik, Staccato, Let Ring, Palm Mute, Legato, Slap, Vorschlagsnoten, Einblenden,
+ * alphaTex speichert es): Fermate, Dynamik, Staccato, Let Ring, Legato, Slap, Vorschlagsnoten, Einblenden,
  * Balken und Notenhals (setzt alphaTab selbst) und weitere, die kein Song verwendet (Flageolett, Tapping, Triller …).
  * Wiederholungszeichen, Volta-Klammern, Sprünge und Takt-Wiederholungszeichen gibt es nur ausgeschrieben (der Import
  * schreibt sie aus). Statt der Triolen-Feelings von Guitar Pro gibt es nur Shuffle (Werkzeugleiste), statt "Dead
@@ -756,6 +756,7 @@ const EFFECTS = [
         [svgIcon('vibrato'), 'Vibrato (V)', 'vibrato'],
         [svgIcon('ghost'), 'Ghost-Note (O); mit Auswahl an allen ausgewählten Schlägen', 'ghost'],
         [svgIcon('dead'), 'Dead-Note (X); mit Auswahl an allen ausgewählten Schlägen', 'dead'],
+        [svgIcon('palmMute'), 'Palm Mute (M); mit Auswahl an allen ausgewählten Schlägen', 'palmMute'],
     ]],
 ];
 
@@ -1749,6 +1750,8 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 return shift ? null : 'dead';
             case 'o':
                 return shift ? null : 'ghost';
+            case 'm':
+                return shift ? null : 'palmMute';
             case 'd':
                 return shift ? 'pickDown' : null;
             case 'u':
@@ -1822,6 +1825,12 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 edit.toggleNoteProp(note(beat), 'vibrato', VibratoType.Slight, VibratoType.None)),
             dead: () => this.toggleSelectedNotes('isDead'),
             ghost: () => this.toggleSelectedNotes('isGhost'),
+            palmMute: () => {
+                const on = !edit.beatAt(this.score, this.pos)?.notes.some(n => n.isPalmMute);
+                this.changeBeats(beat => {
+                    for (const n of beat.notes) n.isPalmMute = on;
+                });
+            },
             sharp: () => this.change(beat =>
                 edit.toggleNoteProp(note(beat), 'accidentalMode', AccidentalMode.ForceSharp, AccidentalMode.Default)),
             flat: () => this.change(beat =>
@@ -3823,6 +3832,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         pressed('vibrato', !!note && note.vibrato !== VibratoType.None);
         pressed('ghost', !!note?.isGhost);
         pressed('dead', !!note?.isDead);
+        pressed('palmMute', beat.notes.some(n => n.isPalmMute));
         pressed('sharp', note?.accidentalMode === Accidental.ForceSharp);
         pressed('flat', note?.accidentalMode === Accidental.ForceFlat);
         pressed('natural', note?.accidentalMode === Accidental.ForceNatural);

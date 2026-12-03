@@ -128,6 +128,9 @@ const PATHS = {
         + '<ellipse cx="12" cy="12" rx="3" ry="2.3" fill="currentColor" stroke="none" transform="rotate(-20 12 12)"/>',
     // Saite dämpfen: Kreuz wie im Tab
     dead: '<path d="M6 6l12 12M18 6 6 18"/>',
+    // Palm Mute: "P.M." über einer gestrichelten Linie wie im Notenbild
+    palmMute: '<text x="12" y="12" fill="currentColor" stroke="none" font-family="sans-serif" font-size="9.5"'
+        + ' font-weight="700" text-anchor="middle">P.M.</text><path d="M3 18h18" stroke-dasharray="2.5 2"/>',
     // Tonleiterschritt höher / tiefer: Pfeil mit drei Treppenstufen (Tonleiter)
     scaleUp: '<path d="M6 20V5M2 9l4-4 4 4"/><path d="M12 20h3v-4h3v-4h3v-4" stroke-width="1.6"/>',
     scaleDown: '<path d="M6 4v15M2 15l4 4 4-4"/><path d="M12 4h3v4h3v4h3v4" stroke-width="1.6"/>',
