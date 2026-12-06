@@ -9,7 +9,7 @@ import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
 import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
-import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
+import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, setRowBreaks, stringedStaves, trackName, writeScore} from '../lib/notation.js';
 import {buildTextModel, playTimeline} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
@@ -373,8 +373,10 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
         return row ? `<div class="ls-patterns"><h3 class="ls-h">${escapeHtml(title)}</h3>
             <div class="ls-patterns-row">${row}</div></div>` : '';
     }).join('');
-    const chords = sheetChords(score, sheet, chordCatalog).filter(c => c.shown)
-        .map(c => chordDiagramSvg(c.name, c.grip)).join('');
+    const grips = sheetChords(score, sheet, chordCatalog).filter(c => c.shown);
+    const chords = grips.map(c => chordDiagramSvg(c.name, c.grip)).join('');
+    // Griffbilder je Zeile: höchstens CHORDS_PER_ROW, auf mehrere Zeilen gleichmäßig verteilt (9 → 5 + 4).
+    const chordCols = Math.ceil(grips.length / Math.ceil(grips.length / CHORDS_PER_ROW)) || 1;
     // Die Tab selbst zeichnet alphaTab nachträglich in den Platzhalter.
     // Jede Tab hält den Platz für eine Überschrift frei, damit Tabs nebeneinander auf einer Höhe liegen; in Zeilen ohne
     // Überschrift fällt er nach dem Setzen weg (alignTabTitles()).
@@ -404,7 +406,8 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
             ${qrs ? `<div class="ls-qrs">${qrs}</div>` : ''}
         </div>
         ${sheet.instructions.trim() ? `<div class="ls-md">${markdownHtml(sheet.instructions)}</div>` : ''}
-        ${chords ? `<h3 class="ls-h ls-chords-head">Akkorde</h3><div class="ls-chords">${chords}</div>` : ''}
+        ${chords ? `<h3 class="ls-h ls-chords-head">Akkorde</h3><div class="ls-chords"
+            style="--ls-chord-cols: ${chordCols}">${chords}</div>` : ''}
         ${patterns}
         ${tabs ? `<h3 class="ls-h ls-tabs-head">Tabulatur</h3><div class="ls-tabs">${tabs}</div>` : ''}
     `;
@@ -603,6 +606,12 @@ export function renderLyricsPage(score, own = false, merge = true, cuts = [], no
     return {html, merged};
 }
 
+/** So viele Griffbilder passen auf dem Blatt in eine Zeile. */
+const CHORDS_PER_ROW = 8;
+
+/** Überschrift über Text & Akkorde (wie "Akkorde" und "Tabulatur"); auf Seite 2 nur, solange Platz ist. */
+const TEXT_HEAD = '<h3 class="ls-h ls-text-head">Text</h3>';
+
 /** Spielraum beim Vergleich mit der Seitenhöhe (Rundung beim Messen). */
 const FIT_SLACK = 1.003;
 
@@ -627,7 +636,8 @@ function pageHeight(page) {
 
 /**
  * Erzeugt die Seiten des Blatts aus Noten und Angaben, so wie es das Layout in den Angaben will (sheet.layout):
- * eine Seite (Spielanleitung, darunter Text & Akkorde) oder zwei, Tabs zusammengefasst oder nicht.
+ * eine Seite (Spielanleitung, darunter Text & Akkorde) oder zwei, Tabs zusammengefasst oder nicht. Ein Song ohne
+ * Liedtext (Instrumentalstück) hat kein Text & Akkorde; die Akkorde stehen dann nur über den Tabs.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben für das Leadsheet
@@ -653,16 +663,19 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
             head
         })
         + image + credit;
-    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head,
-        sheet.barsPerRow);
+    const lyrics = !!lyricsTrack(score);
+    const text = lyrics ? renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes,
+        head, sheet.barsPerRow) : {html: '', merged: []};
     // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
     // nicht alles.
     const date = `<div class="ls-date">${formatDate(new Date())}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
-    const wrap = `<div class="ls-text-wrap">${text.html}</div>${date}`;
+    // Der Text steht unter einer Überschrift; auf Seite 2 entfällt sie, wenn der Text den Platz braucht
+    // (fitTextPages()).
+    const wrap = `<div class="ls-text-wrap">${lyrics ? TEXT_HEAD : ''}${text.html}</div>${date}`;
     return {
         pages: layout.twoPages ? [{label: 'Seite 1', html: instructions, text: false},
-                {label: 'Seite 2', html: wrap, text: true}]
-            : [{label: '', html: instructions + wrap, text: true}],
+                {label: 'Seite 2', html: wrap, text: lyrics}]
+            : [{label: '', html: instructions + wrap, text: lyrics}],
         merged: text.merged,
     };
 }
@@ -752,14 +765,16 @@ function imageRoom(image) {
  *    (moveLastPiece(): Taktfolgen, dann Patterns, je einzeln). Kopf, Anmerkung und Akkorde bleiben.
  * 3. Läuft die Seite mit dem Text über, stehen in Abschnitten ohne Text je 2, 3 … Taktzeilen in einer
  *    (widenBarRows()), also ein Vielfaches der Takte pro Zeile.
- * 4. Nur bei zwei Seiten und wenn nichts gerutscht ist: Läuft Seite 2 über, rücken die ersten Abschnitte unten auf
- *    Seite 1, solange dort Platz ist.
+ * 4. Nur bei zwei Seiten: Läuft Seite 2 weiter über, entfällt dort die Überschrift "Text". Ist nichts gerutscht, rücken
+ *    danach die ersten Abschnitte unten auf Seite 1, solange dort Platz ist; die Überschrift steht dann dort.
  * 5. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
  *    zeigt.
  * 6. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
  * 7. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
  * 8. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
  *    IMAGE_MIN_WIDTH; passt es nirgends, fällt es weg.
+ * 9. Der übrige Platz auf Seite 1 verteilt sich gleichmäßig auf die Überschriften dort und den unteren Rand; Text
+ *    und eine Tabulatur, die auf Seite 2 weitergeht, enden bündig unten (spreadHeads()).
  * Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 ist.
  * @param {HTMLElement} view Behälter mit den gesetzten Seiten
  * @param {SheetLayout} layout Layout aus den Angaben
@@ -803,15 +818,18 @@ export function fitTextPages(view, layout) {
 
     const block = document.createElement('div');
     block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
-    block.innerHTML = '<div class="ls-text"></div>';
-    const upper = /** @type {HTMLElement} */ (block.firstElementChild);
+    block.innerHTML = `${TEXT_HEAD}<div class="ls-text"></div>`;
+    const upper = /** @type {HTMLElement} */ (block.querySelector('.ls-text'));
     // 3. Taktzeilen zusammenfassen.
     if (text && !fits(own)) {
         const factor = widenBarRows(text, () => fits(own));
         if (factor > 1) result.barRows = factor;
     }
+    // 4. Überschrift auf Seite 2 nur, solange der Text Platz hat.
+    const head = layout.twoPages ? own?.querySelector(':scope > .ls-text-wrap > h3.ls-text-head') : null;
+    if (text && head && !fits(own)) head.remove();
     if (text && !fits(own)) {
-        // 4. Seite 1 auffüllen.
+        // Seite 1 auffüllen.
         const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
         if (layout.twoPages && !result.moved) {
             first.append(block);
@@ -874,6 +892,12 @@ export function fitTextPages(view, layout) {
         result.plain = all().filter(el => el.classList.contains('ls-nochords')).map(el => el.dataset.name ?? '');
     }
     if (!result.first) block.remove();
+    // Steht der Text doch ganz auf Seite 2 und fehlt nichts, passt vielleicht die Überschrift wieder.
+    if (head && !head.isConnected && !result.first && !result.plain.length && !result.skipped.length
+        && !result.cut.length && text) {
+        text.before(head);
+        if (!fits(own)) head.remove();
+    }
     // Ist jetzt wieder Platz, gilt der übliche Abstand.
     setGap(GAP.max);
     if (!fits(first) || !fits(own)) setGap(GAP.tight);
@@ -896,14 +920,46 @@ export function fitTextPages(view, layout) {
         });
         if (!placed) result.image = true;
     }
-    if (result.first) {
-        // Abstand über dem Text bis zum unteren Rand, in cqw wie die Seite, damit er auch im Druck unten steht.
-        const cqw = pageHeight(first) / 141.43;
-        const bottom = pageHeight(first) - parseFloat(getComputedStyle(first).paddingBottom);
-        block.style.marginTop = `${Math.max(0, (bottom - block.offsetTop - block.offsetHeight) / cqw)}cqw`;
-    }
+    spreadHeads(first);
     centerImage(view);
     return result;
+}
+
+/**
+ * Seite 1 gleichmäßig (fitTextPages(), Schritt 9): Der Platz unter ihrem letzten Teil bis zum unteren Rand kommt zu
+ * gleichen Teilen über jede Überschrift der Seite (Akkorde, Patterns, Tabulatur, Text) und über das Bild dort,
+ * zusätzlich zum üblichen Abstand (--ls-gap). Der untere Rand zählt dabei wie eine Überschrift (derselbe Abstand
+ * darüber), außer der letzte Teil gehört mit Seite 2 zusammen: Der Text steht dann bündig unten, ebenso eine
+ * Tabulatur, die auf Seite 2 weitergeht. In cqw wie die Seite, damit es auch im Druck stimmt.
+ * @param {HTMLElement} page Seite 1
+ * @returns {void}
+ */
+function spreadHeads(page) {
+    const cqw = pageHeight(page) / 141.43;
+    const bottom = pageHeight(page) - parseFloat(getComputedStyle(page).paddingBottom);
+    // Teile im Fluss der Seite; ein leerer Block (Text-Block eines Songs ohne Liedtext) zählt nicht.
+    const flow = (/** @type {?Element} */ p) => /** @type {HTMLElement[]} */ ([...p?.children ?? []]
+        .filter(el => getComputedStyle(el).position !== 'absolute' && !el.matches(':empty')));
+    const last = flow(page).at(-1);
+    if (!last) return;
+    const next = flow(page.parentElement?.querySelectorAll('.ls-page')[1] ?? null)[0];
+    const flush = last.matches('.ls-text-first, .ls-text-wrap')
+        || last.matches('.ls-tabs') && !!next?.matches('.ls-tabs');
+    // Ende des Inhalts: Eine leere Marke am Schluss zählt auch Ränder im Text mit, die über seinen Block hinausreichen.
+    const mark = document.createElement('div');
+    page.append(mark);
+    const free = bottom - (mark.getBoundingClientRect().top - page.getBoundingClientRect().top);
+    mark.remove();
+    // Den Abstand über einer Überschrift trägt sie selbst, bei den Patterns ihr Block; auf einer Seite die über dem
+    // Text im Block .ls-text-wrap.
+    const carriers = [...page.querySelectorAll(':scope > h3.ls-h, :scope > .ls-patterns, :scope > .ls-image,'
+        + ' :scope > .ls-text-first > h3.ls-h, :scope > .ls-text-wrap:has(> h3.ls-text-head)')];
+    if (!carriers.length) return;
+    // Zählt der Rand mit, bekommt er den üblichen Abstand wie die Überschriften und einen Teil des Zuschlags.
+    const gap = flush ? 0 : parseFloat(getComputedStyle(/** @type {HTMLElement} */ (carriers[0])).marginTop) || 0;
+    const extra = (free - gap) / (carriers.length + (flush ? 0 : 1)) / cqw;
+    if (extra <= 0) return;
+    for (const el of /** @type {HTMLElement[]} */ (carriers)) el.style.marginTop = `calc(var(--ls-gap) + ${extra}cqw)`;
 }
 
 /**
@@ -1366,6 +1422,7 @@ function gridSvg(table, marks, pageWidth) {
  * @property {boolean} [counts] Zählzeiten unter den Zeilen
  * @property {boolean} [chords] Akkordnamen über den Zeilen, aus allen Spuren (mergeChords())
  * @property {boolean} [lyrics] Liedtext unter den Zeilen, aus der Textspur (lyricsTrack())
+ * @property {number} [barsPerRow] Takte pro Zeile (Sheet.barsPerRow, tabRowBreaks()); 0 ohne
  */
 
 const VENDOR_URL = new URL('../../vendor/alphatab/', import.meta.url).href;
@@ -1393,6 +1450,18 @@ const HIDDEN_ELEMENTS = ['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlb
 
 /** Schrift für Texte in der Tab (Akkordnamen, Taktnummern) wie im Player. */
 const TEXT_FONT = '"Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+/**
+ * Größen, in denen eine Tab mit Takten pro Zeile der Reihe nach versucht wird, bis jede Zeile so viele Takte hat
+ * (SheetTabs.draw()). Kleiner wären Bundzahlen und Akkordnamen im Druck kaum noch zu lesen.
+ */
+const TAB_SCALES = [1, .9, .8, .7];
+
+/**
+ * Abstand zwischen den Angaben über der Tab (Akkordname, Anschlag, Text) in px, wie im Player (EFFECT_GAP in
+ * pages/player.js); mit der Vorgabe von alphaTab (2) stieß der Akkordname an das Abschlagzeichen.
+ */
+const TAB_EFFECT_GAP = 8;
 
 /** Höchste Wartezeit auf eine Zeichnung. */
 const RENDER_TIMEOUT = 15000;
@@ -1505,6 +1574,24 @@ function borrowChordsAndLyrics(score, track, from, to, chords, lyrics) {
 }
 
 /**
+ * Takte einer Tab-Stelle, mit denen eine neue Zeile beginnt: alle max Takte ab ihrem ersten Takt, ohne Rücksicht auf
+ * Abschnitte (eine Tab ist ein kurzer Auszug, eine Zeile je Abschnitt kostete Platz). Ein Auftakt am Anfang des Songs
+ * zählt nicht mit und steht vorn in der ersten Zeile.
+ * @param {Score} score Noten der Zeichnung (SheetTabs.prepare())
+ * @param {number} from Index des ersten Takts der Tab
+ * @param {number} count Anzahl der Takte
+ * @param {number} max Takte pro Zeile
+ * @returns {Set<number>} Indizes der Takte
+ */
+function tabRowBreaks(score, from, count, max) {
+    const first = from === 0 && score.masterBars[0]?.isAnacrusis ? 1 : from;
+    /** @type {Set<number>} */
+    const breaks = new Set();
+    for (let i = first + max; i < from + count; i += max) breaks.add(i);
+    return breaks;
+}
+
+/**
  * Zeichnet Tab-Stellen mit alphaTab und merkt sich die Ergebnisse.
  */
 export class SheetTabs {
@@ -1532,7 +1619,7 @@ export class SheetTabs {
      */
     key(tab, options) {
         return JSON.stringify([tab.from, tab.to, tab.track, !!options.compact, !!options.counts, !!options.chords,
-            !!options.lyrics]);
+            !!options.lyrics, options.barsPerRow ?? 0]);
     }
 
     /**
@@ -1634,21 +1721,57 @@ export class SheetTabs {
     }
 
     /**
-     * Zeichnet mit alphaTab und setzt die Stücke zu einer SVG zusammen.
+     * Zeichnet mit alphaTab und setzt die Stücke zu einer SVG zusammen. Mit Takten pro Zeile stehen die Umbrüche
+     * nach tabRowBreaks(); passen die Zeilen nicht in die Breite, wird die Tab verkleinert (TAB_SCALES). Passt es
+     * auch in der kleinsten Größe nicht, bricht alphaTab in voller Größe selbst um.
      * @param {string} tex Noten als alphaTex
      * @param {TabRange} tab Takte
      * @param {TabOptions} options Darstellung
      * @returns {Promise<string>} SVG
      */
     async draw(tex, tab, options) {
-        const alphaTab = this.alphaTab;
-        const width = RENDER_WIDTH;
         const plan = this.prepare(tex, tab, options);
         if (!plan) return '<p class="ls-soft">Keine Spur mit Saiten.</p>';
+        const breaks = options.barsPerRow ? tabRowBreaks(plan.score, plan.from, plan.count, options.barsPerRow) : null;
+        /** @type {?{api: import('../../../types/alphatab').AlphaTabApi, host: HTMLElement}} */
+        let done = null;
+        try {
+            if (breaks) {
+                setRowBreaks(plan.score, breaks);
+                for (const scale of TAB_SCALES) {
+                    done = await this.drawAt(plan, options, scale);
+                    // Jede Zeile beginnt an einem der Umbrüche: alphaTab musste nirgends selbst umbrechen.
+                    const systems = (done.api.boundsLookup ?? done.api.renderer.boundsLookup)?.staffSystems ?? [];
+                    if (systems.every(system => system.bars[0].index === plan.from || breaks.has(system.bars[0].index))) {
+                        break;
+                    }
+                    this.release(done);
+                    done = null;
+                }
+                if (!done) setRowBreaks(plan.score, new Set());
+            }
+            done ??= await this.drawAt(plan, options, 1);
+            const below = options.lyrics ? LYRICS_COUNT_GAP : 0;
+            return this.compose(done.host, options.counts ? this.counts(done.api, below) : '', RENDER_WIDTH, below);
+        } finally {
+            if (done) this.release(done);
+        }
+    }
+
+    /**
+     * Zeichnet die vorbereiteten Takte (prepare()) in einer Größe, in einen eigenen unsichtbaren Behälter.
+     * @param {{score: Score, track: number, from: number, count: number, renumbered: boolean}} plan Takte
+     * @param {TabOptions} options Darstellung
+     * @param {number} scale Größe (1 = wie gewohnt)
+     * @returns {Promise<{api: import('../../../types/alphatab').AlphaTabApi, host: HTMLElement}>} alphaTab nach dem
+     *   Zeichnen und sein Behälter; freigeben mit release()
+     */
+    async drawAt(plan, options, scale) {
+        const alphaTab = this.alphaTab;
         const lyrics = !!options.lyrics;
         // Unsichtbar, aber mit Breite: alphaTab zeichnet nur in ein Element, das Platz einnimmt.
         const host = document.createElement('div');
-        host.style.cssText = `position:absolute; left:-20000px; top:0; width:${width}px; visibility:hidden;`;
+        host.style.cssText = `position:absolute; left:-20000px; top:0; width:${RENDER_WIDTH}px; visibility:hidden;`;
         document.body.append(host);
         const api = new alphaTab.AlphaTabApi(host, {
             core: {fontDirectory: VENDOR_URL + 'font/', enableLazyLoading: false, useWorkers: false},
@@ -1657,7 +1780,9 @@ export class SheetTabs {
                 startBar: plan.from + 1,
                 barCount: plan.count,
                 layoutMode: 'Page',
+                scale,
                 padding: [2, 0],
+                effectBandPaddingBottom: TAB_EFFECT_GAP,
                 resources: {barNumberColor: plan.renumbered ? '#00000000' : '#666666'},
                 ...options.counts ? {systemPaddingBottom: 10 + COUNT_SPACE + (lyrics ? LYRICS_COUNT_GAP : 0)} : {},
             },
@@ -1689,12 +1814,21 @@ export class SheetTabs {
                 });
                 api.renderScore(plan.score, [plan.track]);
             });
-            const below = lyrics ? LYRICS_COUNT_GAP : 0;
-            return this.compose(host, options.counts ? this.counts(api, below) : '', width, below);
-        } finally {
-            api.destroy();
-            host.remove();
+        } catch (err) {
+            this.release({api, host});
+            throw err;
         }
+        return {api, host};
+    }
+
+    /**
+     * Gibt eine Zeichnung von drawAt() frei.
+     * @param {{api: import('../../../types/alphatab').AlphaTabApi, host: HTMLElement}} drawn alphaTab und Behälter
+     * @returns {void}
+     */
+    release({api, host}) {
+        api.destroy();
+        host.remove();
     }
 
     /**
@@ -1880,7 +2014,7 @@ function fitTabWidth(slot) {
 export async function fillSheetTabs(view, tabs, tex, sheet) {
     const options = {
         compact: sheet.layout.compactTabs, counts: sheet.layout.tabCounts,
-        chords: sheet.layout.tabChords, lyrics: sheet.layout.tabLyrics
+        chords: sheet.layout.tabChords, lyrics: sheet.layout.tabLyrics, barsPerRow: sheet.barsPerRow
     };
     const open = [];
     for (const slot of /** @type {NodeListOf<HTMLElement>} */ (view.querySelectorAll('.ls-at[data-tab]'))) {

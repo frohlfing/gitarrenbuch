@@ -967,7 +967,7 @@ export const KEY_NAMES = [false, true].flatMap(minor => Array.from({length: 15},
  * Triolen-Feeling wie in Guitar Pro, in der Reihenfolge von alphaTab (TripletFeel): Wert → Name.
  * @type {string[]}
  */
-export const TRIPLET_FEELS = ['kein', 'Sechzehntel-Triolen', 'Achtel-Triolen (Shuffle)', 'punktierte Sechzehntel',
+export const TRIPLET_FEELS = ['kein', 'Sechzehntel-Triolen', 'Shuffle', 'punktierte Sechzehntel',
     'punktierte Achtel', 'Scottish Sechzehntel', 'Scottish Achtel'];
 
 /**
@@ -3080,12 +3080,14 @@ function pickupBeats(track, beats, syllables, start) {
  * Verteilt einen Liedtext auf die Schläge einer Spur (erste Strophe), eine Silbe je Schlag mit Note, und ändert dabei
  * nur, was sich am Text geändert hat (placeSyllables()). Der Text eines Abschnitts kommt in die Schläge seines
  * Abschnitts (blockSections()), ein zu langer verschiebt nicht die folgenden; Abschnitte ohne Text im Liedtext
- * verlieren ihre Silben. Freie Noten am Ende des Takts vor einem Abschnitt bekommen schon dessen Text
- * (pickupBeats()), jedes Mal neu bestimmt: Braucht der Abschnitt davor sie wieder, bekommt er sie zurück. Weitere
- * Strophen bleiben.
+ * verlieren ihre Silben. Der Auftakt eines Abschnitts (seine Noten im Takt davor, ab dem Anfang seines Texts t) bleibt
+ * bei ihm, solange der Abschnitt davor ohne diese Noten Platz für seinen Text hat; sonst bekommt der Abschnitt davor
+ * sie zurück. Darüber hinaus bekommen freie Noten am Ende des Takts vor einem Abschnitt schon dessen Text
+ * (pickupBeats()). Weitere Strophen bleiben.
  * @param {Track} track Spur
  * @param {string} text Liedtext
- * @param {{start: number, name: string}[]} sections Abschnitte nach Zeit (lyricsSectionStarts() in textview.js)
+ * @param {{start: number, name: string, t?: number}[]} sections Abschnitte nach Zeit (lyricsSectionStarts() in
+ *   textmodel.js): Anfang des Abschnitts und seines Texts (t, ohne: start)
  * @returns {{placed: number, left: number, lefts: number[], missing: boolean[], beats: Beat[][]}} gesetzte Silben,
  *   solche ohne Schlag; je Teil von splitLyricsBlocks(): Silben ohne Schlag, ob der Abschnitt in den Noten fehlt, und
  *   die Schläge seiner Silben (in der Reihenfolge der Silben ohne "_")
@@ -3099,10 +3101,15 @@ export function setLyricsText(track, text, sections) {
     const time = beat => beat.voice.bar.masterBar.start + beat.playbackStart;
     const blocks = splitLyricsBlocks(text);
     const matched = blockSections(blocks, sections);
-    // Je Abschnitt der Noten ein Teil, ab seinem Takt: mit dem Text seines Teils im Liedtext oder leer.
-    const parts = [{block: 0, from: -Infinity, to: sections[0]?.start ?? Infinity}];
+    // Je Abschnitt der Noten ein Teil, ab seinem Takt: mit dem Text seines Teils im Liedtext oder leer. pickup: Anfang
+    // des Auftakts des nächsten Abschnitts (Anfang seines Texts).
+    const pickupOf = s => s ? Math.min(s.t ?? s.start, s.start) : Infinity;
+    const parts = [{block: 0, from: -Infinity, to: sections[0]?.start ?? Infinity, pickup: pickupOf(sections[0])}];
     sections.forEach((s, k) => {
-        parts.push({block: matched.indexOf(k), from: s.start, to: sections[k + 1]?.start ?? Infinity});
+        parts.push({
+            block: matched.indexOf(k), from: s.start, to: sections[k + 1]?.start ?? Infinity,
+            pickup: pickupOf(sections[k + 1]),
+        });
     });
     const lefts = blocks.map(() => 0);
     const missing = matched.map(k => k === -2);
@@ -3115,7 +3122,13 @@ export function setLyricsText(track, text, sections) {
     let carry = [];
     parts.forEach((part, k) => {
         const syllables = part.block >= 0 ? splitSyllables(blocks[part.block].text) : [];
-        const own = beats.filter(b => time(b) >= part.from && time(b) < part.to);
+        const all = beats.filter(b => time(b) >= part.from && time(b) < part.to);
+        // Der Auftakt des nächsten Abschnitts bleibt bei ihm, wenn der Text dieses Teils ohne ihn Platz hat (mit dem
+        // eigenen Auftakt, den der Teil davor abgibt).
+        const before = all.filter(b => time(b) < part.pickup);
+        const room = before.length + (syllables.some(Boolean) ? carry.length : 0);
+        const keep = before.length < all.length && syllables.length <= room;
+        const own = keep ? before : all;
         // Vorn die Noten, die der Teil davor abgibt (dort ohne Silbe).
         const partBeats = syllables.some(Boolean) ? [...carry, ...own] : own;
         const result = placeSyllables(partBeats, syllables);
@@ -3124,7 +3137,8 @@ export function setLyricsText(track, text, sections) {
             lefts[part.block] = result.left;
             placedBeats[part.block] = partBeats.filter(b => b.lyrics?.[0]?.trim());
         }
-        carry = parts[k + 1] ? pickupBeats(track, own, syllables, parts[k + 1].from) : [];
+        carry = !parts[k + 1] ? [] : keep ? all.slice(before.length)
+            : pickupBeats(track, own, syllables, parts[k + 1].from);
     });
     blocks.forEach((block, i) => {
         if (missing[i]) lefts[i] = splitSyllables(block.text).filter(Boolean).length;

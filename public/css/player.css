@@ -1105,11 +1105,14 @@
     margin-top: var(--ls-gap);
 }
 
+/* Griffbilder: so breit wie --ls-chord-cols nebeneinander (generateLeadsheet() verteilt sie gleichmäßig auf die
+   Zeilen), mittig */
 .ls-chords {
     display: flex;
     flex-wrap: wrap;
     gap: .4em 1em;
-    margin: 0;
+    max-width: calc(var(--ls-chord-cols, 8) * 6em - 1em);
+    margin: 0 auto;
 }
 
 .ls-chords .chord-diagram {
@@ -1349,8 +1352,8 @@
     margin-top: 0;
 }
 
-/* Überschriften über Akkorden, Patterns und Tabulatur: Linie über die ganze Breite, Abstand zum Inhalt darunter */
-.ls-page h3.ls-chords-head, .ls-page .ls-patterns > h3.ls-h, .ls-page h3.ls-tabs-head {
+/* Überschriften über Akkorden, Patterns, Tabulatur und Text: Linie über die ganze Breite, Abstand zum Inhalt darunter */
+.ls-page h3.ls-chords-head, .ls-page .ls-patterns > h3.ls-h, .ls-page h3.ls-tabs-head, .ls-page h3.ls-text-head {
     border-bottom: 1px solid var(--ink);
     padding-bottom: .1em;
     margin-bottom: 1em;
@@ -1361,9 +1364,20 @@
     justify-content: center;
 }
 
-/* Text nach anderen Teilen (eine Seite, nach Gerutschtem oder als Überlauf unten auf Seite 1): etwas mehr Abstand */
-.ls-text-first, .ls-page > .ls-text-wrap:not(:first-child) {
+/* Ohne Liedtext bleibt der Block für den Text leer und nimmt keinen Platz */
+.ls-page > .ls-text-wrap:empty {
+    display: none;
+}
+
+/* Text nach anderen Teilen ohne Überschrift (Seite 2 nach Gerutschtem): etwas mehr Abstand */
+.ls-page > .ls-text-wrap:not(:first-child):not(:has(> h3.ls-text-head)) {
     padding-top: 1em;
+}
+
+/* Überschrift "Text" über den ersten Abschnitten unten auf Seite 1: Abstand nach oben wie "Tabulatur" (auf einer
+   Seite trägt ihn .ls-text-wrap) */
+.ls-text-first > h3.ls-text-head {
+    margin-top: var(--ls-gap);
 }
 
 /* Liedtext als Block mittig, die Zeilen darin linksbündig; zweispaltig über die ganze Breite */
@@ -1542,8 +1556,9 @@
     margin-right: .4em;
 }
 
-/* Text auf Seite 1 beginnen (fillFirstPage() in ui/sheetview.js): die ersten Abschnitte unten auf Seite 1; der Abstand
-   darüber steht als margin-top am Block, ohne mit dem Rand des ersten Abschnitts zusammenzufallen. */
+/* Text auf Seite 1 beginnen (fitTextPages() in ui/sheetview.js): die ersten Abschnitte unten auf Seite 1; der Platz
+   darüber verteilt sich auf die Überschriften (spreadHeads()), ohne mit dem Rand des ersten Abschnitts
+   zusammenzufallen. */
 .ls-text-first {
     display: flow-root;
 }

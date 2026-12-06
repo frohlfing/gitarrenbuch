@@ -37,7 +37,9 @@ Das Leadsheet (DIN A4) zeigt, was man zum Spielen braucht und sich nicht merken 
 - Bassläufe und Übergänge als Tab-Auszug aus Rhythmus oder Picking,
 - Riffs als Tab-Auszug aus Lead.
 
-Soli und Fingerstyle kommen nicht auf das Blatt; sie passen nicht auf eine Seite.
+Soli und Fingerstyle kommen nicht auf das Blatt; sie passen nicht auf eine Seite. Ausnahme sind Instrumentalstücke:
+Dort steht die Fingerstyle-Tab auf dem Blatt, je Abschnitt ein Auszug. Ohne Liedtext entfällt "Text & Akkorde";
+die Akkorde stehen über der Tab.
 
 ### Notenwerte
 
@@ -506,9 +508,11 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
    - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
    - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
-- `barsPerRow`: Takte pro Zeile in den Noten und in den Taktzeilen (Abschnitte ohne Text) von "Text & Akkorde"
-  (Leadsheet, Chord-Ansicht im Player, Vorschau im Liedtext-Editor), gezählt ab jedem Abschnitt, ein Auftakt zählt
-  nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den Abschnitten, in den Taktzeilen 8 Takte).
+- `barsPerRow`: Takte pro Zeile in den Noten, in den Tabs des Leadsheets und in den Taktzeilen (Abschnitte ohne
+  Text) von "Text & Akkorde" (Leadsheet, Chord-Ansicht im Player, Vorschau im Liedtext-Editor), gezählt ab jedem
+  Abschnitt, ein Auftakt zählt nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den Abschnitten, in
+  den Taktzeilen 8 Takte). In einer Tab zählen die Zeilen ab ihrem ersten Takt; passen sie nicht in die Breite, wird
+  die Tab bis auf 70 % verkleinert.
 
 `cuts`, `layout` und `barsPerRow` stehen nur da, wenn es welche gibt bzw. das Layout von der Vorgabe abweicht. 
 
