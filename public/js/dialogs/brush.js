@@ -1,5 +1,5 @@
 /**
- * Dialog "Kopieren" (Pinsel, Alt+C): welche Eigenschaften der Schläge kopiert werden.
+ * Dialog "Kopieren" (Pipette, Alt+C): welche Eigenschaften der Schläge kopiert werden.
  */
 
 import * as edit from '../lib/notation.js';
@@ -9,7 +9,7 @@ import {closeOverlay, openOverlay} from '../ui/overlay.js';
 /** @typedef {import('../pages/editor.js').NoteEditor} NoteEditor */
 
 /**
- * Dialog "Pinsel" (Alt+C): Welche Eigenschaften der Schläge am Cursor bzw. in der Auswahl kopiert werden.
+ * Dialog "Kopieren" (Pipette, Alt+C): Welche Eigenschaften der Schläge am Cursor bzw. in der Auswahl kopiert werden.
  * @param {NoteEditor} editor Bearbeitungsseite
  * @returns {void}
  */

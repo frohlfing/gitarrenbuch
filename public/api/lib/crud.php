@@ -128,7 +128,7 @@ function read_song_json(string $slug): ?array
  */
 function write_song_json(string $slug, array $song): void
 {
-    unset($song['files'], $song['tracks'], $song['leadsheet']);
+    unset($song['files'], $song['tracks'], $song['lyrics'], $song['leadsheet']);
     // Leeres sources muss als {} statt [] gespeichert werden (json_decode() liefert dafür ein leeres Array).
     $song['sources'] = (object)($song['sources'] ?? []);
     file_put_contents(
@@ -219,11 +219,28 @@ function read_track_names(string $slug): array
 }
 
 /**
- * Ergänzt $song um die berechneten Felder files (welche Dateien im Songordner vorhanden sind) und tracks.
+ * Ob score.atex Liedtext hat: mindestens eine Silbe mit einem Buchstaben oder einer Ziffer (alphaTex `lyrics "Hap-"`
+ * bzw. `lyrics (0 "Hap-")`; leere Strophen aus Guitar Pro zählen nicht).
+ * @param string $slug Slug des Songs
+ * @return bool false auch, wenn es keine Partitur gibt
+ */
+function score_has_lyrics(string $slug): bool
+{
+    $path = song_dir($slug) . '/' . SONG_FILES['score'];
+    if (!is_file($path)) {
+        return false;
+    }
+    $syllable = '/\blyrics\s*(?:\(\s*\d+\s+)?"(?:[^"\\\\]|\\\\.)*?[\p{L}\p{N}]/u';
+    return preg_match($syllable, file_get_contents($path)) === 1;
+}
+
+/**
+ * Ergänzt $song um die berechneten Felder files (welche Dateien im Songordner vorhanden sind), tracks und lyrics.
  * @param string $slug Slug des Songs
  * @param array $song Inhalt von song.json
  * @return array $song mit files (Liste der Schlüssel aus SONG_FILES, deren Datei vorhanden ist, z. B.
- *               ["score", "audio", "cover"]), tracks (Spurnamen, siehe read_track_names()) und sources als Objekt
+ *               ["score", "audio", "cover"]), tracks (Spurnamen, siehe read_track_names()), lyrics (ob es Liedtext
+ *               gibt, siehe score_has_lyrics()) und sources als Objekt
  */
 function with_file_flags(string $slug, array $song): array
 {
@@ -231,6 +248,7 @@ function with_file_flags(string $slug, array $song): array
     $song['sources'] = (object)($song['sources'] ?? []);
     $song['files'] = array_keys(array_filter(SONG_FILES, fn(string $name) => is_file($dir . '/' . $name)));
     $song['tracks'] = read_track_names($slug);
+    $song['lyrics'] = score_has_lyrics($slug);
     // Die Angaben für das Leadsheet aus score.json, z. B. die Takte pro Zeile für den Player.
     $leadsheet = read_leadsheet($slug);
     if ($leadsheet) {

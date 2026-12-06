@@ -1250,8 +1250,9 @@ export function retime(alphaTab, score, plan) {
             const voices = [];
             for (let v = 0; v < voiceCount; v++) {
                 const parts = nb.segments.map(s => pieces[s.bar][v] ?? null);
+                // Leer im ganzen neuen Takt: Weitere Stimmen bleiben weg, die erste bekommt Pausen (kein Takt ist leer).
                 if (parts.every(p => !p)) {
-                    voices.push(null);
+                    voices.push(v ? null : rests(nb.segments.reduce((sum, s) => sum + s.length, nb.pad), first.bar));
                     continue;
                 }
 
@@ -1276,19 +1277,12 @@ export function retime(alphaTab, score, plan) {
                 voices.push(beats);
             }
             bar.voices = [];
-            voices.forEach((beats, v) => {
-                if (!beats && v > 0) return;
+            for (const beats of voices) {
+                if (!beats) continue;
                 const voice = new alphaTab.model.Voice();
                 bar.addVoice(voice);
-                if (!beats) {
-                    const empty = new alphaTab.model.Beat();
-                    empty.duration = alphaTab.model.Duration.Whole;
-                    empty.isEmpty = true;
-                    voice.addBeat(empty);
-                } else {
-                    for (const beat of beats) voice.addBeat(beat);
-                }
-            });
+                for (const beat of beats) voice.addBeat(beat);
+            }
             return bar;
         });
         staff.bars.splice(0, staff.bars.length, ...bars);
@@ -2388,7 +2382,7 @@ export class TimingDialog {
     showPreview(after, plan) {
         const box = document.getElementById('tmPreview');
         box.innerHTML = this.previewHtml(after, plan);
-        for (const table of box.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
+        gridToSvg(box.querySelectorAll('table.pgrid'));
     }
 
     /**

@@ -157,12 +157,10 @@ export function openImportForm(onImported) {
                 ...(shortBeats ? {wip: shortBeats.wip} : {}),
             }, tex, file);
             // Konfliktlöser (conflicts.js): Liedtext, der nicht in die Textspur passte, kommt als Chord-Datei in den
-            // Upload-Ordner (übernehmen mit "Chord-Datei importieren"); die Änderungen nur in der Konsole.
-            for (const {name, text} of lyrics) {
-                await addUpload(saved.slug, {
-                    file: new File([text], name, {type: 'text/plain;charset=utf-8'}),
-                    description: 'Liedtext einer anderen Spur, beim Import nicht übernommen'
-                });
+            // Upload-Ordner (ihren Inhalt in "Liedtext mit Akkorden einfügen" kopieren); die Änderungen nur in der Konsole.
+            for (const {name, text, description} of lyrics) {
+                const upload = new File([text], name, {type: 'text/plain;charset=utf-8'});
+                await addUpload(saved.slug, {file: upload, description});
             }
             if (changes.length) console.info(`Import ${saved.slug}:`, changes.map(c => (c.critical ? '⚠ ' : '') + c.text));
             storeSong(saved);

@@ -165,10 +165,11 @@ export function playOrder(score, Direction = null) {
 // --------------------------------------------------------------------------------------------------------------------
 
 /**
- * Vorgeschlagene Spurnamen (Auswahlliste im Editor, dazu die Namen aus der Bibliothek). "percussion" ist für
- * Perkussion: Klopfen auf die Gitarre, Händeklatschen usw., als Schlagzeugspur (\instrument percussion).
+ * Vorgeschlagene Spurnamen (Auswahlliste im Editor, dazu die Namen aus der Bibliothek): die Spuren der Konvention
+ * (README, "Konventionen / Spuren"). "percussion" ist für Perkussion: Klopfen auf die Gitarre, Händeklatschen usw.,
+ * als Schlagzeugspur (\instrument percussion).
  */
-export const TRACK_NAMES = ['strumming', 'picking', 'percussion', 'fingerstyle', 'vocal'];
+export const TRACK_NAMES = ['Melodie', 'Rhythmus', 'Picking', 'Lead', 'Fingerstyle', 'percussion'];
 
 /** Höchster Bund, der sich eingeben lässt und auf den der Capo-Abgleich und das Transponieren eine Note legen. */
 export const MAX_FRET = 24;
@@ -218,7 +219,8 @@ function isWip(track) {
 
 /**
  * Takte, mit denen eine neue Zeile der Noten beginnt: jeder Abschnitt, mit Takten pro Zeile auch alle max Takte ab dem
- * Abschnittsanfang.
+ * Abschnittsanfang. Ein Auftakt zählt nicht mit und steht vorn in der ersten Zeile, auch wenn mit dem Takt danach ein
+ * Abschnitt beginnt (passt die Zeile nicht, trennt halveRows() ihn wieder ab).
  * @param {Score} score Noten
  * @param {number} max Takte pro Zeile; 0 nur an den Abschnitten
  * @returns {Set<number>} Indizes der Takte
@@ -226,30 +228,32 @@ function isWip(track) {
 export function rowBreaks(score, max) {
     /** @type {Set<number>} */
     const breaks = new Set();
-    let start = 0;
+    const pickup = score.masterBars[0]?.isAnacrusis ? 1 : 0;
+    let start = pickup;
     for (const mb of score.masterBars) {
-        if (mb.section) start = mb.index;
-        if (mb.index && (mb.index === start || max > 0 && (mb.index - start) % max === 0)) breaks.add(mb.index);
+        if (mb.section && mb.index >= pickup) start = mb.index;
+        if (mb.index > pickup && (mb.index === start || max > 0 && (mb.index - start) % max === 0)) breaks.add(mb.index);
     }
     return breaks;
 }
 
 /**
  * Teilt Zeilen, die nicht passen, in der Mitte (4 → 2 + 2, 5 → 3 + 2): eine Zeile, in der alphaTab selbst umbrechen
- * musste.
+ * musste. Passt die erste Zeile mit dem Auftakt nicht, steht er zuerst wieder allein (rowBreaks()).
  * @param {Set<number>} breaks gesetzte Umbrüche (Indizes der Takte, mit denen eine Zeile beginnt)
  * @param {number[]} starts Takte, mit denen die gezeichneten Zeilen beginnen
  * @param {number} total Anzahl der Takte
+ * @param {boolean} [pickup] der erste Takt ist ein Auftakt
  * @returns {number[]} zusätzliche Umbrüche
  */
-export function halveRows(breaks, starts, total) {
+export function halveRows(breaks, starts, total, pickup = false) {
     const sorted = [0, ...[...breaks].sort((a, b) => a - b)];
     const halves = new Set();
     for (const start of starts) {
         if (breaks.has(start) || !start) continue;
         const from = sorted.filter(i => i < start).pop();
         const to = sorted.find(i => i > start) ?? total;
-        halves.add(from + Math.max(1, Math.ceil((to - from) / 2)));
+        halves.add(from === 0 && pickup && !breaks.has(1) ? 1 : from + Math.max(1, Math.ceil((to - from) / 2)));
     }
     return [...halves].filter(i => !breaks.has(i));
 }
@@ -435,35 +439,6 @@ export function mergeChords(score, first = chordsTrack(score)) {
 }
 
 /**
- * Was "Akkorde bereinigen" ändern würde (ändert selbst nichts): Akkorde, die nur wiederholen, was schon klingt
- * (gleicher Name wie der Akkord davor, in allen Spuren), fallen weg, außer am Anfang eines Abschnitts. Dort soll das
- * Blatt den Akkord immer zeigen: Fehlt er, kommt der klingende hin (erst, wenn im Song schon ein Akkord stand).
- * @param {Score} score Noten
- * @returns {{repeated: Beat[], missing: {bar: number, name: string}[]}} repeated: Schläge (aller Spuren), deren
- *   Akkord wegfällt; missing: Takte am Abschnittsanfang ohne Akkord auf der Eins, mit dem Namen des klingenden
- */
-export function chordCleanup(score) {
-    const merged = mergeChords(score);
-    const atSectionStart = tick => score.masterBars.some(mb => mb.section && mb.start === tick);
-    const ticks = new Set(merged.filter((m, i) => i > 0 && m.chord.name === merged[i - 1].chord.name
-        && !atSectionStart(m.tick)).map(m => m.tick));
-
-    /** @type {Beat[]} */
-    const repeated = [];
-    for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
-        for (const voice of bar.voices) for (const beat of voice.beats) {
-            if (beat.chordId && ticks.has(bar.masterBar.start + beat.playbackStart)) repeated.push(beat);
-        }
-    }
-    const starts = new Set(merged.map(m => m.tick));
-    const missing = score.masterBars.filter(mb => mb.section && !starts.has(mb.start)).flatMap(mb => {
-        const sounding = merged.findLast(m => m.tick < mb.start);
-        return sounding ? [{bar: mb.index, name: sounding.chord.name}] : [];
-    });
-    return {repeated, missing};
-}
-
-/**
  * Leere Saite eines Notensystems.
  * @param {Staff} staff Notensystem
  * @param {number} string Saite wie in alphaTab (1 = tiefste)
@@ -584,7 +559,7 @@ const PITCH_CLASSES = {
     BB: 10, B: 11, H: 11,
 };
 
-/** Anzahl der leeren Takte im Gerüst eines neuen Songs. */
+/** Anzahl der Takte (je eine Ganztaktpause) im Gerüst eines neuen Songs. */
 const NEW_SCORE_BARS = 4;
 
 /**
@@ -869,7 +844,10 @@ export function linkBeats(alphaTab, score) {
             const first = voice.beats[0];
             return last && first && (first.previousBeat !== last || last.nextBeat !== first);
         });
-        if (!inner && !across) continue;
+        // Gefüllter leerer Takt (fillEmptyBar()): Ist er schon verkettet (vom Takt davor aus), gilt er bis finish()
+        // weiter als leer, und der Exporter ließe ihn aus.
+        const stale = bar.isEmpty && bar.voices.some(voice => !voice.isEmpty);
+        if (!inner && !across && !stale) continue;
         for (const voice of bar.voices) {
             const last = before(voice);
             voice.beats.forEach((beat, i, beats) => {
@@ -1383,6 +1361,7 @@ export function removeGraceNotes(score) {
  * - keine Rhythmus-Schrägstriche (alphaTab 1.8.4 stürzt bei nur Tabs daran ab), keine Anzeige-Angaben je Spur, keine
  *   Zeilenaufteilung (rowBreaks()), kein Systemtrenner, keine Fingerangaben, nur einfache Betonungen
  * - Abschnittsnamen ohne eckige Klammern
+ * - Balken nach der Taktart: keine eigene Gruppierung je Takt oder Schlag (Vorgabe von alphaTab)
  * - Name des Tunings nur das Tuning selbst (GP-Dateien haben dort oft Notizen), doppelte Taktstriche nur vor
  *   Abschnitten
  * - ein notierter Auftakt (kurzer Takt oder Pausen am Anfang) wird Auftakt in der Taktart des Songs (setAnacrusis())
@@ -1404,6 +1383,7 @@ function cleanImportedScore(alphaTab, score, chordCatalog) {
         mb.section.marker = '';
     }
     applySectionBars(alphaTab, score);
+    for (const mb of score.masterBars) mb.beamingRules = null;
     if (score.stylesheet) {
         score.stylesheet.useSystemSignSeparator = false;
         score.stylesheet.globalDisplayChordDiagramsInScore = false;
@@ -1422,6 +1402,7 @@ function cleanImportedScore(alphaTab, score, chordCatalog) {
         if (staff.stringTuning) staff.stringTuning.name = alphaTab.model.Tuning.findTuning(staff.tuning)?.name ?? '';
         for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) {
             beat.slashed = false;
+            beat.beamingMode = alphaTab.model.BeatBeamingMode.Auto;
             // Nur eine Art Betonung: eine starke wird zur einfachen.
             for (const note of beat.notes) {
                 if (note.accentuated === alphaTab.model.AccentuationType.Heavy) note.accentuated = alphaTab.model.AccentuationType.Normal;
@@ -1565,8 +1546,8 @@ function tuningToAlphaTex(tuning) {
 
 /**
  * Erzeugt die Noten für einen manuell angelegten Song (jeder Song hat Noten): eine Gitarrenspur (Instrument
- * Akustikgitarre, docs/Instrumente.md) mit NEW_SCORE_BARS
- * leeren Takten, dazu Tempo, Tuning, Kapodaster und Tonart aus dem Formular.
+ * Akustikgitarre, docs/Instrumente.md) mit NEW_SCORE_BARS Takten im 4/4 mit je einer Ganztaktpause, dazu Tempo,
+ * Tuning, Kapodaster und Tonart aus dem Formular.
  * @param {{tempo?: (number|string), tuning?: string, capo?: (number|string), key?: string}} music Angaben aus dem
  *   Formular; leer oder ungültig ergibt Tempo 120, Standard-Tuning, ohne Capo und C-Dur
  * @returns {Promise<string>} alphaTex
@@ -1744,7 +1725,7 @@ export function setFret(alphaTab, beat, string, fret) {
     }
     note.fret = fret;
     note.isTieDestination = false;
-    // Leere Takte (aus Guitar Pro oder neu eingefügt) haben eine leere Stimme, die der Exporter übergeht; finish()
+    // Eine leere Stimme (weitere Stimmen ohne Inhalt) hat nur einen Platzhalter, den der Exporter übergeht; finish()
     // berechnet das neu.
     if (beat.isEmpty || beat.voice.isEmpty) {
         beat.isEmpty = false;
@@ -1988,12 +1969,12 @@ export function deleteBeat(beat) {
     else beats.splice(beats.indexOf(beat), 1);
 }
 
-/** Eigenschaften einer Note, die der Pinsel mit den Tönen überträgt (Betonung gehört zum Anschlag). */
+/** Eigenschaften einer Note, die die Pipette mit den Tönen überträgt (Betonung gehört zum Anschlag). */
 const BRUSH_NOTE_PROPS = ['string', 'fret', 'isDead', 'isGhost', 'isPalmMute', 'isTieDestination',
     'isHammerPullOrigin', 'slideOutType', 'vibrato', 'accidentalMode'];
 
 /**
- * Notenwerte und Töne eines Schlags für den Pinsel.
+ * Notenwerte und Töne eines Schlags für die Pipette.
  * @typedef {Object} BrushNotes
  * @property {number} duration Notenwert
  * @property {number} dots Punkte
@@ -2002,7 +1983,7 @@ const BRUSH_NOTE_PROPS = ['string', 'fret', 'isDead', 'isGhost', 'isPalmMute', '
  */
 
 /**
- * Liest Notenwert und Töne eines Schlags (Pinsel).
+ * Liest Notenwert und Töne eines Schlags (Pipette).
  * @param {Beat} beat Schlag
  * @returns {BrushNotes}
  */
@@ -2016,7 +1997,7 @@ export function brushNotes(beat) {
 }
 
 /**
- * Setzt Notenwert und Töne eines Schlags (Pinsel); eine Betonung des Schlags bleibt.
+ * Setzt Notenwert und Töne eines Schlags (Pipette); eine Betonung des Schlags bleibt.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Beat} beat Schlag
  * @param {BrushNotes} data aus brushNotes()
@@ -2042,12 +2023,12 @@ export function applyBrushNotes(alphaTab, beat, data) {
 }
 
 /**
- * Anschlag eines Schlags für den Pinsel: Plektrum, Anschlagpfeil bzw. Arpeggio, Ausblenden, Betonung.
+ * Anschlag eines Schlags für die Pipette: Plektrum, Anschlagpfeil bzw. Arpeggio, Ausblenden, Betonung.
  * @typedef {{pickStroke: number, brushType: number, fade: number, accent: boolean}} BrushStroke
  */
 
 /**
- * Liest den Anschlag eines Schlags (Pinsel).
+ * Liest den Anschlag eines Schlags (Pipette).
  * @param {Beat} beat Schlag
  * @returns {BrushStroke}
  */
@@ -2059,7 +2040,7 @@ export function brushStroke(beat) {
 }
 
 /**
- * Setzt den Anschlag eines Schlags (Pinsel); die Betonung gilt für alle seine Noten.
+ * Setzt den Anschlag eines Schlags (Pipette); die Betonung gilt für alle seine Noten.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Beat} beat Schlag
  * @param {BrushStroke} data aus brushStroke()
@@ -2097,8 +2078,8 @@ export function relinkBars(score) {
 }
 
 /**
- * Fügt vor einem Takt einen leeren ein (in allen Spuren eine Ganztaktpause), mit Taktart, Tonart und Schlüssel des
- * Takts davor bzw. danach. Sync-Punkte hängen an den Takten und wandern mit.
+ * Fügt vor einem Takt einen leeren ein (in allen Spuren Pausen so lang wie die Taktart, fillEmptyBar()), mit
+ * Taktart, Tonart und Schlüssel des Takts davor bzw. danach. Sync-Punkte hängen an den Takten und wandern mit.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {number} index Index des neuen Takts
@@ -2119,11 +2100,7 @@ export function insertBar(alphaTab, score, index) {
         bar.clef = neighbour.clef;
         bar.keySignature = neighbour.keySignature;
         bar.keySignatureType = neighbour.keySignatureType;
-        const voice = new alphaTab.model.Voice();
-        const beat = new alphaTab.model.Beat();
-        beat.duration = alphaTab.model.Duration.Whole;
-        voice.addBeat(beat);
-        bar.addVoice(voice);
+        fillEmptyBar(alphaTab, bar, mb.calculateDuration(false));
         staff.bars.splice(index, 0, bar);
     }
     relinkBars(score);
@@ -2165,25 +2142,29 @@ export function barFill(bar) {
 const BEND_STEPS = [2, 4, 6];
 
 /**
- * Schaltet den Bend einer Note eine Stufe weiter: kein Bend → ½ → full → 1½ → kein Bend. Der Ton wird hochgezogen
- * (Punkte [Position 0–60, Höhe]: bis zur Stufe in einem Viertel der Zeit, dann gehalten).
+ * Schaltet den Bend einer Note eine Stufe weiter: kein Bend → ½ → full → 1½ → kein Bend. Als Bend wird der Ton
+ * hochgezogen, als Pre-Bend & Release (release) gezogen angeschlagen und losgelassen. Punkte [Position 0–60, Höhe]:
+ * in einem Viertel der Zeit hoch bzw. herunter, dann gehalten. Hat die Note die andere Art (oder eine aus Guitar Pro,
+ * z. B. Bend & Release), beginnt es wieder bei ½.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {?Note} note Note (ohne Note passiert nichts)
+ * @param {boolean} [release] Pre-Bend & Release statt Bend
  * @returns {boolean} ob es eine Note gab
  */
-export function cycleBend(alphaTab, note) {
+export function cycleBend(alphaTab, note, release = false) {
     if (!note) return false;
-    const current = note.hasBend ? Math.max(...note.bendPoints.map(p => p.value)) : 0;
+    const {BendType} = alphaTab.model;
+    const type = release ? BendType.PrebendRelease : BendType.Bend;
+    const current = note.hasBend && note.bendType === type ? Math.max(...note.bendPoints.map(p => p.value)) : 0;
     const next = BEND_STEPS[BEND_STEPS.indexOf(current) + 1];
     note.bendPoints = null;
     if (next === undefined) {
-        note.bendType = alphaTab.model.BendType.None;
+        note.bendType = BendType.None;
         return true;
     }
-    for (const [offset, value] of [[0, 0], [15, next], [60, next]]) {
-        note.addBendPoint(new alphaTab.model.BendPoint(offset, value));
-    }
-    note.bendType = alphaTab.model.BendType.Bend;
+    const points = release ? [[0, next], [15, 0], [60, 0]] : [[0, 0], [15, next], [60, next]];
+    for (const [offset, value] of points) note.addBendPoint(new alphaTab.model.BendPoint(offset, value));
+    note.bendType = type;
     return true;
 }
 
@@ -2228,6 +2209,43 @@ export function setTimeSignature(score, from, numerator, denominator, all = fals
  */
 export function barLength(mb) {
     return mb.isAnacrusis ? Math.min(mb.calculateDuration(), mb.calculateDuration(false)) : mb.calculateDuration();
+}
+
+/**
+ * Neue Pausen über eine Länge, mit möglichst wenigen Notenwerten (splitTicks()); eine Ganze passt nur in 4/4.
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {number} ticks Länge
+ * @returns {Beat[]} leer, wenn sich die Länge nicht in Notenwerte teilen lässt
+ */
+export function newRests(alphaTab, ticks) {
+    return (splitTicks(Math.round(ticks)) ?? []).map(({duration, dots}) => {
+        const rest = new alphaTab.model.Beat();
+        rest.duration = duration;
+        rest.dots = dots;
+        return rest;
+    });
+}
+
+/**
+ * Kein Takt bleibt leer, in keiner Spur: Ist die erste Stimme leer (ohne Schläge oder nur mit dem Platzhalter, den
+ * alphaTab leeren Takten gibt, und den der Exporter weglässt), bekommt sie Pausen über die Länge. Weitere Stimmen
+ * dürfen leer sein. Verkettet und berechnet wird der Takt beim Schreiben (linkBeats()) bzw. mit finish().
+ * @param {AlphaTabModule} alphaTab alphaTab-Modul
+ * @param {Bar} bar Takt, wird geändert
+ * @param {number} ticks Länge: die Taktart, bei einem Auftakt barLength()
+ * @returns {boolean} ob gefüllt wurde
+ */
+export function fillEmptyBar(alphaTab, bar, ticks) {
+    let voice = bar.voices[0];
+    if (voice?.beats.length && !voice.isEmpty) return false;
+    if (!voice) {
+        voice = new alphaTab.model.Voice();
+        bar.addVoice(voice);
+    }
+    const rests = newRests(alphaTab, ticks);
+    voice.beats = [];
+    for (const rest of rests.length ? rests : newRests(alphaTab, WHOLE_TICKS)) voice.addBeat(rest);
+    return true;
 }
 
 /**
@@ -2774,18 +2792,17 @@ export function unrollRepeats(alphaTab, parse, tex) {
  */
 
 /**
- * Leert einen Takt: In der ersten Stimme bleibt eine Ganztaktpause, weitere Stimmen fallen weg.
+ * Leert einen Takt: In der ersten Stimme bleiben Pausen so lang wie der Takt (fillEmptyBar()), weitere Stimmen fallen
+ * weg.
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Bar} bar Takt
  * @returns {void}
  */
 export function clearBar(alphaTab, bar) {
-    const voice = bar.voices[0];
-    const rest = new alphaTab.model.Beat();
-    rest.duration = alphaTab.model.Duration.Whole;
-    rest.voice = voice;
-    voice.beats = [rest];
+    const length = barLength(bar.masterBar);
     bar.voices.length = 1;
+    bar.voices[0].beats = [];
+    fillEmptyBar(alphaTab, bar, length);
 }
 
 /**
@@ -2815,7 +2832,7 @@ export function pasteBars(alphaTab, parse, score, clip, track, at) {
 
 /**
  * Setzt einen Takt aus einem anderen Einlesen in ein Notensystem ein und ersetzt den Takt dort. Akkorde nimmt das
- * Notensystem mit, falls es sie noch nicht hat (gemeinsam für pasteBars() und copyBars()). Danach relinkBars().
+ * Notensystem mit, falls es sie noch nicht hat (für pasteBars()). Danach relinkBars().
  * @param {Staff} source Notensystem, aus dem der Takt kommt
  * @param {Staff} staff Zielsystem
  * @param {Bar} bar Takt aus source
@@ -2839,40 +2856,6 @@ function adoptBar(source, staff, bar, target) {
         beat.chordId = id;
     }
     staff.bars[target] = bar;
-}
-
-/**
- * Übernimmt einzelne Takte innerhalb des Songs, je Spur ("Abschnitte vergleichen", Pfeile wie in einem
- * Diff-Editor): Der Zieltakt wird durch eine Kopie des Quelltakts ersetzt, mit Noten, Text und Akkorden. Taktart,
- * Tempo und der Abschnittsname gehören zum Mastertakt und bleiben. Die Kopien kommen aus einem frischen Einlesen des
- * Stands vor der Änderung (tex), einmal für alle Takte: So liest jeder Zieltakt die Quelle, wie sie vorher war, auch
- * wenn ein Takt Quelle und Ziel zugleich ist.
- * @param {function(string): Score} parse liest alphaTex ein
- * @param {Score} score Noten, werden geändert
- * @param {string} tex alphaTex zu score (vor der Änderung)
- * @param {{track: number, from: number, to: number}[]} copies je Spur Quell- und Zieltakt (Index des Mastertakts)
- * @returns {number} übernommene Takte
- */
-export function copyBars(parse, score, tex, copies) {
-    let source = parse(tex);
-    const used = new Set();
-    let count = 0;
-    for (const {track, from, to} of copies) {
-        const staff = editStaff(score, track);
-        // Derselbe Quelltakt ein zweites Mal (nach zwei Zielen): neu einlesen, ein Takt kann nur an einer Stelle
-        // stehen.
-        if (used.has(`${track}:${from}`)) {
-            source = parse(tex);
-            used.clear();
-        }
-        const origin = source.tracks[track]?.staves[0];
-        if (!staff || !origin?.bars[from] || to >= staff.bars.length) continue;
-        used.add(`${track}:${from}`);
-        adoptBar(origin, staff, origin.bars[from], to);
-        count++;
-    }
-    relinkBars(score);
-    return count;
 }
 
 /** Zeile mit einem Abschnittsnamen im Liedtext, z. B. "[Verse]" (siehe lyricsLines() in textview.js). */
@@ -3419,7 +3402,7 @@ export function deleteTrack(score, index) {
 
 /**
  * Fügt eine Gitarrenspur hinzu (Instrument Akustikgitarre, mit Tuning und Capo der Akkordspur, ohne Spur mit Saiten
- * Standard-Tuning ohne Capo), mit einer Ganztaktpause je Takt.
+ * Standard-Tuning ohne Capo), mit Pausen so lang wie der Takt (fillEmptyBar()).
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten
  * @param {string} name Name der Spur
@@ -3445,11 +3428,7 @@ export function addTrack(alphaTab, score, name) {
         bar.clef = model.Clef.G2;
         bar.keySignature = neighbour.keySignature;
         bar.keySignatureType = neighbour.keySignatureType;
-        const voice = new model.Voice();
-        const beat = new model.Beat();
-        beat.duration = model.Duration.Whole;
-        voice.addBeat(beat);
-        bar.addVoice(voice);
+        fillEmptyBar(alphaTab, bar, barLength(mb));
         staff.addBar(bar);
     }
     score.addTrack(track);
@@ -3576,7 +3555,8 @@ function wholeFraction(ticks) {
 
 /**
  * Sucht die Takte, deren Schläge länger oder kürzer sind als die Taktart verlangt (je Stimme geprüft; bei einem
- * Auftakt: als die längste Spur, höchstens die Taktart, siehe barLength()). Leere Takte zählen nicht.
+ * Auftakt: als die längste Spur, höchstens die Taktart, siehe barLength()). Ein leerer Takt (erste Stimme ohne
+ * Inhalt, siehe fillEmptyBar()) ist auch einer; weitere Stimmen dürfen leer sein.
  * @param {Score} score Noten
  * @returns {BarLengthProblem[]} nach Takt sortiert
  */
@@ -3585,8 +3565,11 @@ export function barLengthProblems(score) {
     const problems = [];
     for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
         const length = barLength(bar.masterBar);
+        if (!bar.voices[0]?.beats.length || bar.voices[0].isEmpty) {
+            problems.push({bar, text: 'leer, Pausen fehlen'});
+            continue;
+        }
         for (const voice of bar.voices) {
-            // Leere Takte (ein Ruhezeichen als Platzhalter) füllen den Takt von selbst.
             if (!voice.beats.length || voice.isEmpty) continue;
             const filled = timeline(voice).at(-1).end;
             if (Math.abs(filled - length) < 1) continue;
@@ -3596,67 +3579,6 @@ export function barLengthProblems(score) {
         }
     }
     return problems.sort((a, b) => a.bar.index - b.bar.index);
-}
-
-/**
- * Notenwerte, die für Anfänger schwer zu lesen sind (durationProblems()). Nicht ins Raster der Patterns (Achtel und
- * Sechzehntel) passen short: kürzer als eine Sechzehntel (32tel, 64tel …); dotted16: punktierte Sechzehntel oder
- * doppelt punktierte Achtel (beide enden auf einer 32tel); tuplet: Triolen und andere N-tolen. Ins Raster passt
- * sixteenth: Sechzehntel.
- * @type {readonly string[]}
- */
-export const HARD_DURATIONS = ['short', 'dotted16', 'tuplet', 'sixteenth'];
-
-/**
- * Takte einer Spur mit schwer lesbaren Notenwerten einer Art (durationProblems()).
- * @typedef {Object} DurationProblem
- * @property {Track} track Spur
- * @property {boolean} melody ob die Spur die Melodie trägt: die Spur mit dem Text (lyricsTrack()) oder eine
- *   Fingerstyle-Spur (Name enthält "fingerstyle")
- * @property {string} kind Art (HARD_DURATIONS)
- * @property {boolean} avoid true: passt nicht ins Raster der Patterns, muss geändert werden; false: wenn möglich
- *   vermeiden (Triolen in der Melodie, Sechzehntel außerhalb der Melodie)
- * @property {number[]} bars Takte (Index, aufsteigend)
- */
-
-/**
- * Sucht die Notenwerte, die das Gitarrenbuch für Anfänger meidet: Die Patterns kennen nur Achtel und Sechzehntel; was
- * nicht in dieses Raster passt (Triolen, punktierte Sechzehntel, kürzer als Sechzehntel), muss geändert werden.
- * Ausnahme sind Spuren mit der Melodie (Spur mit dem Text, Fingerstyle): Dort sind Sechzehntel in Ordnung und Triolen
- * erlaubt, aber wenn möglich zu vermeiden. In den anderen Spuren (Begleitung nach einem Pattern) sind Sechzehntel
- * wenn möglich zu vermeiden; Triolen-Feeling schreibt man dort als Achtel mit Shuffle.
- * Pausen zählen mit (eine 32tel-Pause liest sich so schwer wie eine 32tel-Note), Grace Notes nicht. Leere Takte und
- * Stimmen zählen nicht.
- * @param {Score} score Noten
- * @returns {DurationProblem[]} nach Spur, dann Art (HARD_DURATIONS)
- */
-export function durationProblems(score) {
-    const melody = lyricsTrack(score);
-    /** @type {DurationProblem[]} */
-    const problems = [];
-    for (const track of score.tracks) {
-        const isMelody = track === melody || track.name.toLowerCase().includes('fingerstyle');
-        /** @type {Map<string, Set<number>>} */
-        const found = new Map(HARD_DURATIONS.map(kind => [kind, new Set()]));
-        for (const staff of track.staves) for (const bar of staff.bars) for (const voice of bar.voices) {
-            if (voice.isEmpty) continue;
-            for (const beat of voice.beats) {
-                if (beat.graceType) continue;
-                const dotted16 = (beat.duration === 16 && beat.dots > 0) || (beat.duration === 8 && beat.dots > 1);
-                const kind = beat.duration > 16 ? 'short' : dotted16 ? 'dotted16' : beat.hasTuplet ? 'tuplet'
-                    : beat.duration === 16 && !isMelody ? 'sixteenth' : null;
-                if (kind) found.get(kind).add(bar.index);
-                // Eine Triole aus Sechzehnteln o. Ä. gehört in beide Listen.
-                if (kind !== 'tuplet' && beat.hasTuplet) found.get('tuplet').add(bar.index);
-            }
-        }
-        for (const [kind, bars] of found) {
-            if (!bars.size) continue;
-            const avoid = kind === 'short' || kind === 'dotted16' || (kind === 'tuplet' && !isMelody);
-            problems.push({track, melody: isMelody, kind, avoid, bars: [...bars].sort((a, b) => a - b)});
-        }
-    }
-    return problems;
 }
 
 /**
@@ -4416,98 +4338,6 @@ function mergeRests(alphaTab, voice) {
         start += beatTicks(beat);
     }
     return true;
-}
-
-/**
- * Übernimmt eine Spur aus einem anderen Song (z. B. die Melodie aus einer zweiten Guitar-Pro-Datei) als neue,
- * letzte Spur. Takt "from" der Quelle kommt auf Takt "at" des Songs, die Takte davor sind Pausen, was über das Ende
- * des Songs hinausgeht, fällt weg. Taktart, Tempo, Vorzeichen, Abschnitte usw. bleiben die des Songs, Capo und
- * Tuning der Spur werden auf die des Songs umgerechnet (klingt gleich); Takte, deren Länge nicht
- * zur Taktart passt, meldet das Ergebnis. Akkorde und Text der Quelle kommen nicht mit (siehe duplicateTrack()).
- * @param {AlphaTabModule} alphaTab alphaTab-Modul
- * @param {Score} score Noten, werden geändert
- * @param {Track} track Spur aus anderen, frisch gelesenen Noten (wird umgehängt)
- * @param {number} from erster Takt der Quelle (Index)
- * @param {number} at Zieltakt dafür (Index)
- * @returns {{bars: number, cut: number, misfit: number[], octaves: number, misses: number}} übernommene Takte,
- *   weggefallene Takte, Indizes der Takte mit falscher Länge, Noten, die für den Capo des Songs eine Oktave höher
- *   kamen, und Noten, die sich nicht auf das Tuning des Songs umrechnen ließen
- */
-export function importTrack(alphaTab, score, track, from, at) {
-    const {model} = alphaTab;
-    const settings = new alphaTab.Settings();
-    stripContent(track);
-    // Capo und Tuning wie der Song (umgerechnet, klingt gleich), damit kein Konflikt entsteht.
-    const ref = tuningStaves(score)[0];
-    let octaves = 0;
-    let misses = 0;
-    for (const staff of track.staves) {
-        if (!ref || !hasStrings(staff)) continue;
-        if (staff.tuning.length === ref.tuning.length && staff.tuning.join(',') !== ref.tuning.join(',')) {
-            misses += setTuning(alphaTab, staff, [...ref.tuning].reverse(), true);
-        }
-        octaves += moveToCapo(staff, ref.capo);
-    }
-    track.name = track.shortName = freeTrackName(score, track.name, track);
-    let bars = 0;
-    let cut = 0;
-
-    /** @type {Set<Bar>} übernommene Takte der ersten Notenzeile */
-    let taken = new Set();
-
-    /** @type {number[]} */
-    const misfit = [];
-    for (const staff of track.staves) {
-        const sourceBars = staff.bars;
-        const clef = sourceBars[0]?.clef ?? model.Clef.G2;
-
-        /** @type {Bar[]} */
-        const result = [];
-        for (const mb of score.masterBars) {
-            const source = sourceBars[from + mb.index - at];
-            const neighbour = score.tracks[0].staves[0].bars[mb.index];
-            if (mb.index >= at && source) {
-                // Vorzeichen wie im Song (die Noten klingen gleich, nur die Schreibweise folgt der Tonart des Songs).
-                source.keySignature = neighbour.keySignature;
-                source.keySignatureType = neighbour.keySignatureType;
-                result.push(source);
-                continue;
-            }
-            const bar = new model.Bar();
-            bar.clef = clef;
-            bar.keySignature = neighbour.keySignature;
-            bar.keySignatureType = neighbour.keySignatureType;
-            const voice = new model.Voice();
-            // Pausen so lang wie der Takt (eine Ganze passt nur in 4/4 und würde sonst als zu lang gemeldet).
-            for (const {duration, dots} of splitTicks(mb.calculateDuration(false)) ?? [{duration: 1, dots: 0}]) {
-                const rest = new model.Beat();
-                rest.duration = duration;
-                rest.dots = dots;
-                voice.addBeat(rest);
-            }
-            bar.addVoice(voice);
-            bar.staff = staff;
-            result.push(bar);
-        }
-        if (staff === track.staves[0]) {
-            taken = new Set(result.filter(b => sourceBars.includes(b)));
-            bars = taken.size;
-            cut = Math.max(0, sourceBars.length - from - bars);
-        }
-        staff.bars = [];
-        for (const bar of result) {
-            bar.staff = staff;
-            staff.bars.push(bar);
-        }
-    }
-    insertTrack(score, track, score.tracks.length);
-    for (const staff of track.staves) for (const bar of staff.bars) {
-        if (!bar.voices[0]?.beats[0]?.playbackDuration) bar.finish(settings);
-        const length = bar.masterBar.calculateDuration();
-        const filled = bar.voices[0] ? timeline(bar.voices[0]).at(-1)?.end ?? 0 : 0;
-        if (taken.has(bar) && filled !== length) misfit.push(bar.index);
-    }
-    return {bars, cut, misfit, octaves, misses};
 }
 
 /**

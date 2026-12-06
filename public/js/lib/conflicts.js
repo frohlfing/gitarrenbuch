@@ -1,9 +1,8 @@
 /**
  * Konfliktlöser: bringt Noten ohne Rückfrage in die Form des Gitarrenbuchs. Ein Konflikt ist eine Abweichung von dieser
  * Form: jede Information an genau einer Stelle, der Song von oben nach unten, ein Capo und ein Tuning für alle Spuren.
- * Konflikte kommen nur aus Guitar-Pro-Dateien (beim Import und bei "Spur aus Guitar-Pro-Datei importieren"); der
- * Editor erzeugt keine, deshalb zeigt sie nirgends jemand an. Vorher hat cleanImportedScore() in notation.js das
- * Formale bereinigt.
+ * Konflikte kommen nur aus Guitar-Pro-Dateien (beim Import); der Editor erzeugt keine, deshalb zeigt sie nirgends
+ * jemand an. Vorher hat cleanImportedScore() in notation.js das Formale bereinigt.
  *
  * Begriffe: Die Akkordspur ist die Spur mit den meisten Akkorden (chordsTrack()), die Textspur die mit den meisten
  * Silben (lyricsTrack()).
@@ -13,7 +12,8 @@
  *
  *  1. Wiederholungen, Volta-Klammern, Sprünge und Simile ausschreiben (unrollRepeats()). Nur so sind Takt, Silbe,
  *     Akkord und Sync-Punkt eindeutig; GP-Dateien sparen damit Platz.
- *  2. Takte mit falscher Länge auffüllen bzw. kürzen (fixBarLengths()); Guitar Pro erlaubt unvollständige Takte.
+ *  2. Takte mit falscher Länge auffüllen bzw. kürzen, leere mit Pausen füllen (fixBarLengths()); Guitar Pro erlaubt
+ *     unvollständige und leere Takte (oft in Gesangsspuren vor dem Einsatz).
  *  3. Triolen-Feeling nur als Shuffle (fixTripletFeel()); das Gitarrenbuch kennt nur Achtel-Shuffle.
  *  4. Spuren ohne Saiten werden Gitarren-Tab (fixPitchedTracks()); jede Spur ist Tab.
  *  5. Tuning in der üblichen Oktave (fixTuningOctaves(), Oktav-Trick aus Guitar Pro).
@@ -23,7 +23,9 @@
  *  8. Ein Tuning für alle Spuren mit so vielen Saiten wie die Akkordspur (fixTuning()); ein Song hat ein Tuning
  *     (Leiste, Transponieren, Kopf des Blatts). Spuren mit anderer Saitenzahl (Bass) behalten ihres.
  *  9. Akkorde nur in der Akkordspur (fixChordTracks()); in GP stehen sie oft an Gitarre und Gesang.
- * 10. Liedtext nur in der Textspur (fixLyricsTracks()); das Panel "Liedtext" bearbeitet nur sie.
+ * 10. Liedtext nur in der Textspur und dort nur eine Zeile (fixLyricsTracks(), fixLyricsVerses()); das Panel
+ *     "Liedtext" bearbeitet nur sie. Nach Schritt 1 wird jeder Takt einmal gespielt, eine zweite Zeile ist also ein
+ *     paralleler Text (in GP oft eine Übersetzung).
  * 11. Unbekannte Akkordnamen ersetzen (fixChordNames()): Ohne gelesenen Namen (parseChord()) gibt es keine Töne, also
  *     keinen berechneten Griff, kein Transponieren und keine Prüfung. GP-Namen sind frei ("N.C.", "Dsus2/4",
  *     Tippfehler).
@@ -43,13 +45,16 @@ import {simplifyChord} from './chordfile.js';
 import {findGrips, gripToneProblem, nameGrip} from './chordgrips.js';
 import {parseChord} from './chordtheory.js';
 import {
+    barLength,
     chordsTrack,
+    fillEmptyBar,
     hasLyrics,
     hasStrings,
     instrumentOf,
     lyricsTrack,
     moveContent,
     moveToCapo,
+    newRests,
     normalizeTuningOctave,
     notationPitch,
     parseScore,
@@ -76,10 +81,12 @@ import {lyricsLines} from './textmodel.js';
 const MIN_PLAYED = 3;
 
 /**
- * Liedtext einer Spur, der nicht in die Textspur übernommen wurde (als Chord-Datei abzulegen).
+ * Liedtext, der nicht in die Textspur übernommen wurde (als Chord-Datei abzulegen): der einer anderen Spur oder eine
+ * weitere Zeile der Textspur.
  * @typedef {Object} LeftoverLyrics
  * @property {string} name Dateiname, z. B. "Vocal – Liedtext.txt"
  * @property {string} text Text mit Abschnittszeilen ("[Verse]"), wie das Panel "Liedtext" ihn zeigt
+ * @property {string} description Beschreibung der Datei im Upload-Ordner (woher der Text kommt)
  */
 
 /**
@@ -157,15 +164,28 @@ export function resolveConflicts(alphaTab, tex, chordCatalog) {
 }
 
 /**
- * Füllt zu kurze Takte am Ende mit Pausen auf und kürzt zu lange: von hinten den letzten Schlag verkürzen, wenn das mit
- * einem Notenwert geht, sonst Schläge löschen (eine entstandene Lücke füllen Pausen). Je Stimme; leere Stimmen und ein
- * Auftakt zählen nicht (dessen Länge ergibt sich aus dem Inhalt, Pausen gehörten an den Anfang).
+ * Füllt leere Takte mit Pausen (fillEmptyBar(); weitere Stimmen dürfen leer sein), zu kurze am Ende mit Pausen auf
+ * und kürzt zu lange: von hinten den letzten Schlag verkürzen, wenn das mit einem Notenwert geht, sonst Schläge löschen
+ * (eine entstandene Lücke füllen Pausen). Je Stimme; ein Auftakt wird nur gefüllt, nicht gekürzt oder aufgefüllt
+ * (seine Länge ergibt sich aus dem Inhalt, Pausen gehörten an den Anfang).
  * @param {AlphaTabModule} alphaTab alphaTab-Modul
  * @param {Score} score Noten, werden geändert
  * @returns {Change[]} Änderungen
  */
 function fixBarLengths(alphaTab, score) {
     const changes = [];
+    for (const track of score.tracks) {
+        let empty = 0;
+        for (const staff of track.staves) for (const bar of staff.bars) {
+            // Ein Auftakt ohne Inhalt in allen Spuren hat keine Länge: dann die der Taktart.
+            const length = barLength(bar.masterBar) || bar.masterBar.calculateDuration(false);
+            if (fillEmptyBar(alphaTab, bar, length)) empty++;
+        }
+        if (empty) {
+            changes.push(done(`${trackName(track)}: ${empty} ${empty === 1 ? 'leerer Takt' : 'leere Takte'} mit Pausen `
+                + 'gefüllt.'));
+        }
+    }
     for (const track of score.tracks) for (const staff of track.staves) for (const bar of staff.bars) {
         const mb = bar.masterBar;
         if (mb.isAnacrusis) continue;
@@ -214,12 +234,7 @@ function fixBarLengths(alphaTab, score) {
  * @returns {void}
  */
 function addRests(alphaTab, voice, ticks) {
-    for (const {duration, dots} of splitTicks(ticks) ?? []) {
-        const rest = new alphaTab.model.Beat();
-        rest.duration = duration;
-        rest.dots = dots;
-        voice.addBeat(rest);
-    }
+    for (const rest of newRests(alphaTab, ticks)) voice.addBeat(rest);
 }
 
 /**
@@ -436,7 +451,8 @@ function wordSimilarity(a, b) {
  * ohne Trennstriche, Satzzeichen, Groß- und Kleinschreibung): Ist er derselbe (mindestens SAME_LYRICS gleiche Wörter,
  * z. B. dieselben Strophen in einem anderen Rhythmus), fällt er weg; weicht er ab, fällt er ebenfalls weg und kommt als
  * ganzer Text der Spur zurück (für eine Chord-Datei, Datenverlust in den Noten). Silben in Lücken der Textspur zu
- * setzen, taugt nicht: Aus einem anderen Rhythmus stehen sie dort doppelt oder verrutscht.
+ * setzen, taugt nicht: Aus einem anderen Rhythmus stehen sie dort doppelt oder verrutscht. Danach behält die Textspur
+ * nur eine Zeile (fixLyricsVerses()).
  * @param {Score} score Noten, werden geändert
  * @param {Change[]} changes Änderungen, wird ergänzt
  * @returns {LeftoverLyrics[]}
@@ -462,9 +478,46 @@ function fixLyricsTracks(score, changes) {
         } else {
             changes.push(lossy(`Liedtext aus „${trackName(track)}“ entfernt: weicht von „${trackName(dest)}“ ab (${percent}), `
                 + 'als Chord-Datei abgelegt.'));
-            leftovers.push({name: `${trackName(track)} – Liedtext.txt`, text});
+            leftovers.push({name: `${trackName(track)} – Liedtext.txt`, text,
+                description: 'Liedtext einer anderen Spur, beim Import nicht übernommen'});
         }
     }
+    leftovers.push(...fixLyricsVerses(score, dest, changes));
+    return leftovers;
+}
+
+/**
+ * Weitere Zeilen des Liedtexts einer Spur (Zeile 2 usw. an einem Schlag): Nach dem Ausschreiben (Schritt 1) wird jeder
+ * Takt einmal gespielt, eine weitere Zeile ist also ein paralleler Text, z. B. eine Übersetzung. Das Gitarrenbuch
+ * kennt nur einen Text; jede weitere Zeile fällt weg und kommt als ganzer Text zurück (für eine Chord-Datei,
+ * Datenverlust in den Noten). Leere weitere Zeilen (GP schreibt oft fünf) fallen dabei mit weg.
+ * @param {Score} score Noten, werden geändert
+ * @param {import('../../../types/alphatab').model.Track} track Textspur
+ * @param {Change[]} changes Änderungen, wird ergänzt
+ * @returns {LeftoverLyrics[]}
+ */
+function fixLyricsVerses(score, track, changes) {
+    const beats = track.staves.flatMap(st => st.bars.flatMap(b => b.voices.flatMap(v => v.beats)));
+    const saved = beats.map(b => b.lyrics);
+    const lines = Math.max(0, ...saved.map(l => l?.length ?? 0));
+    /** @type {LeftoverLyrics[]} */
+    const leftovers = [];
+    for (let line = 1; line < lines; line++) {
+        const syllables = saved.filter(l => l?.[line]?.trim()).length;
+        if (!syllables) continue;
+        // lyricsLines() liest die erste Zeile: die weitere Zeile dafür vorübergehend an ihre Stelle.
+        beats.forEach((beat, i) => {
+            beat.lyrics = saved[i] ? [saved[i][line] ?? ''] : null;
+        });
+        const name = `${trackName(track)} – Liedtext ${line + 1}.txt`;
+        leftovers.push({name, text: lyricsLines(score, track),
+            description: `Zeile ${line + 1} des Liedtexts (paralleler Text), beim Import nicht übernommen`});
+        changes.push(lossy(`Zeile ${line + 1} des Liedtexts in „${trackName(track)}“ entfernt (paralleler Text, `
+            + `${syllables} Silben), als Chord-Datei abgelegt.`));
+    }
+    beats.forEach((beat, i) => {
+        beat.lyrics = saved[i] && leftovers.length ? [saved[i][0] ?? ''] : saved[i];
+    });
     return leftovers;
 }
 

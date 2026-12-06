@@ -299,3 +299,22 @@ Im Speziellen:
 - **Triolenachtel:** eine einzelne Note einer Achtel-Triole (ein Drittel einer Viertel).
 - **Viertel-Triole:** drei gleich lange Noten in der Zeit von zwei Vierteln (eine Halbe).
 - **Triolenviertel:** eine einzelne Note einer Viertel-Triole, so lang wie zwei Triolenachtel (2 Drittel einer Viertel).
+
+### Riff vs. Lick
+
+Kurz: Ein Riff wiederholt sich und gehört zum Song, ein Lick ist ein Einzelstück und gehört zum Spieler.
+
+- **Riff**: Eine kurze, prägnante Figur aus wenigen Tönen oder Akkorden, die sich wiederholt und den Song trägt. Daran
+  erkennt man den Song nach zwei Sekunden. Beispiele: „Smoke on the Water“, „Seven Nation Army“, „Sweet Home Alabama“. 
+  Ein Riff ist meist ein fester Teil des Arrangements und steht oft an derselben Stelle wie die Begleitung oder ersetzt 
+  sie. 
+- **Lick**: Eine kurze melodische Floskel, eher Vokabular als Bestandteil eines bestimmten Songs. Typische Licks sind 
+  Blues-Licks, Country-Licks oder ein bestimmter Bend am Ende einer Phrase. Licks kommen vor allem in Soli vor oder als 
+  Fill zwischen zwei Gesangszeilen. Sie wiederholen sich im Song kaum, lassen sich aber von Song zu Song übertragen. 
+  Ein Solo besteht im Grunde aus aneinandergereihten Licks.
+
+** Verwandte Begriffe**:
+- **Fill**: Ein Lick, das eine Lücke füllt, z. B. am Ende einer Gesangszeile.
+- **Basslauf, Walk-up oder Walk-down**: Einzelne Basstöne, die von einem Akkord zum nächsten führt.
+- **Turnaround**: Eine kurze Wendung am Ende einer Form, die zurück zum Anfang führt, typisch im Blues.
+- **Hook**: Allgemeiner „Haken“, der im Ohr bleibt. Das kann ein Riff sein, aber auch eine Gesangszeile.

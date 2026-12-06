@@ -15,7 +15,7 @@ export const ALPHATAB_LOGO = {
 
 /**
  * Fußzeile mit dem Hinweis auf alphaTab.
- * @param {string} place Klasse für die Lage (ls-credit: Leadsheet, player-credit, cmp-credit)
+ * @param {string} place Klasse für die Lage (ls-credit: Leadsheet, player-credit)
  * @param {string} [what] was alphaTab gezeichnet hat
  * @returns {string} HTML
  */

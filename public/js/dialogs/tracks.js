@@ -2,7 +2,6 @@
  * Dialog "Spuren" der Bearbeitungsseite: je Spur Zeigen, Hören, Name, Akkorde und Text, Instrument und Knöpfe.
  */
 
-import {closeOverlay} from '../ui/overlay.js';
 import {escapeHtml} from '../lib/format.js';
 import {eyeIcon, speakerIcon} from '../pages/player.js';
 import {instrumentSelect, todoButton} from '../pages/editor.js';
@@ -20,10 +19,8 @@ import {knownTracks} from '../pages/overview.js';
 export function openTracksDialog(editor) {
     const box = editor.openEditDialog('Spuren', 'etracks-dialog', `
         <div class="etrack-list"></div>
-        <div class="struct-actions etrack-close"><button class="btn" type="button" data-close-dialog>Schließen</button></div>
     `);
-    box.querySelector('[data-close-dialog]').addEventListener('click', closeOverlay);
-    // Nach einem Dialog darüber (z. B. Spur importieren) steht die Liste so, wie die Noten jetzt sind.
+    // Nach einem Dialog darüber (z. B. Melodie ableiten) steht die Liste so, wie die Noten jetzt sind.
     box.addEventListener('overlayshow', () => renderTracks(editor));
     renderTracks(editor);
 }
@@ -68,6 +65,7 @@ export function renderTracks(editor) {
                         <button type="button" class="ebtn" data-cmd="trackDown" data-track="${i}" title="Spur nach unten"${i < last ? '' : ' disabled'}>↓</button>
                         <button type="button" class="ebtn" data-cmd="trackDuplicate" data-track="${i}" title="Spur duplizieren (ohne Akkorde und Text)">⧉</button>
                         <button type="button" class="ebtn" data-cmd="trackRhythm" data-track="${i}" title="Rhythmus ableiten (Strumming mit den Akkorden)">${svgIcon('slashNote')}</button>
+                        <button type="button" class="ebtn" data-cmd="trackPicking" data-track="${i}" title="Picking ableiten">${svgIcon('pickingNotes')}</button>
                         <button type="button" class="ebtn" data-cmd="trackMelody" data-track="${i}" title="Melodie ableiten (höchste Töne mit Text)">${svgIcon('melodyNote')}</button>
                         <button type="button" class="ebtn ebtn-danger" data-cmd="trackDelete" data-track="${i}" title="Spur löschen"${last ? '' : ' disabled'}>×</button>
                     </span>
@@ -75,8 +73,6 @@ export function renderTracks(editor) {
                     }).join('')}
         <div class="etrack-foot">
             ${todoButton('Spur hinzufügen', 'Gitarrenspur hinzufügen (mit Tuning und Capo des Songs)', 'ebtn-text', 'addTrack')}
-            ${todoButton('Spur aus Guitar-Pro-Datei importieren', 'Spur aus einer hochgeladenen Guitar-Pro-Datei übernehmen, '
-                + 'z. B. die Melodie', 'ebtn-text', 'trackImport')}
         </div>
     `;
 }

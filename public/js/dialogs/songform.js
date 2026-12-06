@@ -48,7 +48,7 @@ function bindGenrePicks() {
 }
 
 /**
- * Formular "Stammdaten" bzw. "Neuer Song". Beim Anlegen erzeugt der Browser Noten mit leeren Takten (createScore()),
+ * Formular "Stammdaten" bzw. "Neuer Song". Beim Anlegen erzeugt der Browser Noten mit Pausentakten (createScore()),
  * denn jeder Song hat Noten; Tonart, Capo, Tempo und Tuning stehen danach nur in den Noten.
  * @param {?Song} song zu bearbeitender Song, null zum Anlegen
  * @param {(saved: Song) => void} onSaved wird nach erfolgreichem Speichern aufgerufen

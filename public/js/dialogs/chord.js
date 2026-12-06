@@ -10,7 +10,7 @@ import {chordKey, gripOf, isStandardTuning, parseGrip} from '../lib/chords.js';
 import {chordNoteNames, parseChord, suggestChordNames} from '../lib/chordtheory.js';
 import {closeOverlay, openOverlay} from '../ui/overlay.js';
 import {escapeHtml} from '../lib/format.js';
-import {findGrips, gripToneProblem, nameGrip} from '../lib/chordgrips.js';
+import {findGrips, gripToneProblem, missingGripTones, nameGrip} from '../lib/chordgrips.js';
 import {loadChordUsage} from '../lib/api.js';
 
 /** @typedef {import('../pages/editor.js').NoteEditor} NoteEditor */
@@ -18,7 +18,8 @@ import {loadChordUsage} from '../lib/api.js';
 /**
  * Dialog für einen Akkord: Name und Griff zusammen. Namensvorschläge kommen nur aus der Akkordtheorie
  * (suggestChordNames()), Griffvorschläge aus Song, Katalog und Berechnung (candidates()). "Übernehmen" nur mit
- * bekanntem Namen und passendem Griff; hat der Name im Song schon einen Griff, gilt der neue für alle Stellen.
+ * bekanntem Namen und passendem Griff oder einem Teilgriff (missingGripTones(): nur Akkordtöne mit Grundton, z. B. Bm
+ * als x244xx); hat der Name im Song schon einen Griff, gilt der neue für alle Stellen.
  * @param {NoteEditor} editor Bearbeitungsseite
  * @param {boolean} current Akkord am Cursor ändern (sein Name und Griff stehen vorbelegt), sonst ein neuer
  * @returns {Promise<void>}
@@ -138,15 +139,21 @@ export async function openChordDialog(editor, current) {
         const tones = byId('chordTones');
         tones.classList.toggle('hint-warn', !!name && !chord);
         tones.textContent = !name ? '' : chord ? `Töne: ${chordNoteNames(chord).join(' ')}` : 'Dieser Akkordname ist unbekannt.';
-        // Passt der Griff nicht zum Namen: Rote Warnung mit den Namen, die zum Griff passen.
+        // Passt der Griff nicht zum Namen: Rote Warnung mit den Namen, die zum Griff passen. Ein Teilgriff (nur
+        // Akkordtöne mit Grundton, es fehlen welche) ist erlaubt: neutraler Hinweis.
         const mismatch = byId('chordMismatch');
         const problem = gripOk && chord ? gripToneProblem(chord, parseGrip(grip), tuning) : null;
+        const missing = problem ? missingGripTones(chord, parseGrip(grip), tuning) : null;
         mismatch.hidden = !problem;
-        // Übernehmen nur mit bekanntem Namen und einem Griff, der dazu passt.
-        byId('chordOk').disabled = !chord || !gripOk || !!problem;
+        mismatch.classList.toggle('hint-warn', !missing);
+        // Übernehmen nur mit bekanntem Namen und einem Griff, der dazu passt oder ein Teilgriff ist.
+        byId('chordOk').disabled = !chord || !gripOk || !!problem && !missing;
         if (problem) {
             const alike = nameGrip(parseGrip(grip), tuning, 3);
-            mismatch.innerHTML = `Der Griff passt nicht zu ${escapeHtml(name)}.` + (alike.length ? ` Er klingt wie ${alike.map(n => `<button type="button" class="chord-name-pick" data-name="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join(', ')}.` : '');
+            const picks = alike.map(n => `<button type="button" class="chord-name-pick" data-name="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join(', ');
+            mismatch.innerHTML = (missing
+                ? `Teilgriff von ${escapeHtml(name)}, es fehlt ${escapeHtml(missing.join(' '))}.`
+                : `Der Griff passt nicht zu ${escapeHtml(name)}.`) + (alike.length ? ` Er klingt wie ${picks}.` : '');
         }
     };
 

@@ -4,17 +4,13 @@
  * übernimmt ihn in die Angaben der Bearbeitungsseite (NoteEditor.sheet), als ein Schritt für "Rückgängig", "Abbrechen"
  * verwirft ihn. Gespeichert wird mit den Noten (score.json). Er ändert nur das Blatt, nie die Noten; Tab-Stellen und
  * ersetzte Takte wandern mit, wenn auf der Bearbeitungsseite Takte eingefügt oder gelöscht werden (captureTabs() und
- * remapTabs() in lib/sheetmodel.js). Dazu "Abschnitte vergleichen" (Menü "Bereinigen").
+ * remapTabs() in lib/sheetmodel.js).
  */
 
-import * as edit from '../lib/notation.js';
-import {hasStrings, markedTrackName, parseScore, trackName} from '../lib/notation.js';
-import {sectionGroup, sections, tabTrack} from '../lib/sheetmodel.js';
+import {hasStrings, markedTrackName} from '../lib/notation.js';
+import {sections, tabTrack} from '../lib/sheetmodel.js';
 import {
-    barCellHtml,
     capoMismatch,
-    compareSectionBars,
-    fillCompareTabs,
     fillSheetTabs,
     generateLeadsheet,
     layoutLeadsheet,
@@ -23,7 +19,6 @@ import {
     gridToSvg,
     patternGridHtml,
     printLeadsheet,
-    sectionBars,
     sheetChords,
     skippedSections,
     SheetTabs
@@ -32,10 +27,9 @@ import {formatStep, parseStep, patternError, patternTokens, slotCount, withAccen
 import {coverUrl, loadChordCatalog} from '../lib/api.js';
 import {buildTextModel} from '../lib/textmodel.js';
 import {chordDiagramSvg} from '../ui/chorddiagram.js';
-import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
+import {closeOverlay} from '../ui/overlay.js';
 import {pickPattern} from './patternpick.js';
 import {findSong} from '../lib/songs.js';
-import {creditHtml} from '../ui/credit.js';
 import {escapeHtml} from '../lib/format.js';
 import {svgIcon} from '../ui/icons.js';
 import {openUploads} from './uploads.js';
@@ -46,7 +40,6 @@ const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg'];
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
 /** @typedef {import('../lib/patterns.js').PickNote} PickNote */
 /** @typedef {import('../lib/sheetmodel.js').Sheet} Sheet */
-/** @typedef {import('../ui/sheetview.js').BarDiffRow} BarDiffRow */
 /** @typedef {import('../../../types/alphatab').model.Track} Track */
 /** @typedef {import('../../../types/alphatab').model.Bar} Bar */
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
@@ -109,17 +102,6 @@ export function editPattern(pattern, kind, slot) {
         tokens[slot] = formatStep(notes);
     }
     return tokens.join(' ');
-}
-
-/**
- * Öffnet einen Dialog der Leadsheet-Werkzeuge: aus dem Leadsheet-Editor heraus geöffnet, liegt er über ihm (Schließen
- * zeigt ihn wieder), sonst allein (Menü der Werkzeugleiste).
- * @param {string} html Inhalt
- * @returns {void}
- */
-function openDialog(html) {
-    if (isOverlayOpen()) openStackedOverlay(html);
-    else openOverlay(html);
 }
 
 /**
@@ -426,9 +408,7 @@ export class LeadsheetTab {
       <div class="els-panel" role="tabpanel">${panels[this.listTab][1]()}</div>`;
         // Die Raster der Patterns als SVG wie auf dem Blatt, anklickbar über ihre Trefferflächen (gridClick()); die
         // Akkordfelder liegen darüber.
-        for (const table of list.querySelectorAll('.els-pattern table.pgrid')) {
-            gridToSvg(/** @type {HTMLTableElement} */ (table));
-        }
+        gridToSvg(list.querySelectorAll('.els-pattern table.pgrid'));
         (/** @type {HTMLElement} */ (list.querySelector('.els-panel'))).scrollTop = top;
         const instructions = /** @type {?HTMLTextAreaElement} */ (list.querySelector('[data-ls="instructions"]'));
         // Vorschau beim Tippen (übernommen wird beim Verlassen des Felds, ein Schritt für "Rückgängig").
@@ -724,10 +704,6 @@ export class LeadsheetTab {
                 });
                 return;
             }
-            case 'compare':
-                this.compareDialog(button.dataset.lsA === undefined ? undefined : Number(button.dataset.lsA),
-                    button.dataset.lsB === undefined ? undefined : Number(button.dataset.lsB));
-                return;
             case 'apply':
                 this.commit();
                 return;
@@ -892,152 +868,5 @@ export class LeadsheetTab {
             sheet.tabs.push({from, to: from, track: name, label});
             sheet.tabs.sort((a, b) => a.from - b.from || a.to - b.to);
         });
-    }
-
-    /**
-     * Dialog "Abschnitte vergleichen", wie ein Diff-Editor: die Taktpaare zweier Abschnitte, die sich unterscheiden
-     * (compareSectionBars()), je Spur als Tab; → und ← übernehmen den ganzen Takt der Spur (copyBars()), je ein Schritt
-     * für "Rückgängig". Ohne Angabe sind die ersten ungleichen Vorkommen einer Gruppe vorausgewählt.
-     * @param {number} [a] Abschnitt links (Index in TextModel.sections)
-     * @param {number} [b] Abschnitt rechts
-     * @returns {void}
-     */
-    compareDialog(a, b) {
-        const ed = this.editor;
-        if (!ed.score) return;
-        let list = buildTextModel(ed.score).sections;
-        if (list.length < 2) {
-            ed.toast('Der Song hat nur einen Abschnitt.');
-            return;
-        }
-        if (a === undefined || b === undefined) {
-            const groups = list.map(s => sectionGroup(s.name));
-            const k = groups.findIndex((g, i) => g && groups.indexOf(g) < i);
-            [a, b] = k >= 0 ? [groups.indexOf(groups[k]), k] : [0, 1];
-        }
-        openDialog('<h2>Abschnitte vergleichen</h2><div class="cmp" id="cmpBox"></div>');
-        const box = /** @type {HTMLElement} */ (document.getElementById('cmpBox'));
-        // Übernahmen in diesem Dialog: so oft geht "Rückgängig" hier (Strg+Z wirkt nicht, solange ein Dialog offen
-        // ist).
-        let taken = 0;
-
-        /** Taktpaare des letzten Zeichnens (für die Pfeile). @type {BarDiffRow[]} */
-        let barRows = [];
-
-        /**
-         * Takte eines Abschnitts für die Auswahlliste ("Takt 9–16"), wie im Reiter "Noten" gezählt (ohne
-         * Wiederholungen; ein zweiter Durchgang hat dieselben Nummern).
-         * @type {(s: {start: number, end: number}) => string}
-         */
-        const barsOf = s => {
-            const bars = sectionBars(ed.score, s).map(x => x.mb.index + 1);
-            return bars.length ? `Takt ${bars[0]}${bars.length > 1 ? `–${bars.at(-1)}` : ''}` : '';
-        };
-
-        /** Pfeile → und ← (attrs: welche Takte bzw. Spur). */
-        const arrows = (attrs, what) => `
-            <span class="cmp-arrows">
-                <button type="button" class="ebtn" data-cmp-bars="right" ${attrs} title="${what} links nach rechts übernehmen" aria-label="${what} links nach rechts übernehmen">→</button>
-                <button type="button" class="ebtn" data-cmp-bars="left" ${attrs} title="${what} rechts nach links übernehmen" aria-label="${what} rechts nach links übernehmen">←</button>
-            </span>
-        `;
-        const draw = () => {
-            const pick = [a, b].map(i => list[Math.min(i, list.length - 1)]);
-            const one = a === b;
-            const diff = compareSectionBars(ed.score, pick[0], pick[1]);
-            barRows = one ? [] : diff.rows;
-            const differing = barRows.filter(r => r.tracks.length);
-            const options = sel => list.map((s, i) => `
-                <option value="${i}"${i === sel ? ' selected' : ''}>${
-                    escapeHtml(s.name || 'Anfang')} · ${barsOf(s)}</option>
-            `).join('');
-            const label = side => side ? `Takt ${side.index + 1}` : '–';
-            const cell = (t, side, other) => `
-                <div class="cmp-bar-cell"><div class="cmp-bar-track">${
-                    escapeHtml(trackName(ed.score.tracks[t]))}</div>${barCellHtml(ed.score.tracks[t], side.index, side.pass,
-                    other.index)}</div>
-            `;
-            const rows = barRows.map((r, n) => {
-                if (!r.tracks.length) return `
-                    <div class="cmp-bar-head"><span>${label(r.left)}</span><span class="efield-hint">
-                        ohne Gegenüber</span><span>${label(r.right)}</span>
-                    </div>
-                `;
-                return `
-                    <div class="cmp-bar-head"><span>${label(r.left)}</span>${arrows(`data-cmp-row="${n}"`,
-                        r.tracks.length > 1 ? 'Takt in allen Spuren' : 'Takt')}<span>${label(r.right)}</span></div>
-                `
-                    + r.tracks.map(t => `
-                        <div class="cmp-bar-row">${cell(t, r.left, r.right)}${r.tracks.length > 1
-                            ? arrows(`data-cmp-row="${n}" data-cmp-track="${t}"`, 'Takt dieser Spur') : '<span class="cmp-arrows"></span>'}${
-                            cell(t, r.right, r.left)}</div>
-                    `).join('');
-            }).join('');
-            box.innerHTML = `
-                <div class="cmp-picks">
-                    <select data-cmp-pick="0" aria-label="Linker Abschnitt">${options(a)}</select>
-                    <span class="cmp-arrows">${differing.length > 1 ? arrows('', 'Alle verschiedenen Takte') : ''}</span>
-                    <select data-cmp-pick="1" aria-label="Rechter Abschnitt">${options(b)}</select>
-                </div>
-                ${rows ? `<div class="cmp-bars">${rows}</div>` : `<p class="cmp-same" aria-live="polite">${one
-                    ? 'Derselbe Abschnitt.' : 'Alle Takte gleich.'}</p>`}
-                ${taken ? '<div class="cmp-foot"><button type="button" class="btn" data-cmp-undo>Rückgängig</button></div>' : ''}
-                ${rows.includes('data-cmp-bar=') ? creditHtml('cmp-credit') : ''}
-            `;
-            // Die Takte zeichnet alphaTab nachträglich (fillCompareTabs() in js/ui/sheetview.js).
-            this.sheetTabs ??= new SheetTabs(ed.alphaTab);
-            void fillCompareTabs(box, this.sheetTabs, ed.tex);
-        };
-
-        /**
-         * Pfeil gedrückt: Takte in eine Richtung übernehmen (copyBars() in notation.js), ein Schritt für "Rückgängig".
-         * Ohne data-cmp-row alle verschiedenen Takte, ohne data-cmp-track alle Spuren des Taktpaars.
-         * @param {HTMLButtonElement} arrow Pfeil (data-cmp-bars: Zielseite left/right)
-         * @returns {void}
-         */
-        const takeBars = arrow => {
-            const toRight = arrow.dataset.cmpBars === 'right';
-            const rows = arrow.dataset.cmpRow === undefined ? barRows : [barRows[Number(arrow.dataset.cmpRow)]];
-            const only = arrow.dataset.cmpTrack === undefined ? null : Number(arrow.dataset.cmpTrack);
-            const copies = rows.filter(r => r?.left && r.right).flatMap(r => r.tracks.filter(t => only === null || t === only)
-                .map(track => ({
-                    track,
-                    from: (toRight ? r.left : r.right).index,
-                    to: (toRight ? r.right : r.left).index
-                })));
-            if (!copies.length) return;
-            let count = 0;
-            ed.change(() => {
-                count = edit.copyBars(t => parseScore(ed.alphaTab, t), ed.score, ed.tex, copies);
-            }, {label: `Takte ${toRight ? 'rechts' : 'links'} übernommen (Abschnitte vergleichen)`});
-            list = buildTextModel(ed.score).sections;
-            const bars = new Set(copies.map(c => c.to + 1));
-            const tracks = new Set(copies.map(c => c.track));
-            ed.toast(`${bars.size === 1 ? `Takt ${[...bars][0]}` : `${bars.size} Takte`} ${toRight ? 'rechts' : 'links'} `
-                + `übernommen (${tracks.size === 1 ? trackName(ed.score.tracks[[...tracks][0]]) : `${tracks.size} Spuren`}`
-                + `${count < copies.length ? `, ${copies.length - count} nicht möglich` : ''}).`);
-            taken++;
-            draw();
-        };
-        box.addEventListener('change', e => {
-            const select = /** @type {HTMLSelectElement} */ (e.target);
-            if (!select.matches('[data-cmp-pick]')) return;
-            if (select.dataset.cmpPick === '0') a = Number(select.value);
-            else b = Number(select.value);
-            draw();
-        });
-        box.addEventListener('click', e => {
-            const target = /** @type {HTMLElement} */ (e.target);
-            if (target.closest('[data-cmp-undo]')) {
-                ed.undo(ed.undoStack, ed.redoStack);
-                taken--;
-                list = buildTextModel(ed.score).sections;
-                draw();
-                return;
-            }
-            const arrow = /** @type {?HTMLButtonElement} */ (target.closest('[data-cmp-bars]'));
-            if (arrow) takeBars(arrow);
-        });
-        draw();
     }
 }

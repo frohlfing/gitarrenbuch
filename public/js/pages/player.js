@@ -1206,7 +1206,7 @@ export class Player {
         this.applyStave(score);
         // Das Modell für "Chords" und den aktuellen Akkord braucht die Akkorde, wie sie in der Datei stehen, also vor
         // applyChordNames().
-        this.textModel = buildTextModel(score);
+        this.textModel = buildTextModel(score, this.barsPerRow);
         this.timeline = playTimeline(score);
         this.mergedChords = mergeChords(score);
         markWip(score, song.wip?.tracks);
@@ -1606,7 +1606,8 @@ export class Player {
         const api = this.api;
         if (!api?.boundsLookup || this.barsPerRow <= 0) return;
         const starts = api.boundsLookup.staffSystems.map(system => system.bars[0].index);
-        const halves = halveRows(this.breaks, starts, api.score.masterBars.length);
+        const bars = api.score.masterBars;
+        const halves = halveRows(this.breaks, starts, bars.length, !!bars[0]?.isAnacrusis);
         if (!halves.length) return;
         halves.forEach(i => this.splits.add(i));
         // Nicht mitten im Ereignis neu zeichnen.
@@ -2858,7 +2859,8 @@ export class SyncEditor {
      * Setzt einen Sync-Punkt an den Anfang des Takts, in dem der Wellenform-Cursor (Wiedergabeposition) steht, an die
      * Stelle, die ihm jetzt schon entspricht; danach lässt er sich ziehen. Beim Auftakt kommt er auf die erste Note
      * (syncPosition()). Im ersten Takt mit Noten kommt er dorthin, wo die Audiospur hörbar wird (firstBarStart()),
-     * Punkte davor fallen weg. Sync-Punkte liegen immer auf der Audiospur: Läge die Stelle davor oder dahinter, wird
+     * Punkte davor fallen weg; das gilt nur, solange davor kein Sync-Punkt liegt (sonst spielt dort schon etwas, z. B.
+     * ein Intro, das nicht in den Noten steht). Sync-Punkte liegen immer auf der Audiospur: Läge die Stelle davor oder dahinter, wird
      * keiner gesetzt. Hat der Takt schon einen, wird er ausgewählt.
      * @returns {void}
      */
@@ -2880,7 +2882,8 @@ export class SyncEditor {
             this.setStatus(escapeHtml(`Takt ${this.label(point)} hat schon einen Sync-Punkt (ausgewählt).`));
             return;
         }
-        const first = entry.occurrence === 0 && index === score.masterBars.findIndex(mb => barHasNotes(score, mb.index));
+        const first = entry.occurrence === 0 && index === score.masterBars.findIndex(mb => barHasNotes(score, mb.index))
+            && !this.points.some(p => this.tickOf(p) < entry.lookup.start);
         const start = first ? this.firstBarStart(entry.lookup) : null;
         if (start) {
             // Beim Auftakt liegt der Punkt auf der ersten Note, sonst am Taktanfang.

@@ -1,5 +1,5 @@
 /**
- * Liedtext und Akkorde aus einer Chord-Datei lesen. Unterstütztes Format:
+ * Liedtext und Akkorde aus einer Chord-Datei oder einem eingefügten Text lesen. Unterstütztes Format:
  *   - ChordPro (.cho, Akkorde in eckigen Klammern im Text)
  *   - Text mit den Akkorden über den Zeilen (z. B. von einer Tab-Seite kopiert).
  */
@@ -109,6 +109,43 @@ function expandRepeats(lines) {
     }
     close();
     return out;
+}
+
+/**
+ * Format eines Textes mit Akkorden (kurze Prüfung vor readChordFile()).
+ * @typedef {Object} ChordTextFormat
+ * @property {?('chordpro'|'chordsOverText')} format ChordPro (Akkorde in eckigen Klammern im Text) oder Akkordzeilen
+ *   über Textzeilen; null, wenn der Text keins von beiden ist
+ * @property {number} chords Akkorde im Text
+ */
+
+/**
+ * Prüft, ob ein Text ChordPro oder "Akkord über Text" ist: ChordPro hat mindestens einen Akkord in eckigen Klammern
+ * innerhalb einer Textzeile ("[Am]Hallo"), "Akkord über Text" mindestens eine Akkordzeile mit einer Textzeile
+ * darunter.
+ * Abschnittszeilen ("[Verse]") und ChordPro-Angaben ("{title: …}") zählen nicht als Text.
+ * @param {string} content Text, z. B. von einer Tab-Seite kopiert
+ * @returns {ChordTextFormat}
+ */
+export function chordTextFormat(content) {
+    const lines = content.replace(/\r\n?/g, '\n').split('\n').map(l => l.trim())
+        .filter(l => l && !l.startsWith('#'));
+    const isText = line => !isChordLine(line) && !(SECTION_LINE.test(line) && !isChordName(line.slice(1, -1).trim()))
+        && !/^\{.*}$/.test(line) && !REPEAT_LINE.test(line);
+    let inline = 0;
+    for (const line of lines) {
+        if (!isText(line)) continue;
+        inline += [...line.matchAll(/\[([^\]]*)]/g)].filter(m => isChordName(m[1])).length;
+    }
+    if (inline) return {format: 'chordpro', chords: inline};
+    let over = 0;
+    let chords = 0;
+    lines.forEach((line, i) => {
+        if (!isChordLine(line)) return;
+        chords += chordsOfLine(line).filter(c => c.name).length;
+        if (i + 1 < lines.length && isText(lines[i + 1])) over++;
+    });
+    return over ? {format: 'chordsOverText', chords} : {format: null, chords: 0};
 }
 
 /**

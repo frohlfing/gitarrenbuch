@@ -118,7 +118,7 @@ export function pickPattern(editor, technique) {
             </button>
         `).join('') || '<p class="efield-hint">In dieser Spur gibt es hier keinen Rhythmus.</p>';
         // Die Raster als SVG wie überall (gesetzt sind sie jetzt).
-        for (const table of list.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
+        gridToSvg(list.querySelectorAll('table.pgrid'));
     };
     draw();
     return new Promise(resolve => {

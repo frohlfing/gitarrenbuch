@@ -210,53 +210,192 @@ function keySignatureOf(tonic, minor) {
 }
 
 /**
- * Erkennt die Tonart aus den Akkorden (klingend, also mit Capo gerechnet) und den gespielten Tönen und vergleicht
- * sie mit den notierten Vorzeichen. Viele GP-Dateien haben gar keine Vorzeichen, obwohl der Song etwa in A steht.
- * Gewählt wird die Tonleiter, in die Akkorde und Töne am besten passen; Grundton ist der Schlussakkord, wenn seine
- * Tonart kaum schlechter passt (A-Dur mit G-Akkord, also A-Mixolydisch, wird A-Dur, nicht D-Dur). Gedacht für
- * Vorschläge im Editor (rotes "!" am Feld "Tonart"); der Import ändert die Vorzeichen nicht. Eine Abweichung ist kein
- * Konflikt, denn die notierte Tonart muss nicht zu allen Akkorden passen: Zwischendominanten (D7 in C), entlehnte
- * Akkorde (Bb in C), Blues (A7, D7, E7 in A), die Dur-Dominante in Moll (E in a-Moll), modale Songs, Rückungen.
- * @param {Score} score Noten
- * @returns {?{keySignature: number, minor: boolean}} bessere Vorzeichen, null, wenn die notierten passen, die
- *   Vorzeichen im Song wechseln oder es keine Akkorde gibt
+ * Dur- und Moll-Profil nach Krumhansl und Kessler: wie stark jede Stufe (Index = Halbtöne über dem Grundton) eine
+ * Tonart bestätigt, gemessen an Hörern. Grundlage der Gegenprobe in analyzeKey().
  */
-export function detectKeySignature(score) {
-    /** @type {Staff[]} */
-    const staves = [];
-    for (const track of score.tracks) staves.push(...track.staves);
-    const signatures = new Set(staves.flatMap(st => st.bars.map(bar => `${bar.keySignature}/${bar.keySignatureType}`)));
-    if (signatures.size !== 1) return null;
-    const current = staves[0].bars[0].keySignature;
+const KEY_PROFILES = {
+    major: [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
+    minor: [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17],
+};
 
+/**
+ * Gewicht der Hinweise aus den Akkorden auf Dur oder Moll (siehe analyzeKey()): Schluss und Abschnittsanfänge zählen
+ * doppelt, weil ein Song dort fast immer auf der Tonika steht.
+ * @type {Object<KeyClueKind, number>}
+ */
+const KEY_CLUE_WEIGHTS = {last: 2, sections: 2, first: 1, time: 1, dominant: 1};
+
+/** Sicher ist Dur oder Moll erst ab diesem Überhang der gewichteten Hinweise (höchstens 7). */
+const KEY_CERTAIN_VOTE = 3;
+
+/** Sicher ist die Gegenprobe erst, wenn ein Profil um so viel besser passt als das andere (Korrelation). */
+const KEY_CERTAIN_MARGIN = 0.1;
+
+/** Sicher sind andere Vorzeichen erst, wenn sie um so viel besser passen (Anteil Akkordtöne und Noten zusammen). */
+const KEY_CERTAIN_GAIN = 0.1;
+
+/**
+ * Art eines Hinweises auf Dur oder Moll: Schlussakkord, erster Akkord, Akkorde an den Abschnittsanfängen, Spielzeit
+ * der beiden Tonika-Akkorde, Dur-Dominante der Molltonart (z. B. E in a-Moll, mit dem Leitton Gis).
+ * @typedef {'last'|'first'|'sections'|'time'|'dominant'} KeyClueKind
+ */
+
+/**
+ * Ein Hinweis aus den Akkorden auf Dur oder Moll.
+ * @typedef {Object} KeyClue
+ * @property {KeyClueKind} kind Art
+ * @property {?boolean} minor wofür er spricht: true Moll, false Dur, null keins von beiden (z. B. Schluss auf der
+ *   Dominante)
+ * @property {number} weight Gewicht (KEY_CLUE_WEIGHTS)
+ */
+
+/**
+ * Ergebnis von analyzeKey().
+ * @typedef {Object} KeyAnalysis
+ * @property {{keySignature: number, minor: boolean}} current eingetragene Tonart (erster Takt)
+ * @property {?{keySignature: number, minor: boolean}} suggested erkannte Tonart; null, wenn die Vorzeichen im Song
+ *   wechseln oder es weder Akkorde noch Noten gibt
+ * @property {boolean} certain ob die erkannte Tonart sicher ist und die eingetragene, wenn sie abweicht, nicht vertretbar
+ */
+
+/**
+ * Terz eines Akkords.
+ * @param {{root: number, tones: number[]}} chord Akkord (chordTones())
+ * @returns {?boolean} true kleine, false große Terz, null ohne Terz (Powerchord, sus)
+ */
+function minorThird(chord) {
+    if (chord.tones.includes((chord.root + 4) % 12)) return false;
+    return chord.tones.includes((chord.root + 3) % 12) ? true : null;
+}
+
+/**
+ * Korrelation (Pearson) zweier gleich langer Zahlenreihen.
+ * @param {number[]} a Reihe
+ * @param {number[]} b Reihe
+ * @returns {number} -1 bis 1; 0, wenn eine Reihe konstant ist
+ */
+function correlation(a, b) {
+    const mean = v => v.reduce((s, x) => s + x, 0) / v.length;
+    const ma = mean(a), mb = mean(b);
+    let num = 0, da = 0, db = 0;
+    for (let i = 0; i < a.length; i++) {
+        num += (a[i] - ma) * (b[i] - mb);
+        da += (a[i] - ma) ** 2;
+        db += (b[i] - mb) ** 2;
+    }
+    return da && db ? num / Math.sqrt(da * db) : 0;
+}
+
+/**
+ * Erkennt die Tonart eines Songs in zwei Schritten und prüft das Ergebnis gegen.
+ *
+ * 1. Vorzeichen: die Tonleiter, in die Akkorde (klingend, also mit Capo gerechnet) und Töne am besten passen. Grundton
+ *    ist der des Schlussakkords, wenn seine Tonleiter kaum schlechter passt (A-Dur mit G-Akkord, also A-Mixolydisch,
+ *    wird A-Dur, nicht D-Dur). Die eingetragenen Vorzeichen bleiben, wenn die erkannten nicht deutlich besser passen.
+ * 2. Dur oder Moll (C-Dur oder a-Moll haben dieselben Vorzeichen): Hinweise aus den Akkorden, gewichtet
+ *    (KEY_CLUE_WEIGHTS): Schlussakkord, erster Akkord, Akkorde an den Abschnittsanfängen, Spielzeit der beiden
+ *    Tonika-Akkorde, Dur-Dominante der Molltonart. Ein Akkord ohne Terz (A5) zählt für die Tonika seines Grundtons.
+ *    Stehen die Hinweise unentschieden oder gibt es keine Akkorde, entscheidet die Gegenprobe.
+ * 3. Gegenprobe aus den Noten allein, ohne Akkordnamen: Die Verteilung der Töne (nach Dauer) wird mit dem Dur- und
+ *    dem Moll-Profil verglichen (KEY_PROFILES).
+ *
+ * Sicher (certain) ist das Ergebnis nur, wenn nichts für die eingetragene Tonart spricht: Die Hinweise der Akkorde
+ * sind deutlich (KEY_CERTAIN_VOTE), keiner der doppelt zählenden (Schluss, Abschnittsanfänge) spricht dagegen, die
+ * Gegenprobe sagt deutlich dasselbe (KEY_CERTAIN_MARGIN) und andere Vorzeichen passen deutlich besser
+ * (KEY_CERTAIN_GAIN). Eine Abweichung ist trotzdem nicht immer ein Fehler: Blues, modale Songs und entlehnte Akkorde
+ * passen zu keiner Tonart ganz.
+ * @param {Score} score Noten
+ * @returns {KeyAnalysis}
+ */
+export function analyzeKey(score) {
+    /** @type {Staff[]} */
+    const staves = score.tracks.flatMap(t => t.staves);
+    const first = staves[0].bars[0];
+    const current = {keySignature: first.keySignature, minor: first.keySignatureType === 1};
+    const result = {current, suggested: null, certain: false};
+    const signatures = new Set(staves.flatMap(st => st.bars.map(bar => `${bar.keySignature}/${bar.keySignatureType}`)));
+    if (signatures.size !== 1) return result;
+
+    // Akkorde der Spur mit den meisten Akkorden, in ihrer Reihenfolge, mit Anfang und Spielzeit.
+    const chordCount = st => st.bars.reduce((n, bar) => n + bar.voices.reduce((m, v) => m + v.beats.filter(b => b.chordId).length, 0), 0);
+    const chordStaff = staves.map(st => ({st, n: chordCount(st)})).reduce((a, b) => b.n > a.n ? b : a).st;
+    const songEnd = score.masterBars.at(-1).start + score.masterBars.at(-1).calculateDuration();
     const chords = [];
-    let last = null;
+    for (const bar of chordStaff.bars) for (const beat of bar.voices[0]?.beats ?? []) {
+        const chord = beat.chordId ? chordStaff.chords?.get(beat.chordId) : null;
+        const tones = chord ? chordTones(chord.name, chordStaff.capo) : null;
+        if (tones) chords.push({...tones, start: bar.masterBar.start + beat.playbackStart});
+    }
+    chords.forEach((c, i) => {
+        c.length = (chords[i + 1]?.start ?? songEnd) - c.start;
+    });
     const notes = Array(12).fill(0);
     for (const staff of staves) for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) {
-        for (const note of beat.notes) notes[note.realValue % 12] += beat.playbackDuration;
-        const chord = beat.chordId ? staff.chords?.get(beat.chordId) : null;
-        const tones = chord ? chordTones(chord.name, staff.capo) : null;
-        if (!tones) continue;
-        chords.push(tones);
-        if (staff === staves.find(st => st.chords?.size)) last = tones;
+        for (const note of beat.notes) if (!note.isDead) notes[note.realValue % 12] += beat.playbackDuration;
     }
-    if (!chords.length || !last) return null;
-    const allNotes = notes.reduce((a, b) => a + b, 0) || 1;
-    const fit = s => {
-        const inScale = pc => MAJOR_SCALE.includes((pc - majorTonic(s) + 12) % 12);
-        const chordFit = chords.reduce((sum, c) => sum + c.tones.filter(inScale).length / c.tones.length, 0) / chords.length;
-        const noteFit = notes.reduce((sum, d, pc) => sum + (inScale(pc) ? d : 0), 0) / allNotes;
-        return chordFit + noteFit;
-    };
+    const allNotes = notes.reduce((a, b) => a + b, 0);
+    if (!chords.length && !allNotes) return result;
 
-    let best = current;
+    // 1. Vorzeichen.
+    const chordFit = s => chords.length ? chords.reduce((sum, c) => sum + c.tones.filter(pc => inScale(pc, s)).length
+        / c.tones.length, 0) / chords.length : 0;
+    const noteFit = s => allNotes ? notes.reduce((sum, d, pc) => sum + (inScale(pc, s) ? d : 0), 0) / allNotes : 0;
+    const fit = s => chordFit(s) + noteFit(s);
+    let best = current.keySignature;
     for (let s = -6; s <= 6; s++) if (fit(s) > fit(best) + 1e-9) best = s;
-    const final = keySignatureOf(last.root, last.minor);
+    const last = chords.at(-1);
+    const final = last ? keySignatureOf(last.root, minorThird(last) === true) : best;
     const chosen = fit(final) >= fit(best) - KEY_FINAL_CHORD_TOLERANCE ? final : best;
-    if (fit(chosen) < fit(current) + KEY_MIN_GAIN) return null;
-    // Moll, wenn der Schlussakkord Moll ist und auf der Moll-Tonika der gewählten Vorzeichen steht.
-    const minor = last.minor && (last.root + 3) % 12 === majorTonic(chosen);
-    return {keySignature: chosen, minor};
+    const gain = fit(chosen) - fit(current.keySignature);
+    const keySignature = gain >= KEY_MIN_GAIN ? chosen : current.keySignature;
+
+    // 2. Dur oder Moll: Tonika-Akkorde der beiden Tonarten mit diesen Vorzeichen.
+    const majorRoot = majorTonic(keySignature), minorRoot = (majorRoot + 9) % 12;
+    /** @returns {?boolean} true Moll-Tonika, false Dur-Tonika, null keine */
+    const tonic = c => {
+        const third = minorThird(c);
+        if (c.root === majorRoot && third !== true) return false;
+        return c.root === minorRoot && third !== false ? true : null;
+    };
+    /** @type {KeyClue[]} */
+    const clues = [];
+    const clue = (kind, minor) => clues.push({kind, minor, weight: KEY_CLUE_WEIGHTS[kind]});
+    if (last) {
+        clue('last', tonic(last));
+        clue('first', tonic(chords[0]));
+        // Akkord, der am Anfang jedes Abschnitts klingt.
+        const starts = score.masterBars.filter(mb => mb.section).map(mb => chords.findLast(c => c.start <= mb.start))
+            .filter(Boolean);
+        const onMajor = starts.filter(c => tonic(c) === false).length, onMinor = starts.filter(c => tonic(c) === true).length;
+        if (starts.length) clue('sections', onMajor === onMinor ? null : onMinor > onMajor);
+        const time = minor => chords.filter(c => tonic(c) === minor).reduce((s, c) => s + c.length, 0);
+        const timeMajor = time(false), timeMinor = time(true);
+        clue('time', timeMajor === timeMinor ? null : timeMinor > timeMajor);
+        if (chords.some(c => c.root === (minorRoot + 7) % 12 && minorThird(c) === false)) clue('dominant', true);
+    }
+    const vote = clues.reduce((s, c) => s + (c.minor === null ? 0 : c.minor ? c.weight : -c.weight), 0);
+
+    // 3. Gegenprobe aus den Noten: Korrelation mit dem Moll- minus der mit dem Dur-Profil.
+    const rotate = (profile, root) => notes.map((_, pc) => profile[(pc - root + 12) % 12]);
+    const check = allNotes ? correlation(notes, rotate(KEY_PROFILES.minor, minorRoot))
+        - correlation(notes, rotate(KEY_PROFILES.major, majorRoot)) : 0;
+    const minor = vote ? vote > 0 : check > 0;
+    result.suggested = {keySignature, minor};
+    result.certain = Math.abs(vote) >= KEY_CERTAIN_VOTE
+        && !clues.some(c => c.weight > 1 && c.minor !== null && c.minor !== minor)
+        && (minor ? check : -check) >= KEY_CERTAIN_MARGIN
+        && (keySignature === current.keySignature || gain >= KEY_CERTAIN_GAIN);
+    return result;
+}
+
+/**
+ * Ob ein Ton in der Dur-Tonleiter zu Vorzeichen liegt (und damit auch in der parallelen Molltonleiter).
+ * @param {number} pc Tonhöhenklasse
+ * @param {number} keySignature Kreuze positiv, Bes negativ
+ * @returns {boolean}
+ */
+function inScale(pc, keySignature) {
+    return MAJOR_SCALE.includes((pc - majorTonic(keySignature) + 12) % 12);
 }
 
 /**

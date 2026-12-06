@@ -40,6 +40,7 @@ import {parseChord} from './chordtheory.js';
  * @property {string} updated Änderungszeitpunkt (ISO 8601)
  * @property {SongFile[]} files vorhandene Dateien (berechnet die API bei jedem Lesen), z. B. ["score", "cover"]
  * @property {string[]} tracks Namen der Spuren aus der Partitur (berechnet die API bei jedem Lesen), z. B. ["Guitar"]
+ * @property {boolean} lyrics ob die Partitur Liedtext hat (berechnet die API bei jedem Lesen); ohne: Instrumentalstück
  * @property {{reason: string, tracks: string[], audio?: boolean}} [wip] Baustelle (Stammdaten): Grund, betroffene
  *   Spuren und ob die Audiospur dazugehört; fehlt ohne. Wirkung: 🚧 an der Kachel (Tooltip: der Grund) und am Spurnamen
  *   (Editor, Player, Mixer), 🚧 hinter dem Datum auf dem Leadsheet, Filter "Mit Baustelle" in der Bibliothek. Benennt

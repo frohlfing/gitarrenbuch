@@ -1,9 +1,8 @@
 /**
  * Dialog "Uploads": die hochgeladenen Dateien eines Songs (Guitar-Pro-, ChordPro-, Textdateien, PDFs, …) mit Quelle und
- * Beschreibung, dazu das Hochladen weiterer Dateien. Aus dem Menü des Songs zeigt er alles; "Spur aus Guitar-Pro-Datei
- * importieren" und "Chord-Datei importieren" auf der Bearbeitungsseite öffnen ihn zur Auswahl (nur passende Dateien,
- * mit "Wählen"). Dateien werden nie geändert; nur Quelle und Beschreibung lassen sich ändern, und eine Datei lässt sich
- * löschen.
+ * Beschreibung, dazu das Hochladen weiterer Dateien. Aus dem Menü des Songs zeigt er alles; das Leadsheet öffnet ihn
+ * zur Auswahl eines Bilds (nur passende Dateien, mit "Wählen"). Dateien werden nie geändert; nur Quelle und
+ * Beschreibung lassen sich ändern, und eine Datei lässt sich löschen.
  */
 
 import {addUpload, deleteUpload, fetchUpload, listUploads, updateUpload, uploadUrl,} from '../lib/api.js';
@@ -13,12 +12,6 @@ import {bindDropzone} from './import.js';
 import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
 
 /** @typedef {import('../lib/api.js').Upload} Upload */
-
-/** Endungen der Guitar-Pro-Dateien, die alphaTab lesen kann. */
-export const GP_EXTENSIONS = ['gp', 'gp3', 'gp4', 'gp5', 'gp7', 'gp8', 'gpx'];
-
-/** Endungen der Akkorddateien (ChordPro und Text). */
-export const CHORD_EXTENSIONS = ['cho', 'chopro', 'crd', 'pro', 'txt'];
 
 /**
  * Wie der Dialog zur Auswahl einer Datei benutzt wird.

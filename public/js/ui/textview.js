@@ -35,12 +35,15 @@ export function renderChordDiagrams(model) {
 export function renderTextView(model) {
     if (!model.sections.length) return '<p class="empty">Dieser Song hat weder Text noch Akkorde.</p>';
     const barline = '<span class="tv-barline">|</span>';
+    // Platzhalter so breit wie ein Taktstrich: Ein Auftakt ohne Akkord in einer Taktzeile behält seinen Platz.
+    const spacer = '<span class="tv-barline tv-nobar">|</span>';
 
-    /** @type {(p: LinePart) => string} */
-    const chordHtml = p => (p.bar ? barline : '') + escapeHtml(p.chords.join(' '));
+    /** @type {(p: LinePart, keep: boolean) => string} keep: ohne Strich und Akkord den Platz des Strichs freihalten */
+    const chordHtml = (p, keep) => (p.bar ? barline : keep && !p.chords.length ? spacer : '')
+        + escapeHtml(p.chords.join(' '));
     const line = l => {
         if (l.hint !== undefined) return `<div class="tv-line tv-hint">${escapeHtml(l.hint)}</div>`;
-        const parts = l.bars ? l.bars.map(b => ({t: b.t, text: '', bar: true, chords: b.chords})) : l.parts;
+        const parts = l.bars ? l.bars.map(b => ({t: b.t, text: '', bar: !b.anacrusis, chords: b.chords})) : l.parts;
         // Ein Strich schließt die Zeile, wenn mit ihr ein Takt endet.
         const close = l.closed ? `<span class="tv-part tv-empty"><span class="tv-chord">${barline}</span><span class="tv-syl"> </span></span>` : '';
         return `<div class="tv-line${l.bars ? ' tv-barrow' : ''}">${parts.map(p => {
@@ -51,7 +54,7 @@ export function renderTextView(model) {
             const word = joined ? p.text.slice(0, -1) : p.text ? p.text + ' ' : ' ';
             const classes = ['tv-part', joined && (p.chords.length || p.bar) ? 'tv-stretch' : '', p.text ? '' : 'tv-empty'];
             return `<span class="${classes.filter(Boolean).join(' ')}" data-t="${p.t}"${p.bar ? ' data-bar' : ''}>`
-                + `<span class="tv-chord">${chordHtml(p)}</span>`
+                + `<span class="tv-chord">${chordHtml(p, !!l.bars)}</span>`
                 + `<span class="tv-syl">${escapeHtml(word)}</span></span>`;
         }).join('')}${close}</div>`;
     };

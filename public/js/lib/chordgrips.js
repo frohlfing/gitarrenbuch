@@ -110,6 +110,27 @@ export function gripToneProblem(chord, frets, tuning = STANDARD_TUNING, essentia
 }
 
 /**
+ * Teilgriff: Der Griff spielt nur Töne des Akkords, darunter den Grundton (bei einem Slash-Akkord den Basston als
+ * tiefsten), aber nicht alle nötigen, z. B. Bm als x244xx (H Fis H, ohne D), wenn nur die tiefen Saiten angeschlagen
+ * werden. Der Name beschreibt dann die Harmonie, der Griff spielt einen Teil davon.
+ * @param {import('./chordtheory.js').ParsedChord} chord zerlegter Akkordname
+ * @param {number[]} frets Bünde von der tiefen Saite aus, -1 = nicht gespielt
+ * @param {number[]} [tuning] Tonhöhen der leeren Saiten von der tiefen Saite aus
+ * @returns {?string[]} die fehlenden Töne; null, wenn der Griff vollständig ist oder kein Teilgriff (fremder Ton, ohne
+ *   Grundton, falscher Bass)
+ */
+export function missingGripTones(chord, frets, tuning = STANDARD_TUNING) {
+    const strings = frets.map((f, i) => i).filter(i => frets[i] >= 0);
+    if (!strings.length) return null;
+    const pitch = i => (tuning[i] + frets[i]) % 12;
+    const played = new Set(strings.map(pitch));
+    if ([...played].some(pc => !chord.tones.includes(pc)) || !played.has(chord.root)) return null;
+    if (chord.bass !== null && pitch(strings[0]) !== chord.bass) return null;
+    const missing = chord.steps.filter(s => !s.optional && s.role !== 'bass' && !played.has(s.pitchClass));
+    return missing.length ? missing.map(s => TONE_NAMES[s.pitchClass]) : null;
+}
+
+/**
  * Akkordnamen, zu denen ein Griff passt (Griff zu Name): siehe nameChord() in chordtheory.js.
  * @param {number[]} frets Bünde von der tiefen Saite aus, -1 = nicht gespielt
  * @param {number[]} [tuning] Tonhöhen der leeren Saiten von der tiefen Saite aus

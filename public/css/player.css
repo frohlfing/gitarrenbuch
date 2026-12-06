@@ -561,6 +561,11 @@
     margin-right: .15em;
 }
 
+/* Auftakt ohne Akkord in einer Taktzeile: kein Strich, aber sein Platz */
+.tv-nobar {
+    visibility: hidden;
+}
+
 /* Takt ohne eigene Silbe: nur Taktstrich und Akkord, etwas Abstand zum nächsten */
 .tv-empty .tv-chord {
     padding-right: .8em;

@@ -73,20 +73,6 @@
     display: none;
 }
 
-/* Menü "Bereinigen" in der Leiste der Bearbeitungsseite (editor.js): klappt nach unten auf */
-.etool-menu {
-    position: relative;
-    display: inline-flex;
-}
-
-.etool-pop {
-    top: calc(100% + .3rem);
-    bottom: auto;
-    left: 0;
-    right: auto;
-    min-width: 12rem;
-}
-
 /* Sync-Editor (pages/player.js): liegt im Reiter "Audio" der Bearbeitungsseite, im Fluss des Panels */
 .sync-editor {
     padding: 0;
@@ -196,7 +182,7 @@
 }
 
 /* Auf der Bearbeitungsseite zeigt die feste Leiste nur die Werkzeugleiste (Ansicht und Spuren stecken darin, siehe editor.js) */
-/* Über den Panels (25–27), damit das Menü "Bereinigen" aus der Leiste darüber aufklappt */
+/* Über den Panels (25–27) */
 #songView.editing .songbar {
     display: block;
     padding: 0;
@@ -321,7 +307,7 @@
     white-space: nowrap;
 }
 
-/* "!" neben der Tonart: Die Erkennung schlägt eine andere vor (Tooltip) */
+/* "!" neben der Tonart: Die Erkennung schlägt sicher eine andere vor, der Tooltip nennt sie */
 .etool-keyhint {
     display: inline-flex;
     align-items: center;
@@ -626,7 +612,7 @@ div.rh-where {
     margin: 0;
 }
 
-/* Pinsel: die Arten untereinander. */
+/* Dialog "Kopieren" (Pipette): die Arten untereinander. */
 .brush-kinds {
     flex-direction: column;
     align-items: flex-start;
@@ -1286,6 +1272,22 @@ div.rh-where {
     flex: 1;
     min-width: 0;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Dialog "Liedtext mit Akkorden einfügen": Beschriftung normal geschrieben (sie zeigt die Schreibweise "[Am]Text");
+   Festbreitenschrift, damit Akkorde über ihrer Silbe stehen, ohne Umbruch (Spalten zählen). */
+.form-field .chordtext-label {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.form-field textarea.chordtext-input {
+    height: calc(.6rem + 6.5 * 1.4em + 2px);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: .85rem;
+    white-space: pre;
+    overflow-wrap: normal;
+    overflow-x: auto;
 }
 
 /* Dialog "Akkord": die Griffe zum Namen */
@@ -1980,109 +1982,6 @@ div.rh-where {
     margin-top: .6rem;
 }
 
-
-/* Dialog "Abschnitte vergleichen" (compareDialog() in dialogs/leadsheet.js): breiter als andere Dialoge; oben die beiden
-   Abschnitte mit den Pfeilen für alle Takte dazwischen, darunter die Taktpaare wie in einem Diff-Editor. */
-.dialog:has(.cmp) {
-    max-width: 1100px;
-}
-
-.cmp-picks {
-    display: grid;
-    grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: .6rem;
-    align-items: center;
-}
-
-.cmp-picks select {
-    width: 100%;
-    min-width: 0;
-}
-
-.cmp-same {
-    margin: .8rem 0 0;
-    color: var(--accent-dark);
-    font-weight: 600;
-}
-
-/* Taktpaare: links | Pfeile | rechts. Die Tabs bleiben auf weißem Grund wie auf dem Blatt (ihre Farben sind für
-   Papier). */
-.cmp-bars {
-    margin-top: .8rem;
-    max-height: 75vh;
-    overflow: auto;
-    border: 1px solid var(--rule);
-    border-radius: 6px;
-    padding: 0 .6rem .4rem;
-}
-
-.cmp-bar-head, .cmp-bar-row {
-    display: grid;
-    grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr);
-    gap: .6rem;
-    align-items: center;
-}
-
-.cmp-bar-head {
-    border-top: 1px solid var(--rule);
-    padding: .4rem 0 .2rem;
-    font-weight: 600;
-    font-size: .85rem;
-}
-
-.cmp-bar-head:first-child {
-    border-top: 0;
-}
-
-.cmp-bar-head > :last-child {
-    text-align: left;
-}
-
-.cmp-bar-row {
-    padding: .15rem 0 .35rem;
-}
-
-.cmp-arrows {
-    display: flex;
-    gap: .25rem;
-    justify-content: center;
-    min-width: 4.6rem;
-}
-
-.cmp-arrows .ebtn {
-    min-width: 2rem;
-    font-size: 1rem;
-    padding: 0 .4rem;
-}
-
-.cmp-bar-cell {
-    background: rgba(255, 190, 40, .12);
-    border-radius: 4px;
-    padding: .2rem .4rem;
-    min-width: 0;
-}
-
-.cmp-bar-track {
-    font-size: .72rem;
-    color: var(--ink-soft);
-}
-
-.cmp-tab {
-    background: #fff;
-    border-radius: 3px;
-    min-height: 3.5rem;
-}
-
-.cmp-bar-diff {
-    color: var(--danger);
-}
-
-.cmp-foot {
-    display: flex;
-    justify-content: flex-end;
-    margin-top: .8rem;
-}
-
 .els-preview {
     flex: 1;
     min-height: 0;
@@ -2152,13 +2051,6 @@ div.rh-where {
     line-height: 34px;
 }
 
-/* Dialog "Abschnitte vergleichen": unter der Liste der Takte. */
-.cmp-credit {
-    font-size: .75rem;
-    margin-top: .6rem;
-    color: var(--ink-soft);
-}
-
 /* Rechtes Panel: Wechsel von Taktart und Tempo unter dem Feld */
 /* Dialoge zu den Patterns (Vorschlag, Katalog): Tabellen */
 .ebar-actions {
@@ -2199,24 +2091,6 @@ div.rh-where {
 
 .ebar-table tr.ebar-cursor td {
     background: var(--accent-soft);
-}
-
-/* "Griffe prüfen": Abstand zu den Knöpfen; Taktnummern als Links, die den Cursor dorthin setzen. */
-.check-table {
-    margin-bottom: 1rem;
-}
-
-.check-bars button {
-    border: 0;
-    padding: 0;
-    background: none;
-    color: var(--accent);
-    font: inherit;
-    cursor: pointer;
-}
-
-.check-bars button:hover {
-    text-decoration: underline;
 }
 
 .els-chords {
@@ -2497,10 +2371,6 @@ div.rh-where {
     gap: 1.2rem;
     margin-top: .4rem;
     flex-wrap: wrap;
-}
-
-.etrack-close {
-    margin-top: 1.4rem;
 }
 
 .edit-panel-body {

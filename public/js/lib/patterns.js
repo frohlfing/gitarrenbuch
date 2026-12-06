@@ -292,13 +292,15 @@ export function isUpSlot(slot, grid, den) {
  * g-Saite i, b-Saite m, e-Saite a), Pausen auf einem Rasterplatz als x.
  * @param {Bar} bar Takt (aus frisch eingelesenen Noten)
  * @param {'strumming'|'picking'} [technique] Technik; ohne Angabe nach der Zahl der Töne je Anschlag
+ * @param {boolean} [onGrid] nur die Anschläge auf dem Sechzehntelraster, die anderen (32tel, Triolennoten,
+ *   Verzierungen) fallen weg
  * @returns {?DerivedPattern} null bei leerem Takt oder Anschlägen außerhalb des Rasters (z. B. Triolennoten)
  */
-export function deriveBar(bar, technique) {
+export function deriveBar(bar, technique, onGrid = false) {
     const voice = bar.voices[0];
     if (!voice) return null;
     const hits = timeline(voice).filter(e => e.end > e.start && !e.beat.isRest && e.beat.notes.length
-        && !e.beat.notes.every(n => n.isTieDestination));
+        && !e.beat.notes.every(n => n.isTieDestination) && (!onGrid || e.start % (WHOLE_TICKS / 16) === 0));
     if (!hits.length) return null;
     const strings = bar.staff.tuning.length;
     technique ??= hits.reduce((sum, e) => sum + e.beat.notes.length, 0) / hits.length >= STRUM_MIN_NOTES

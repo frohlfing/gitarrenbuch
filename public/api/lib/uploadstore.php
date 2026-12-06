@@ -43,7 +43,8 @@ function read_upload_index(string $slug): array
 
 /**
  * Schreibt die Angaben zu den Uploads eines Songs ins Feld uploads von song.json (ohne Einträge fällt es weg).
- * "updated" bleibt, wie es ist: Der Song ändert sich dadurch nicht.
+ * Angaben zu Dateien, die nicht mehr im Upload-Ordner liegen (z. B. außerhalb der App gelöscht oder umbenannt),
+ * fallen dabei weg. "updated" bleibt, wie es ist: Der Song ändert sich dadurch nicht.
  * @param string $slug Slug des Songs
  * @param array $index Dateiname → Angaben
  * @return void
@@ -55,6 +56,8 @@ function write_upload_index(string $slug, array $index): void
     if ($song === null) {
         throw new NotFoundException("Song '$slug' nicht gefunden");
     }
+    $dir = upload_dir($slug);
+    $index = array_filter($index, fn(string $file) => is_file("$dir/$file"), ARRAY_FILTER_USE_KEY);
     if ($index) {
         $song['uploads'] = $index;
     } else {

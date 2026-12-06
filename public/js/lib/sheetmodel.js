@@ -72,7 +72,8 @@ import {chordsTrack, hasStrings} from './notation.js';
  * @property {Object<string, string>} sectionNotes Kommentar je Abschnitt, der nicht ausgeschrieben wird (voller
  *   Name → Text, z. B. "Chorus 3" → "…Oh my little sister…"; collapseSections() in ui/sheetview.js)
  * @property {SheetLayout} layout wie das Blatt gesetzt wird
- * @property {number} barsPerRow Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (rowBreaks()); 0 ohne
+ * @property {number} barsPerRow Takte pro Zeile in den Noten und in den Taktzeilen von "Text & Akkorde" (Abschnitte
+ *   ohne Text), gezählt ab jedem Abschnitt, ohne Auftakt (rowBreaks(), buildTextModel()); 0 ohne
  * @property {string[]} wip Spuren der Baustelle (aus song.json, nicht in score.json): Der Editor führt sie hier mit,
  *   damit Umbenennen und Löschen sie nachziehen
  */

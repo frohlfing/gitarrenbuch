@@ -9,12 +9,11 @@ const list = document.getElementById('songList');
 const searchInput = document.getElementById('search');
 const sortSel = document.getElementById('sortSel');
 const tagSel = document.getElementById('tagSel');
-const trackSel = document.getElementById('trackSel');
 const pickSel = /** @type {HTMLSelectElement} */ (document.getElementById('pickSel'));
 const resultCount = document.getElementById('resultCount');
 const subCount = document.getElementById('subCount');
 
-/** Schlüssel im `localStorage` für den Suchbegriff, den Genre- (Tags) und Spur-Filter und die Sortierung der Liste. */
+/** Schlüssel im `localStorage` für Suchbegriff, Genre- (Tags) und Auswahl-Filter und die Sortierung der Liste. */
 const VIEW_STATE_KEY = 'gitarrenbuch_view_state';
 
 /**
@@ -38,7 +37,8 @@ function cardHtml(s) {
     const badges = (s.favorite ? '<span class="badge badge-fav" title="Favorit">★</span>' : '')
         + (hasWip(s) ? `<span class="badge badge-wip" title="${escapeHtml(s.wip.reason || 'Baustelle')}">${WIP_MARK}</span>`
             : '')
-        + (s.files.includes('audio') ? '' : '<span class="badge missing" title="Keine Audiospur">Audio</span>');
+        + (hasAudio(s) ? '' : '<span class="badge missing" title="Keine Audiospur">Audio</span>')
+        + (s.lyrics ? '' : '<span class="badge missing" title="Kein Liedtext (Instrumental)">Text</span>');
     const level = LEVELS.find(l => l.value === s.level);
     const thumb = s.files.includes('cover')
         ? `<div class="thumb"><img src="${escapeHtml(coverUrl(s))}" alt="" loading="lazy">`
@@ -81,14 +81,8 @@ function refreshTagFilter() {
     tagSel.value = tags.includes(current) ? current : '';
 }
 
-/** Wert im Spur-Filter für Songs mit Audiospur (Doppelpunkt davor, damit er keinem Spurnamen gleicht). */
-const WITH_AUDIO = ':mit-audio';
-
-/** Wert im Spur-Filter für Songs ohne Audiospur. */
-const WITHOUT_AUDIO = ':ohne-audio';
-
 /**
- * Alle Spurnamen aus den Partituren (auch für die Namensliste im Editor, Dialog "Spuren").
+ * Alle Spurnamen aus den Partituren (für die Namensliste im Editor, Dialog "Spuren").
  * @returns {string[]} alphabetisch, ohne Duplikate
  */
 export function knownTracks() {
@@ -96,36 +90,14 @@ export function knownTracks() {
 }
 
 /**
- * Baut die Optionen des Spur-Filters neu auf: alle Spurnamen, nach einer Trennlinie "Mit Audio" und "Ohne Audio".
- * Behält die Auswahl bei, falls es sie noch gibt.
- * @returns {void}
- */
-function refreshTrackFilter() {
-    const current = trackSel.value;
-    trackSel.innerHTML = '<option value="">Alle Spuren</option>'
-        + knownTracks().map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('')
-        + `<option disabled>──────────</option>`
-        + `<option value="${WITH_AUDIO}">Mit Audio</option><option value="${WITHOUT_AUDIO}">Ohne Audio</option>`;
-    trackSel.value = [...trackSel.options].some(o => !o.disabled && o.value === current) ? current : '';
-}
-
-/**
- * Prüft, ob ein Song zur Auswahl im Spur-Filter passt.
- * @param {Song} s Song
- * @param {string} track Spurname, WITH_AUDIO oder WITHOUT_AUDIO
- * @returns {boolean} true, wenn der Song die Spur hat bzw. (keine) Audiospur
- */
-function hasTrack(s, track) {
-    if (track === WITH_AUDIO) return s.files.includes('audio');
-    if (track === WITHOUT_AUDIO) return !s.files.includes('audio');
-    return s.tracks.includes(track);
-}
-
-/**
- * Werte im Filter "Auswahl" (pickSel): Favoriten, Songs mit Baustelle, Einstufung (dahinter der Wert bzw. NO_LEVEL).
+ * Werte im Filter "Auswahl" (pickSel): Favoriten, Songs mit Baustelle, mit bzw. ohne Audiospur, Instrumentalstücke
+ * (ohne Liedtext), Einstufung (dahinter der Wert bzw. NO_LEVEL).
  */
 const PICK_FAVORITES = ':favoriten';
 const PICK_WIP = ':baustelle';
+const PICK_AUDIO = ':mit-audio';
+const PICK_NO_AUDIO = ':ohne-audio';
+const PICK_INSTRUMENTAL = ':instrumental';
 const PICK_LEVEL = ':stufe:';
 
 /** Songs ohne Einstufung. */
@@ -141,8 +113,17 @@ function hasWip(s) {
 }
 
 /**
- * Baut den Filter "Auswahl" neu auf: Favoriten, Songs mit Baustelle und die Einstufungen, je mit der Zahl der Songs.
- * Behält die Auswahl bei.
+ * Ob ein Song eine Audiospur hat.
+ * @param {Song} s Song
+ * @returns {boolean}
+ */
+function hasAudio(s) {
+    return s.files.includes('audio');
+}
+
+/**
+ * Baut den Filter "Auswahl" neu auf: Favoriten, Songs mit Baustelle, mit und ohne Audio, Instrumental und die
+ * Einstufungen, je mit der Zahl der Songs. Behält die Auswahl bei.
  * @returns {void}
  */
 function refreshPickFilter() {
@@ -151,6 +132,9 @@ function refreshPickFilter() {
     pickSel.innerHTML = '<option value="">Alle Songs</option>'
         + `<option value="${PICK_FAVORITES}">★ Favoriten (${count(s => s.favorite)})</option>`
         + `<option value="${PICK_WIP}">${WIP_MARK} Mit Baustelle (${count(hasWip)})</option>`
+        + `<option value="${PICK_AUDIO}">Mit Audio (${count(hasAudio)})</option>`
+        + `<option value="${PICK_NO_AUDIO}">Ohne Audio (${count(s => !hasAudio(s))})</option>`
+        + `<option value="${PICK_INSTRUMENTAL}">Instrumental (${count(s => !s.lyrics)})</option>`
         + LEVELS.map(l => `<option value="${PICK_LEVEL}${l.value}">${l.label} (${count(s => s.level === l.value)})</option>`)
             .join('')
         + `<option value="${PICK_LEVEL}${NO_LEVEL}">Ohne Einstufung (${count(s => !s.level)})</option>`;
@@ -158,36 +142,34 @@ function refreshPickFilter() {
 }
 
 /**
- * Aktualisiert die Filter (Genre, Spur, Auswahl), Anzahl im Kopfbereich und Liste.
+ * Aktualisiert die Filter (Genre, Auswahl), Anzahl im Kopfbereich und Liste.
  * @returns {void}
  */
 function refreshOverview() {
     refreshTagFilter();
-    refreshTrackFilter();
     refreshPickFilter();
     subCount.textContent = `${SONGS.length} ${SONGS.length === 1 ? 'Song' : 'Songs'}`;
     renderList();
 }
 
 /**
- * Zeichnet die Liste nach Suchbegriff, Genre- und Spur-Filter und Sortierung.
+ * Zeichnet die Liste nach Suchbegriff, Genre- und Auswahl-Filter und Sortierung.
  * @returns {void}
  */
 function renderList() {
     const q = searchInput.value.trim().toLowerCase();
     const tag = tagSel.value;
-    const track = trackSel.value;
     let items = SONGS.slice();
 
     if (tag) {
         items = items.filter(s => s.tags.includes(tag));
     }
-    if (track) {
-        items = items.filter(s => hasTrack(s, track));
-    }
     const pick = pickSel.value;
     if (pick === PICK_FAVORITES) items = items.filter(s => s.favorite);
     else if (pick === PICK_WIP) items = items.filter(hasWip);
+    else if (pick === PICK_AUDIO) items = items.filter(hasAudio);
+    else if (pick === PICK_NO_AUDIO) items = items.filter(s => !hasAudio(s));
+    else if (pick === PICK_INSTRUMENTAL) items = items.filter(s => !s.lyrics);
     else if (pick.startsWith(PICK_LEVEL)) {
         const level = pick.slice(PICK_LEVEL.length);
         items = items.filter(s => level === NO_LEVEL ? !s.level : s.level === level);
@@ -228,18 +210,18 @@ function renderList() {
 }
 
 /**
- * Merkt sich Suchbegriff, Genre- und Spur-Filter und Sortierung im localStorage.
+ * Merkt sich Suchbegriff, Genre- und Auswahl-Filter und Sortierung im localStorage.
  * @returns {void}
  */
 function saveViewState() {
     localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({
-        search: searchInput.value, tag: tagSel.value, track: trackSel.value, sort: sortSel.value, pick: pickSel.value,
+        search: searchInput.value, tag: tagSel.value, sort: sortSel.value, pick: pickSel.value,
     }));
 }
 
 /**
  * Liest den gemerkten Zustand der Liste.
- * @returns {{search?: string, tag?: string, track?: string, sort?: string, pick?: string}} leer, wenn nichts (Gültiges)
+ * @returns {{search?: string, tag?: string, sort?: string, pick?: string}} leer, wenn nichts (Gültiges)
  *   gespeichert ist
  */
 function loadViewState() {
@@ -262,21 +244,18 @@ export async function initOverview() {
     searchInput.addEventListener('input', onFilterChange);
     sortSel.addEventListener('change', onFilterChange);
     tagSel.addEventListener('change', onFilterChange);
-    trackSel.addEventListener('change', onFilterChange);
     pickSel.addEventListener('change', onFilterChange);
 
     setSongs(await loadSongs());
     onSongsChanged(refreshOverview);
     refreshTagFilter();
-    refreshTrackFilter();
     refreshPickFilter();
 
-    // Suchbegriff/Filter/Sortierung vom letzten Besuch wiederherstellen (Genre und Spur nur, wenn es sie noch gibt).
+    // Suchbegriff/Filter/Sortierung vom letzten Besuch wiederherstellen (Genre und Auswahl nur, wenn es sie noch gibt).
     const saved = loadViewState();
     if (saved.search) searchInput.value = saved.search;
     if (saved.sort && [...sortSel.options].some(o => o.value === saved.sort)) sortSel.value = saved.sort;
     if (saved.tag && [...tagSel.options].some(o => o.value === saved.tag)) tagSel.value = saved.tag;
-    if (saved.track && [...trackSel.options].some(o => !o.disabled && o.value === saved.track)) trackSel.value = saved.track;
     if (saved.pick && [...pickSel.options].some(o => o.value === saved.pick)) pickSel.value = saved.pick;
 
     refreshOverview();

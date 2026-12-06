@@ -9,8 +9,8 @@ import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
 import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
-import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, hasStrings, keyName, lyricsTrack, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
-import {buildTextModel, playTimeline, verseFor} from '../lib/textmodel.js';
+import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, stringedStaves, trackName, writeScore} from '../lib/notation.js';
+import {buildTextModel, playTimeline} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
 import {escapeHtml, formatDate} from '../lib/format.js';
@@ -444,151 +444,6 @@ export function capoMismatch(score) {
  */
 
 /**
- * Vergleichsschlüssel eines Takts für "Abschnitte vergleichen": alle Stimmen mit Zeit und Dauer der Schläge, je Note
- * Tonhöhe, Saite, Bund, gedämpft und gebunden (so gilt er auch für Spuren ohne Tab), dazu Text (alle Strophen) und
- * Akkorde: Übernommen wird der ganze Takt, also unterscheidet ihn auch ein anderes Wort.
- * @param {import('../../../types/alphatab').model.Bar} bar Takt eines Notensystems
- * @returns {string}
- */
-function barContentKey(bar) {
-    return [...beatKeys(bar)].map(([t, key]) => `${t}=${key}`).join('|');
-}
-
-/**
- * Schläge eines Takts nach ihrer Zeit im Takt (playbackStart), je mit Schlüssel aus Dauer, Noten, Text und Akkord
- * aller Stimmen, die dort beginnen. Für barContentKey() und die Markierung der Unterschiede in einem Takt.
- * @param {import('../../../types/alphatab').model.Bar} bar Takt eines Notensystems
- * @param {boolean} [notesOnly] ohne Text und Akkord (für die roten Bundzahlen: ein anderes Wort ist keine andere Note)
- * @returns {Map<number, string>}
- */
-function beatKeys(bar, notesOnly = false) {
-    const chords = bar.staff.chords;
-
-    /** @type {Map<number, string>} */
-    const keys = new Map();
-    bar.voices.forEach((v, i) => v.beats.forEach(b => {
-        const key = `${i}:${b.playbackDuration}:${b.isRest ? 'r' : b.notes.map(n => `${n.realValue}/${n.string}/${n.fret}/${
-            n.isDead ? 'x' : ''}${n.isTieDestination ? 't' : ''}`).join(',')}${notesOnly ? '' : `:${b.lyrics?.join('/') ?? ''}:${
-            b.chordId ? chords?.get(b.chordId)?.name ?? '' : ''}`}`;
-        keys.set(b.playbackStart, keys.has(b.playbackStart) ? `${keys.get(b.playbackStart)} ${key}` : key);
-    }));
-    return new Map([...keys].sort((x, y) => x[0] - y[0]));
-}
-
-/**
- * Zeiten im Takt, an denen sich die Noten zweier Takte unterscheiden (ein Schlag fehlt im anderen oder ist anders).
- * @param {import('../../../types/alphatab').model.Bar} bar Takt
- * @param {import('../../../types/alphatab').model.Bar} other Takt zum Vergleich
- * @returns {Set<number>}
- */
-function beatDiff(bar, other) {
-    const mine = beatKeys(bar, true);
-    const theirs = beatKeys(other, true);
-    return new Set([...mine].filter(([t, key]) => theirs.get(t) !== key).map(([t]) => t));
-}
-
-/**
- * Takte eines Abschnitts in Abspielreihenfolge: die Takte seines Markers (Abschnittsname am Takt), nicht sein
- * Zeitbereich. Der beginnt bei einem Auftakt schon im letzten Takt des vorigen Abschnitts, der gehört musikalisch
- * aber noch dorthin; sonst fehlte beim Vergleich der Takte der Schlusstakt jedes Abschnitts. Gewählt wird der
- * Markerbereich, der den Zeitbereich am meisten überdeckt.
- * @param {Score} score Noten
- * @param {{start: number, end: number}} section Abschnitt aus buildTextModel()
- * @returns {{mb: import('../../../types/alphatab').model.MasterBar, pass: number, t: number, end: number}[]}
- */
-export function sectionBars(score, section) {
-    const ranges = [];
-    for (const x of playTimeline(score)) {
-        if (!ranges.length || x.mb.section) ranges.push([]);
-        ranges.at(-1).push(x);
-    }
-    const overlap = r => Math.min(section.end, r.at(-1).end) - Math.max(section.start, r[0].t);
-    return ranges.reduce((best, r) => (overlap(r) > overlap(best) ? r : best), ranges[0] ?? []);
-}
-
-/**
- * Zeile im Vergleich der Takte: das k-te Taktpaar zweier Abschnitte (left/right: Takt, null, wenn der Abschnitt
- * kürzer ist), mit den Spuren, in denen sich die Takte unterscheiden.
- * @typedef {Object} BarDiffRow
- * @property {number} k Position im Abschnitt (ab 0)
- * @property {?{index: number, pass: number}} left Takt links (Index des Mastertakts, Durchgang)
- * @property {?{index: number, pass: number}} right Takt rechts
- * @property {number[]} tracks Spuren mit Unterschied (Index), bei fehlendem Takt leer
- */
-
-/**
- * Vergleicht die Takte zweier Abschnitte Spur für Spur, Takt für Takt in der Reihenfolge (der erste mit dem ersten
- * usw., wie ein Diff-Editor Zeile für Zeile; verschoben wird nichts, Übernehmen ersetzt den Takt an derselben Stelle).
- * Derselbe Takt in zwei Durchgängen einer Wiederholung ist gleich.
- * @param {Score} score Noten
- * @param {{start: number, end: number}} a linker Abschnitt
- * @param {{start: number, end: number}} b rechter Abschnitt
- * @returns {{rows: BarDiffRow[], count: [number, number]}} nur verschiedene bzw. fehlende Takte; count: Takte je Seite
- */
-export function compareSectionBars(score, a, b) {
-    const sides = [sectionBars(score, a), sectionBars(score, b)];
-
-    /** @type {BarDiffRow[]} */
-    const rows = [];
-    for (let k = 0; k < Math.max(sides[0].length, sides[1].length); k++) {
-        const [left, right] = sides.map(list => list[k] ? {index: list[k].mb.index, pass: list[k].pass} : null);
-        if (left && right && left.index === right.index) continue;
-        const tracks = left && right ? score.tracks.map((t, i) => i).filter(i => {
-            const bars = score.tracks[i].staves[0].bars;
-            return barContentKey(bars[left.index]) !== barContentKey(bars[right.index]);
-        }) : [];
-        if (!left || !right || tracks.length) rows.push({k, left, right, tracks});
-    }
-    return {rows, count: [sides[0].length, sides[1].length]};
-}
-
-/**
- * Inhalt eines Takts einer Spur für den Vergleich: als Tab (Spuren mit Saiten), sonst nur der Hinweis "Noten", dazu
- * die Akkorde und der Text (Strophe des Durchgangs) darunter.
- * @param {import('../../../types/alphatab').model.Track} track Spur
- * @param {number} index Takt
- * @param {number} pass Durchgang (für die Strophe)
- * @param {number} [other] Takt auf der anderen Seite: Schläge, die dort anders sind, werden rot (nur im Tab)
- * @returns {string} HTML
- */
-export function barCellHtml(track, index, pass, other) {
-    const staff = track.staves[0];
-    const bar = staff.bars[index];
-    const otherBar = other === undefined ? null : staff.bars[other] ?? null;
-    const marks = otherBar ? beatDiff(bar, otherBar) : null;
-
-    /** Akkorde und Text eines Takts in Zeilenform (Text als Wörter: "knock- in'" → "knockin'"). */
-    const lines = b => {
-        const beats = b?.voices.flatMap(v => v.beats) ?? [];
-        return {
-            chords: beats.map(x => x.chordId ? staff.chords?.get(x.chordId)?.name : '').filter(Boolean).join(' '),
-            words: beats.map(x => {
-                const verse = verseFor(x.lyrics ?? [], pass);
-                return verse >= 0 ? x.lyrics[verse].trim() : '';
-            }).filter(Boolean).join(' ').replace(/- /g, ''),
-        };
-    };
-    const mine = lines(bar);
-    const theirs = otherBar ? lines(otherBar) : mine;
-    const hasNotes = bar?.voices.some(v => v.beats.some(b => b.notes.length));
-    // Die Tab zeichnet alphaTab nachträglich in den Platzhalter (fillCompareTabs() in js/ui/sheetview.js), abweichende
-    // Bundzahlen rot (data-cmp-marks: Zeiten der abweichenden Schläge).
-    const notes = hasStrings(staff) ? `
-        <div class="cmp-tab" data-cmp-bar="${index}" data-cmp-track="${track.index}"${
-            marks?.size ? ` data-cmp-marks="${[...marks].join(',')}"` : ''}></div>
-    ` : `
-            <div class="efield-hint${marks?.size ? ' cmp-bar-diff' : ''}">${hasNotes ? 'Noten'
-                : 'Pause'}</div>
-        `;
-    // Anders als auf der anderen Seite: rot wie die Bundzahlen.
-    const line = (kind, text) => text ? `
-        <div class="cmp-bar-${kind}${text !== theirs[kind] ? ' cmp-bar-diff' : ''}">${
-            escapeHtml(text)}</div>
-    ` : '';
-    return `${notes}${line('chords', mine.chords)}${line('words', mine.words)}`;
-}
-
-/**
  * Gleiche Abschnittsnamen nur einmal: Ein Abschnitt, dessen Name ohne Nummer einem früheren gleicht (sectionGroup():
  * "Chorus 2" wie "Chorus", "Refrain" wie "Chorus", ohne Rücksicht auf Groß- und Kleinschreibung), steht nur mit Namen
  * und "-/-" da, egal was in Noten und Text steht. Strophen ("Verse", "Strophe") bleiben immer stehen, ebenso
@@ -732,13 +587,14 @@ export function applyCuts(list, score, cuts) {
  * @param {SheetCut[]} [cuts] Takte, die durch einen Hinweis ersetzt sind
  * @param {Object<string, string>} [notes] Kommentar je nicht ausgeschriebenem Abschnitt (Sheet.sectionNotes)
  * @param {SongHead} [head] Titel und Interpret (aus song.json; ohne Angabe die der Noten)
+ * @param {number} [barsPerRow] Takte je Taktzeile (Sheet.barsPerRow, buildTextModel())
  * @returns {{html: string, merged: {name: string, count: number}[]}}
  */
 export function renderLyricsPage(score, own = false, merge = true, cuts = [], notes = {}, head = {
     title: score.title,
     artist: score.artist
-}) {
-    const model = buildTextModel(score);
+}, barsPerRow = 0) {
+    const model = buildTextModel(score, barsPerRow);
     const sections = applyCuts(model.sections, score, cuts);
     const {sections: list, merged} = merge ? collapseSections(sections, notes) : {sections, merged: []};
     const html = `${own ? `<div class="ls-foot"><strong>${escapeHtml(head.title || 'Ohne Titel')}</strong>${
@@ -797,7 +653,8 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
             head
         })
         + image + credit;
-    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head);
+    const text = renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes, head,
+        sheet.barsPerRow);
     // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
     // nicht alles.
     const date = `<div class="ls-date">${formatDate(new Date())}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
@@ -885,6 +742,7 @@ function imageRoom(image) {
  * @property {string[]} cut weggelassene Verse (gekürzte Fassung)
  * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (moveLastPiece())
  * @property {boolean} [image] das Bild ist weggefallen (kein Platz, auch nicht in der kleinsten Größe)
+ * @property {number} [barRows] so viele Taktzeilen sind höchstens zu einer zusammengefasst (widenBarRows())
  */
 
 /**
@@ -892,13 +750,15 @@ function imageRoom(image) {
  * 1. Die Abstände zwischen den Teilen sind GAP.max; läuft Seite 1 über, GAP.tight.
  * 2. Nur bei zwei Seiten: Läuft Seite 1 weiter über, rutschen ihre letzten Teile auf Seite 2 vor den Text
  *    (moveLastPiece(): Taktfolgen, dann Patterns, je einzeln). Kopf, Anmerkung und Akkorde bleiben.
- * 3. Nur bei zwei Seiten und wenn nichts gerutscht ist: Läuft Seite 2 über, rücken die ersten Abschnitte unten auf
+ * 3. Läuft die Seite mit dem Text über, stehen in Abschnitten ohne Text je 2, 3 … Taktzeilen in einer
+ *    (widenBarRows()), also ein Vielfaches der Takte pro Zeile.
+ * 4. Nur bei zwei Seiten und wenn nichts gerutscht ist: Läuft Seite 2 über, rücken die ersten Abschnitte unten auf
  *    Seite 1, solange dort Platz ist.
- * 4. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
+ * 5. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
  *    zeigt.
- * 5. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
- * 6. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
- * 7. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
+ * 6. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
+ * 7. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
+ * 8. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
  *    IMAGE_MIN_WIDTH; passt es nirgends, fällt es weg.
  * Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 ist.
  * @param {HTMLElement} view Behälter mit den gesetzten Seiten
@@ -915,7 +775,7 @@ export function fitTextPages(view, layout) {
     const text = own?.querySelector('.ls-text');
     const fits = page => page.scrollHeight <= pageHeight(page) * FIT_SLACK;
     const setGap = value => first.style.setProperty('--ls-gap', `${value}em`);
-    // Das Bild kommt erst zum Schluss dazu (7.).
+    // Das Bild kommt erst zum Schluss dazu (8.).
     const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
     image?.remove();
 
@@ -945,8 +805,13 @@ export function fitTextPages(view, layout) {
     block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
     block.innerHTML = '<div class="ls-text"></div>';
     const upper = /** @type {HTMLElement} */ (block.firstElementChild);
+    // 3. Taktzeilen zusammenfassen.
     if (text && !fits(own)) {
-        // 3. Seite 1 auffüllen.
+        const factor = widenBarRows(text, () => fits(own));
+        if (factor > 1) result.barRows = factor;
+    }
+    if (text && !fits(own)) {
+        // 4. Seite 1 auffüllen.
         const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
         if (layout.twoPages && !result.moved) {
             first.append(block);
@@ -963,7 +828,7 @@ export function fitTextPages(view, layout) {
         const chorded = el => !el.classList.contains('ls-nochords')
             && [...el.querySelectorAll('.tv-chord')].some(c => c.textContent.trim());
 
-        // 4. Die letzten Abschnitte ohne Akkorde, solange ein gleichnamiger sie noch zeigt.
+        // 5. Die letzten Abschnitte ohne Akkorde, solange ein gleichnamiger sie noch zeigt.
         for (const el of all().reverse()) {
             if (fits(own)) break;
             if (!chorded(el) || !all().some(o => o !== el && groupOf(o) === groupOf(el) && chorded(o))) continue;
@@ -984,12 +849,12 @@ export function fitTextPages(view, layout) {
             }
         };
 
-        // 5. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
+        // 6. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
         const wordless = new Set(all().filter(el => SOLO_GROUPS.test(groupOf(el)) || el.querySelector('.tv-line')
             && ![...el.querySelectorAll('.tv-syl')].some(syl => syl.textContent.trim())).map(groupOf));
         drop(all().filter(el => wordless.has(groupOf(el))).reverse(), result.skipped);
 
-        // 6. Gekürzte Fassung: Verse von hinten, nie der erste.
+        // 7. Gekürzte Fassung: Verse von hinten, nie der erste.
         drop(all().filter(el => VERSE_GROUPS.test(groupOf(el))).slice(1).reverse(), result.cut);
         if (result.cut.length) {
             for (const title of view.querySelectorAll('.ls-head h1')) {
@@ -1013,7 +878,7 @@ export function fitTextPages(view, layout) {
     setGap(GAP.max);
     if (!fits(first) || !fits(own)) setGap(GAP.tight);
 
-    // 7. Das Bild: auf Seite 1 vor dem Text dort, sonst ans Ende von Seite 2, so groß wie es passt.
+    // 8. Das Bild: auf Seite 1 vor dem Text dort, sonst ans Ende von Seite 2, so groß wie es passt.
     if (image) {
         const full = Number(image.dataset.width);
         const pages = layout.twoPages ? [first, own] : [first];
@@ -1039,6 +904,62 @@ export function fitTextPages(view, layout) {
     }
     centerImage(view);
     return result;
+}
+
+/**
+ * Fasst Taktzeilen zusammen (fitTextPages(), Schritt 3): In jeder Folge von Taktzeilen (Abschnitte ohne Text) stehen
+ * je factor Zeilen in einer, factor = 2, 3 … bis die Seite passt. Jede Zeile hat die Takte pro Zeile (Auftakt vorn
+ * dazu), zusammengefasst also ein Vielfaches davon; die Akkordfolgen stehen weiter untereinander. Bricht eine
+ * zusammengefasste Zeile in der Breite um, bleibt ihre Folge beim Faktor davor.
+ * @param {HTMLElement} text Behälter mit den Abschnitten (.ls-text)
+ * @param {function(): boolean} fits ob die Seite passt
+ * @returns {number} größter verwendeter Faktor (1: nichts zusammengefasst)
+ */
+function widenBarRows(text, fits) {
+    /** @type {{lines: HTMLElement[], rows: HTMLElement[], done: boolean}[]} */
+    const runs = [];
+    for (const line of /** @type {NodeListOf<HTMLElement>} */ (text.querySelectorAll('.tv-barrow'))) {
+        const run = runs.at(-1);
+        if (run && run.lines.at(-1).nextElementSibling === line) run.lines.push(line);
+        else runs.push({lines: [line], rows: [], done: false});
+    }
+    for (const run of runs) {
+        run.rows = run.lines.map(line => /** @type {HTMLElement} */ (line.cloneNode(true)));
+        run.done = run.rows.length < 2;
+    }
+    // Ob eine Zeile in der Breite umbricht: ihre Teile stehen nicht alle auf einer Höhe.
+    const wraps = line => [...line.children].some(part => /** @type {HTMLElement} */ (part).offsetTop
+        !== /** @type {HTMLElement} */ (line.firstElementChild).offsetTop);
+    const replace = (old, next) => {
+        old[0].before(...next);
+        for (const line of old) line.remove();
+    };
+    let used = 1;
+    for (let factor = 2; !fits() && runs.some(run => !run.done); factor++) {
+        for (const run of runs.filter(r => !r.done)) {
+            const lines = [];
+            for (let i = 0; i < run.rows.length; i += factor) {
+                const group = run.rows.slice(i, i + factor).map(row => /** @type {HTMLElement} */ (row.cloneNode(true)));
+                const line = group[0];
+                for (const next of group.slice(1)) {
+                    // Der Schlussstrich (Teil ohne Zeit) steht nur am Ende der zusammengefassten Zeile.
+                    line.querySelector(':scope > .tv-part:not([data-t]):last-child')?.remove();
+                    line.append(...next.children);
+                }
+                lines.push(line);
+            }
+            replace(run.lines, lines);
+            if (lines.some(wraps)) {
+                replace(lines, run.lines);
+                run.done = true;
+                continue;
+            }
+            run.lines = lines;
+            used = factor;
+            if (factor >= run.rows.length) run.done = true;
+        }
+    }
+    return used;
 }
 
 /**
@@ -1162,7 +1083,7 @@ export function printLeadsheet(view, title) {
 }
 
 /**
- * Ersetzt auf den gesetzten Seiten jedes Raster eines Patterns durch seine SVG (gridSvg()): So skalieren die Patterns
+ * Ersetzt auf den gesetzten Seiten jedes Raster eines Patterns durch seine SVG (gridSvgs()): So skalieren die Patterns
  * wie die Tabs mit dem Blatt, in der Vorschau wie im Druck. Gesetzt wird das Raster dafür in Papiergröße (eine
  * unsichtbare Seite, 210 mm breit): In der kleineren Vorschau rundet der Browser Schriftmaße und Grundlinien auf ganze
  * Pixel, das stünde vergrößert auf dem Papier und hinge von der Breite der Vorschau ab. Als letzter Schritt nach
@@ -1179,13 +1100,15 @@ export function gridsToSvg(view) {
     document.body.append(paper);
     const page = /** @type {HTMLElement} */ (paper.firstElementChild);
     try {
-        for (const table of tables) {
+        const copies = tables.map(table => {
             const copy = /** @type {HTMLTableElement} */ (table.cloneNode(true));
             page.append(copy);
-            const svg = gridSvg(copy, page);
-            copy.remove();
-            if (svg) table.outerHTML = svg;
-        }
+            return copy;
+        });
+        const svgs = gridSvgs(copies, page);
+        tables.forEach((table, i) => {
+            if (svgs[i]) table.outerHTML = svgs[i];
+        });
     } finally {
         paper.remove();
     }
@@ -1195,34 +1118,119 @@ export function gridsToSvg(view) {
 const GRID_CONTROLS = 'input, button, select, textarea';
 
 /**
- * Ersetzt ein Raster außerhalb des Blatts durch seine SVG in px (gridSvg()): in den Dialogen "Patterns", "Pattern
- * auswählen" und "Metrum umschreiben" und zum Bearbeiten (Leadsheet-Editor, "Rhythmus ableiten"). Anklickbar bleibt es
- * über die Trefferflächen der SVG (data-cell, data-slot wie in der Tabelle). Bedienelemente darin (Akkordfelder, Mülleimer) bleiben HTML: Sie kommen mit der SVG
- * in einen Behälter (.pgrid .pgrid-box, damit ihre Regeln weiter greifen) und liegen an ihrer Stelle darüber.
- * @param {HTMLTableElement} table gesetztes Raster (zu sehen)
+ * Ersetzt Raster außerhalb des Blatts durch ihre SVG in px (gridSvgs()): in den Dialogen "Patterns", "Pattern
+ * auswählen" und "Metrum umschreiben" und zum Bearbeiten (Leadsheet-Editor, "Rhythmus ableiten"). Anklickbar bleiben
+ * sie über die Trefferflächen der SVG (data-cell, data-slot wie in der Tabelle). Bedienelemente darin (Akkordfelder,
+ * Mülleimer) bleiben HTML: Sie kommen mit der SVG in einen Behälter (.pgrid .pgrid-box, damit ihre Regeln weiter
+ * greifen) und liegen an ihrer Stelle darüber. Alle Raster einer Ansicht auf einmal: erst wird alles gemessen, dann
+ * alles ersetzt (siehe gridSvgs()).
+ * @param {Iterable<Element>} tables gesetzte Raster (zu sehen)
  * @returns {void}
  */
-export function gridToSvg(table) {
-    const svg = gridSvg(table);
-    if (!svg) return;
-    const controls = [...table.querySelectorAll(GRID_CONTROLS)];
-    if (!controls.length) {
-        table.outerHTML = svg;
-        return;
+export function gridToSvg(tables) {
+    const list = /** @type {HTMLTableElement[]} */ ([...tables]);
+    // Lage der Bedienelemente, gemessen bevor sich etwas ändert.
+    const measured = list.map(table => ({
+        table, box: table.getBoundingClientRect(),
+        placed: [...table.querySelectorAll(GRID_CONTROLS)].map(control => ({control, r: control.getBoundingClientRect()})),
+    }));
+    const svgs = gridSvgs(list);
+    measured.forEach(({table, box, placed}, i) => {
+        const svg = svgs[i];
+        if (!svg) return;
+        if (!placed.length) {
+            table.outerHTML = svg;
+            return;
+        }
+        const wrap = document.createElement('div');
+        wrap.className = 'pgrid pgrid-box';
+        wrap.innerHTML = svg;
+        for (const {control, r} of placed) {
+            Object.assign(/** @type {HTMLElement} */ (control).style, {
+                position: 'absolute', margin: '0', boxSizing: 'border-box',
+                left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px`,
+            });
+            wrap.append(control);
+        }
+        table.replaceWith(wrap);
+    });
+}
+
+/**
+ * Ob ein Element in einem Bedienelement des Rasters liegt. Nur Bedienelemente im Raster zählen, nicht eines, in dem
+ * das Raster steht (Knopf in "Pattern auswählen").
+ * @param {?Element} el Element
+ * @param {HTMLTableElement} table Raster
+ * @returns {boolean}
+ */
+function inGridControl(el, table) {
+    const control = el?.closest(GRID_CONTROLS);
+    return !!control && table.contains(control);
+}
+
+/**
+ * Leere Marken auf der Grundlinie, an denen gridSvg() misst: je Finger auf einer Saite (vorn im span) und je Text
+ * (vor dem Textknoten), ohne die Regeln des Rasters (z. B. für .pgrid-string span).
+ * @typedef {Object} GridMarks
+ * @property {{span: HTMLElement, mark: HTMLElement}[]} fingers Finger auf den Saiten
+ * @property {{node: Text, mark: HTMLElement}[]} texts Texte (ohne leere und ohne die in Bedienelementen)
+ */
+
+/**
+ * Setzt die Marken eines Rasters (GridMarks).
+ * @param {HTMLTableElement} table Raster
+ * @returns {GridMarks}
+ */
+function gridMarks(table) {
+    const newMark = () => {
+        const mark = document.createElement('span');
+        mark.style.cssText = 'all:unset; display:inline-block; width:0; height:0; vertical-align:baseline';
+        return mark;
+    };
+    const fingers = [...table.querySelectorAll('.pgrid-string td > span')].map(span => {
+        const mark = newMark();
+        span.prepend(mark);
+        return {span: /** @type {HTMLElement} */ (span), mark};
+    });
+    const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.data.replace(/[\s​]/g, '') && !inGridControl(node.parentElement, table)) {
+            nodes.push(/** @type {Text} */ (node));
+        }
     }
-    const box = table.getBoundingClientRect();
-    const placed = controls.map(control => ({control, r: control.getBoundingClientRect()}));
-    const wrap = document.createElement('div');
-    wrap.className = 'pgrid pgrid-box';
-    wrap.innerHTML = svg;
-    for (const {control, r} of placed) {
-        Object.assign(/** @type {HTMLElement} */ (control).style, {
-            position: 'absolute', margin: '0', boxSizing: 'border-box',
-            left: `${r.left - box.left}px`, top: `${r.top - box.top}px`, width: `${r.width}px`, height: `${r.height}px`,
-        });
-        wrap.append(control);
+    const texts = nodes.map(node => {
+        const mark = newMark();
+        node.parentElement.insertBefore(mark, node);
+        return {node, mark};
+    });
+    return {fingers, texts};
+}
+
+/**
+ * SVGs mehrerer Raster (gridSvg()). Gemessen wird erst, wenn alle Marken (gridMarks()) stehen, und entfernt werden sie
+ * erst danach: Abwechselnd geändert und gemessen müsste der Browser die Stile und Lagen der ganzen Seite bei jeder
+ * Marke neu berechnen (in einem Dialog über der Bearbeitungsseite Sekunden je Raster).
+ * @param {HTMLTableElement[]} tables gesetzte Raster
+ * @param {?HTMLElement} [page] Seite (.ls-page), auf der 100cqw gemessen wird
+ * @returns {string[]} je Raster die SVG; leer, wenn es nicht gesetzt ist
+ */
+function gridSvgs(tables, page = null) {
+    // 100cqw, gemessen auf der Seite (im Druckbehälter die Papierbreite).
+    let pageWidth = null;
+    if (page) {
+        const probe = document.createElement('div');
+        probe.style.cssText = 'all:unset; display:block; width:100cqw; height:0';
+        page.append(probe);
+        pageWidth = probe.getBoundingClientRect().width;
+        probe.remove();
     }
-    table.replaceWith(wrap);
+    const marks = tables.map(table => gridMarks(table));
+    try {
+        return tables.map((table, i) => gridSvg(table, marks[i], pageWidth));
+    } finally {
+        for (const {fingers, texts} of marks) for (const {mark} of [...fingers, ...texts]) mark.remove();
+    }
 }
 
 /**
@@ -1235,23 +1243,15 @@ export function gridToSvg(table) {
  * der Zeichnung (die selbst keine Klicks annimmt). Klassen und data-Attribute der Tabelle trägt die SVG, so greifen
  * Regeln für ihren Platz (z. B. margin-top: auto in einer Karte) weiter. Mit Seite ist die SVG in cqw so breit wie das
  * Raster im Verhältnis zur Seite; im Druckbehälter (#lsPrint, Container in Papierbreite) wächst sie mit dem Blatt wie
- * die Tabs. Ohne Seite so breit wie das Raster in px.
+ * die Tabs. Ohne Seite so breit wie das Raster in px. Ändert nichts an der Seite, misst nur.
  * @param {HTMLTableElement} table gesetztes Raster (nicht unbedingt zu sehen)
- * @param {?HTMLElement} [page] Seite (.ls-page), auf der 100cqw gemessen wird
+ * @param {GridMarks} marks seine Marken (gridMarks()), stehen schon
+ * @param {?number} pageWidth 100cqw der Seite in px; null ohne Seite
  * @returns {string} SVG; leer, wenn das Raster nicht gesetzt ist (dann bleibt die Tabelle)
  */
-function gridSvg(table, page = null) {
+function gridSvg(table, marks, pageWidth) {
     const box = table.getBoundingClientRect();
-    // 100cqw, gemessen auf der Seite (im Druckbehälter die Papierbreite).
-    let pageWidth = 0;
-    if (page) {
-        const probe = document.createElement('div');
-        probe.style.cssText = 'all:unset; display:block; width:100cqw; height:0';
-        page.append(probe);
-        pageWidth = probe.getBoundingClientRect().width;
-        probe.remove();
-    }
-    if (!box.width || (page && !pageWidth)) return '';
+    if (!box.width || pageWidth === 0) return '';
     const num = v => Number(v.toFixed(3));
     const parts = [];
     const rect = (x, y, width, height, fill) => {
@@ -1262,31 +1262,23 @@ function gridSvg(table, page = null) {
     const data = el => [...el.attributes].filter(a => a.name.startsWith('data-'))
         .map(a => ` ${a.name}="${escapeHtml(a.value)}"`).join('');
     const hits = [];
-    // Nur Bedienelemente im Raster bleiben weg, nicht eines, in dem das Raster steht (Knopf in "Pattern auswählen").
-    const inControl = el => {
-        const control = el?.closest(GRID_CONTROLS);
-        return !!control && table.contains(control);
-    };
     // Finger genau mittig auf die Saite: die Mitte seiner x-Höhe auf die Mitte der Zelle (dort liegt die Saite). Beim
     // Setzen rundet der Browser die Schriftmaße auf ganze Pixel, so stünde er je nach Größe bis zu .7px daneben; hier
     // die ungerundeten Maße der Schrift. Um so viel rückt der Finger samt Hintergrund (je span: Verschiebung in px).
     /** @type {Map<Element, number>} */
     const shift = new Map();
     const measure = document.createElement('canvas').getContext('2d');
-    for (const span of table.querySelectorAll('.pgrid-string td > span')) {
+    for (const {span, mark} of marks.fingers) {
         const cell = /** @type {HTMLElement} */ (span.parentElement).getBoundingClientRect();
         const style = getComputedStyle(span);
-        const mark = document.createElement('span');
-        mark.style.cssText = 'all:unset; display:inline-block; width:0; height:0; vertical-align:baseline';
-        span.prepend(mark);
         const baseline = mark.getBoundingClientRect().top;
-        mark.remove();
         measure.font = `${style.fontWeight} 100px ${style.fontFamily}`;
         const xHeight = measure.measureText('x').actualBoundingBoxAscent * parseFloat(style.fontSize) / 100;
         shift.set(span, cell.top + cell.height / 2 + xHeight / 2 - baseline);
     }
+    // Die Marken selbst haben keine Größe und fallen unten weg.
     for (const el of [table, ...table.querySelectorAll('*')]) {
-        if (inControl(el)) continue;
+        if (inGridControl(el, table)) continue;
         // Nicht nach visibility: Beim Druck von der Playerseite ist das ganze Blatt unsichtbar gesetzt.
         const style = getComputedStyle(el);
         const r = el.getBoundingClientRect();
@@ -1316,15 +1308,8 @@ function gridSvg(table, page = null) {
             if (side === 'Right') rect(x + r.width - width, y, width, r.height, color);
         }
     }
-    // Texte: links an ihrer Stelle, auf ihrer Grundlinie (gemessen an einer leeren Marke davor).
-    const walker = document.createTreeWalker(table, NodeFilter.SHOW_TEXT);
-    const texts = [];
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (node.data.replace(/[\s​]/g, '') && !inControl(node.parentElement)) {
-            texts.push(/** @type {Text} */ (node));
-        }
-    }
-    for (const node of texts) {
+    // Texte: links an ihrer Stelle, auf ihrer Grundlinie (an der Marke davor).
+    for (const {node, mark} of marks.texts) {
         const parent = /** @type {HTMLElement} */ (node.parentElement);
         const style = getComputedStyle(parent);
         // Ohne Leerraum an den Enden (im HTML zusammengefallen, in der SVG stünde er da).
@@ -1335,17 +1320,12 @@ function gridSvg(table, page = null) {
         range.setEnd(node, start + text.length);
         const r = range.getBoundingClientRect();
         if (!r.width) continue;
-        // Ohne die Regeln des Rasters (z. B. für .pgrid-string span), nur eine Marke auf der Grundlinie.
-        const mark = document.createElement('span');
-        mark.style.cssText = 'all:unset; display:inline-block; width:0; height:0; vertical-align:baseline';
-        parent.insertBefore(mark, node);
         const baseline = mark.getBoundingClientRect().top + (shift.get(parent) ?? 0);
-        mark.remove();
         parts.push(`<text x="${num(r.left - box.left)}" y="${num(baseline - box.top)}" font-family="${
             escapeHtml(style.fontFamily)}" font-size="${style.fontSize}" font-weight="${style.fontWeight}" font-style="${
             style.fontStyle}" fill="${style.color}" xml:space="preserve">${escapeHtml(text)}</text>`);
     }
-    const width = page ? `${num(box.width / pageWidth * 100)}cqw` : `${num(box.width)}px`;
+    const width = pageWidth ? `${num(box.width / pageWidth * 100)}cqw` : `${num(box.width)}px`;
     return `<svg class="pgrid-svg ${escapeHtml(table.className)}" viewBox="0 0 ${num(box.width)} ${num(box.height)
         }" style="display:block; width:${width}; height:auto; overflow:visible" role="img"${data(table)
         } xmlns="http://www.w3.org/2000/svg">${hits.join('')}<g pointer-events="none">${parts.join('')}</g></svg>`;
@@ -1356,7 +1336,7 @@ function gridSvg(table, page = null) {
 // Tabs von alphaTab
 // --------------------------------------------------------------------------------------------------------------------
 //
-// Tabs auf dem Leadsheet und im Dialog "Abschnitte vergleichen", gezeichnet von alphaTab.
+// Tabs auf dem Leadsheet, gezeichnet von alphaTab.
 //
 // Ablauf: alphaTab zeichnet die Takte einer Spur (display.startBar/barCount, nur Tab mit Notenhälsen) in einen
 // unsichtbaren Behälter fester Breite. Das Ergebnis, mehrere SVG-Stücke, wird zu einer SVG mit viewBox
@@ -1370,8 +1350,7 @@ function gridSvg(table, page = null) {
 //   die Schläge gezeichnet hat (boundsLookup), dazwischen gleichmäßig verteilt. Sie zeigen auch den Unterschied
 //   zwischen Halber und Viertel, die in den Notenhälsen der Tab (ohne Notenkopf) gleich aussehen.
 //
-// Zeichnen dauert etwa 0,2 s je Zeichnung; fertige Zeichnungen werden gemerkt, solange die Noten dieselben sind. Im
-// Dialog "Abschnitte vergleichen" dauert es so ein paar Sekunden; das ist hingenommen, er wird selten gebraucht.
+// Zeichnen dauert etwa 0,2 s je Zeichnung; fertige Zeichnungen werden gemerkt, solange die Noten dieselben sind.
 //
 // --------------------------------------------------------------------------------------------------------------------
 
@@ -1387,10 +1366,6 @@ function gridSvg(table, page = null) {
  * @property {boolean} [counts] Zählzeiten unter den Zeilen
  * @property {boolean} [chords] Akkordnamen über den Zeilen, aus allen Spuren (mergeChords())
  * @property {boolean} [lyrics] Liedtext unter den Zeilen, aus der Textspur (lyricsTrack())
- * @property {?Set<number>} [marks] Zeiten im ersten Takt (playbackStart), deren Bundzahlen rot sind (Vergleich)
- * @property {number} [width] Breite der Zeichnung in px (sonst RENDER_WIDTH)
- * @property {boolean} [single] ein Takt über die ganze Breite, ohne Taktnummer und Akkordnamen (Vergleich: dort
- *   stehen Nummer und Akkorde über bzw. unter der Zeichnung)
  */
 
 const VENDOR_URL = new URL('../../vendor/alphatab/', import.meta.url).href;
@@ -1401,12 +1376,6 @@ const VENDOR_URL = new URL('../../vendor/alphatab/', import.meta.url).href;
  * des Blatts bei 12 pt, so passen meist vier Takte in eine Zeile.
  */
 const RENDER_WIDTH = 800;
-
-/** Breite einer Zeichnung im Vergleich (ein Takt, etwa die halbe Breite des Dialogs). */
-const COMPARE_WIDTH = 360;
-
-/** Farbe abweichender Bundzahlen im Vergleich (wie --danger in css/base.css). */
-const MARK_COLOR = '#d32f2f';
 
 /** Zusätzlicher Abstand unter jeder Zeile für die Zählzeiten (px in der Zeichnung). */
 const COUNT_SPACE = 17;
@@ -1563,8 +1532,7 @@ export class SheetTabs {
      */
     key(tab, options) {
         return JSON.stringify([tab.from, tab.to, tab.track, !!options.compact, !!options.counts, !!options.chords,
-            !!options.lyrics,
-            options.marks ? [...options.marks].sort((a, b) => a - b) : null, options.width ?? RENDER_WIDTH, !!options.single]);
+            !!options.lyrics]);
     }
 
     /**
@@ -1615,7 +1583,6 @@ export class SheetTabs {
      * Noten für die Zeichnung: frisch eingelesen (alphaTab ändert das Modell beim Zeichnen nicht, aber die Kopie für
      * das Zusammenfassen wird umgebaut). Zusammengefasst: wiederholte Takte gelöscht, Wiederholungszeichen gesetzt.
      * @param {string} tex Noten als alphaTex
-     * Rot markiert (marks): Die Noten der Schläge im ersten Takt bekommen eine eigene Farbe für die Bundzahl.
      * @param {TabRange} tab Takte
      * @param {TabOptions} options Darstellung
      * @returns {?{score: Score, track: number, from: number, count: number, renumbered: boolean}} null ohne Spur mit
@@ -1627,16 +1594,6 @@ export class SheetTabs {
         let score = parseScore(alphaTab, tex);
         const track = typeof tab.track === 'number' ? score.tracks[tab.track] ?? null : tabTrack(score, tab.track);
         if (!track) return null;
-        if (options.marks?.size) {
-            const {Color, NoteStyle, NoteSubElement} = alphaTab.model;
-            for (const voice of track.staves[0].bars[tab.from]?.voices ?? []) for (const beat of voice.beats) {
-                if (!options.marks.has(beat.playbackStart)) continue;
-                for (const note of beat.notes) {
-                    note.style = new NoteStyle();
-                    note.style.colors.set(NoteSubElement.GuitarTabFretNumber, Color.fromJson(MARK_COLOR));
-                }
-            }
-        }
         // Die Spur als Tab, auch wenn sie in den Noten anders gezeigt wird (eine Begleitspur nur mit Schlagnotation
         // hat für alphaTab sonst keine Zeile, es bricht dann ab). Vor dem Schreiben, damit es die Kopie fürs
         // Zusammenfassen übernimmt.
@@ -1685,10 +1642,10 @@ export class SheetTabs {
      */
     async draw(tex, tab, options) {
         const alphaTab = this.alphaTab;
-        const width = options.width ?? RENDER_WIDTH;
+        const width = RENDER_WIDTH;
         const plan = this.prepare(tex, tab, options);
         if (!plan) return '<p class="ls-soft">Keine Spur mit Saiten.</p>';
-        const lyrics = !!options.lyrics && !options.single;
+        const lyrics = !!options.lyrics;
         // Unsichtbar, aber mit Breite: alphaTab zeichnet nur in ein Element, das Platz einnimmt.
         const host = document.createElement('div');
         host.style.cssText = `position:absolute; left:-20000px; top:0; width:${width}px; visibility:hidden;`;
@@ -1701,9 +1658,7 @@ export class SheetTabs {
                 barCount: plan.count,
                 layoutMode: 'Page',
                 padding: [2, 0],
-                resources: {barNumberColor: plan.renumbered || options.single ? '#00000000' : '#666666'},
-                // Ein einzelner Takt füllt die Breite (sonst stünde er schmal links).
-                justifyLastSystem: !!options.single,
+                resources: {barNumberColor: plan.renumbered ? '#00000000' : '#666666'},
                 ...options.counts ? {systemPaddingBottom: 10 + COUNT_SPACE + (lyrics ? LYRICS_COUNT_GAP : 0)} : {},
             },
             notation: {rhythmMode: 'ShowWithBars'},
@@ -1713,7 +1668,7 @@ export class SheetTabs {
                 const id = alphaTab.NotationElement[element];
                 if (id !== undefined) api.settings.notation.elements.set(id, false);
             }
-            if (options.single || !options.chords) {
+            if (!options.chords) {
                 api.settings.notation.elements.set(alphaTab.NotationElement.EffectChordNames, false);
             }
             if (lyrics) api.settings.notation.elements.set(alphaTab.NotationElement.EffectLyrics, true);
@@ -1971,30 +1926,3 @@ function alignTabTitles(view) {
     }
 }
 
-/**
- * Füllt im Dialog "Abschnitte vergleichen" die Platzhalter der Takte (.cmp-tab[data-cmp-bar], barCellHtml() in
- * ui/sheetview.js): je Takt eine Zeichnung von alphaTab, abweichende Bundzahlen rot. Gemerkte sofort, die übrigen
- * nacheinander, sobald alphaTab sie gezeichnet hat. Ein Platzhalter, der inzwischen nicht mehr im Dialog steht
- * (neu gezeichnet), bleibt unbeachtet.
- * @param {HTMLElement} box Dialog
- * @param {SheetTabs} tabs Zeichner
- * @param {string} tex Noten als alphaTex
- * @returns {Promise<void>} fertig, wenn alle Takte stehen
- */
-export async function fillCompareTabs(box, tabs, tex) {
-    const open = [];
-    for (const slot of /** @type {NodeListOf<HTMLElement>} */ (box.querySelectorAll('.cmp-tab[data-cmp-bar]'))) {
-        const bar = Number(slot.dataset.cmpBar);
-        const tab = {from: bar, to: bar, track: Number(slot.dataset.cmpTrack)};
-        const marks = slot.dataset.cmpMarks ? new Set(slot.dataset.cmpMarks.split(',').map(Number)) : null;
-        // Schmal gezeichnet, damit die Bundzahlen in der halben Breite des Dialogs lesbar bleiben.
-        const options = {marks, width: COMPARE_WIDTH, single: true};
-        const known = tabs.cached(tex, tab, options);
-        if (known) slot.innerHTML = known;
-        else open.push(tabs.render(tex, tab, options).then(svg => {
-            if (slot.isConnected) slot.innerHTML = svg;
-        }));
-    }
-    useCreditLogos(box);
-    await Promise.all(open);
-}

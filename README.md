@@ -5,6 +5,56 @@ PHP/JSON-API mit einem statischen One-Page-Frontend.
 
 Die Partitur (Noten und Tabs) wird mit [alphaTab](https://alphatab.net) angezeigt und abgespielt. 
 
+## Konventionen
+
+Wie ein Song im Gitarrenbuch aufgebaut ist. Die Regeln gelten beim Überarbeiten der Songs; der Import und der Editor
+setzen nur einen Teil davon durch (siehe "Bereinigung / Konfliktlöser").
+
+### Spuren
+
+Jede Spur ist eine Spielweise für eine Person, von Anfang bis Ende: Wer sie durchspielt, begleitet bzw. spielt den
+ganzen Song. Kein Takt ist leer; wo eine Spur nichts zu tun hat, stehen Pausen. Die Namen und die Reihenfolge sind
+fest:
+
+- **Rhythmus:** Begleitung (Strumming) mit den Akkorden. Bassläufe und Übergänge von einem Akkord zum nächsten gehören
+  dazu. Durch Riffs und Soli wird durchgestrummt. Die Spur steht als erste, damit die Akkorde über allen Spuren stehen.
+- **Picking** (optional): Begleitung mit einem Picking Pattern, ebenfalls mit Bassläufen und Übergängen.
+- **Lead** (optional): Riffs, Soli, Intro-Themen, Fills und Licks, als zweite Gitarre zur Begleitung. Über dem ersten
+  Schlag jeder Passage steht, was sie ist ("Riff", "Solo" …). Ein Riff steht hier in seiner Grundform, so wie man den
+  Song daran erkennt.
+- **Fingerstyle** (optional): Begleitung und Melodie zugleich, für Fortgeschrittene. Ein eigenes, vollständiges
+  Arrangement; Riffs und Soli stehen darin in eigener Form.
+- **Melodie:** Gesang, mit dem Liedtext. Die Spur steht als letzte, damit der Liedtext unter allen Spuren angezeigt
+  wird.
+
+Ausnahme: Instrumentalstücke (z. B. Für Elise) haben nur eine Spur, "Fingerstyle".
+
+### Leadsheet
+
+Das Leadsheet (DIN A4) zeigt, was man zum Spielen braucht und sich nicht merken kann:
+
+- die Strumming und Picking Patterns aus Rhythmus und Picking,
+- Bassläufe und Übergänge als Tab-Auszug aus Rhythmus oder Picking,
+- Riffs als Tab-Auszug aus Lead.
+
+Soli und Fingerstyle kommen nicht auf das Blatt; sie passen nicht auf eine Seite.
+
+### Notenwerte
+
+Die Noten sollen für Anfänger lesbar sein. Maßstab sind die Patterns, sie kennen nur Achtel und Sechzehntel:
+
+- **Rhythmus und Picking:** Triolen, punktierte Sechzehntel und alles kürzer als eine Sechzehntel (32tel, 64tel …)
+  gibt es nicht, denn die Patterns können sie nicht darstellen. Triolen-Feeling schreibt man als Achtel mit Shuffle.
+  Sechzehntel wenn möglich vermeiden.
+- **Melodie, Lead und Fingerstyle:** Sechzehntel sind in Ordnung. Triolen, punktierte Sechzehntel und Kürzeres gehen,
+  sollten aber vermieden werden, wenn der Song es zulässt.
+
+Pausen zählen mit: Eine 32tel-Pause liest sich so schwer wie eine 32tel-Note. Andere Spuren fallen nicht unter die
+Konvention.
+
+Balken richten sich nach der Taktart, in allen Songs gleich: Achtel je Viertel paarweise, in 6/8, 9/8 und 12/8 zu
+dritt. Eine eigene Gruppierung aus Guitar Pro übernimmt der Import nicht.
+
 ## Setup
 
 ### Voraussetzungen
@@ -200,7 +250,6 @@ gitarrenbuch/                         # Projektroot
  │    ├── js/                         # ES-Module des Frontends (ohne Bundler, von app.js importiert)
  │    │    ├── lib/                   # Ohne DOM (darf nur lib/ importieren)
  │    │    │    ├── api.js            # Zugriff auf die API, Token, Marken der Übersichtsseite
- │    │    │    ├── chordcheck.js     # Funktion "Bereinigen/Griffe prüfen"
  │    │    │    ├── chorddetect.js    # Akkorde aus einer Spur und der Audiospur ableiten
  │    │    │    ├── chordfile.js      # Liedtext und Akkorde aus einer Chord-Datei lesen
  │    │    │    ├── chordgrips.js     # Sucht passende Griffe zu einem Akkordnamen
@@ -230,14 +279,12 @@ gitarrenbuch/                         # Projektroot
  │    │    │    ├── overview.js       # Übersichtsseite: Kachelraster, Suche, Filter, Sortierung
  │    │    │    └── player.js         # Playerseite: Mixer mit Audiospur, Sync-Editor (nachgeladen)
  │    │    └── dialogs/               # Alle Dialoge (werden beim Öffnen nachgeladen; darf alles importieren)
- │    │         ├── brush.js          # "Kopieren" (Pinsel)
+ │    │         ├── brush.js          # "Kopieren" (Pipette)
  │    │         ├── chord.js          # "Akkord" (Name und Griff)
  │    │         ├── chordcatalog.js   # "Akkorde" (Menü ☰ der Übersichtsseite): Akkord-Katalog
  │    │         ├── cover.js          # "Cover" (aus den Stammdaten)
  │    │         ├── display.js        # "Darstellung" (Player)
- │    │         ├── durationcheck.js  # "Notenwerte prüfen" (Menü Bereinigen)
  │    │         ├── fretboard.js      # "Griffbrett" (Menü ☰ der Übersichtsseite)
- │    │         ├── gripcheck.js      # "Griffe prüfen" (Menü Bereinigen)
  │    │         ├── history.js        # "Verlauf"
  │    │         ├── import.js         # "Song importieren"
  │    │         ├── leadsheet.js      # Leadsheet-Editor
@@ -245,13 +292,12 @@ gitarrenbuch/                         # Projektroot
  │    │         ├── movecontent.js    # "Akkorde/Liedtext nach …" (Spuren)
  │    │         ├── patterncatalog.js # "Patterns" (Menü ☰ der Übersichtsseite): Pattern-Katalog
  │    │         ├── patternpick.js    # "Pattern auswählen" (für Leadsheet-Editor)
- │    │         ├── rhythm.js         # "Rhythmus ableiten"
+ │    │         ├── rhythm.js         # "Rhythmus ableiten" und "Picking ableiten"
  │    │         ├── save.js           # "Speichern", "Änderungen speichern?", "Speichern nicht möglich"
  │    │         ├── shortcuts.js      # "Tastenkürzel"
  │    │         ├── songform.js       # "Stammdaten" bzw. "Neuer Song"
  │    │         ├── timing.js         # "Metrum umschreiben"
- │    │         ├── trackimport.js    # "Spur aus Guitar-Pro-Datei importieren"
- │    │         ├── tracks.js         # "Spuren"
+  │    │         ├── tracks.js         # "Spuren"
  │    │         ├── transpose.js      # "Transponieren"
  │    │         └── uploads.js        # "Uploads"
  │    ├── vendor/                     # JS-Bibliotheken von anderen Autoren
@@ -460,8 +506,9 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
    - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
    - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
-- `barsPerRow`: Takte pro Zeile in den Noten, gezählt ab jedem Abschnitt (1 bis 12) (Standard: `0`, Umbruch nur an
-  den Abschnitten).
+- `barsPerRow`: Takte pro Zeile in den Noten und in den Taktzeilen (Abschnitte ohne Text) von "Text & Akkorde"
+  (Leadsheet, Chord-Ansicht im Player, Vorschau im Liedtext-Editor), gezählt ab jedem Abschnitt, ein Auftakt zählt
+  nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den Abschnitten, in den Taktzeilen 8 Takte).
 
 `cuts`, `layout` und `barsPerRow` stehen nur da, wenn es welche gibt bzw. das Layout von der Vorgabe abweicht. 
 
@@ -561,8 +608,8 @@ zusammen mit dem Synth.
 
 Die Noten werden beim Import automatisch und ohne Rückfrage bereinigt. Was das Gitarrenbuch bewusst nicht unterstützt,
 wird umgewandelt oder fällt weg. Im Editor entstehen solche Abweichungen nicht, deshalb gibt es nirgends eine Anzeige
-dafür. Das gilt auch für "Spur aus Guitar-Pro-Datei importieren". Wie die Regeln im Einzelnen arbeiten und in welcher
-Reihenfolge, steht im Kopf von `conflicts.js` und bei `cleanImportedScore()`.
+dafür. Wie die Regeln im Einzelnen arbeiten und in welcher Reihenfolge, steht im Kopf von `conflicts.js` und bei
+`cleanImportedScore()`.
 
 - **Von oben nach unten:** Wiederholungen, Volta-Klammern, Sprungzeichen (D.C., D.S., Coda) und
   Takt-Wiederholungszeichen werden ausgeschrieben. Nur so sind Takt, Silbe, Akkord und Sync-Punkt eindeutig.
@@ -575,7 +622,9 @@ Reihenfolge, steht im Kopf von `conflicts.js` und bei `cleanImportedScore()`.
 - **Jede Spur ist Gitarren-Tab:** Spuren ohne Saiten (Gesang, Klavier) werden Tab mit Standard-Tuning. Jede Spur
   bekommt ein Instrument aus der festen Liste (`docs/Instrumente.md`); es legt nur den Klang fest.
 - **Akkorde und Text je in genau einer Spur:** Akkorde aus anderen Spuren kommen in die Akkordspur. Text außerhalb der
-  Textspur fällt weg; weicht er ab, kommt er als Chord-Datei in den Upload-Ordner.
+  Textspur fällt weg; weicht er ab, kommt er als Chord-Datei in den Upload-Ordner. Die Textspur hat nur einen Text:
+  Eine zweite Zeile an denselben Schlägen (paralleler Text, z. B. eine Übersetzung) kommt ebenfalls als Chord-Datei
+  in den Upload-Ordner.
 - **Ein Akkord ist Name plus Griff, je Name ein Griff:** Passen beide nicht zusammen, gewinnt der Name, denn ein Griff
   allein ist mehrdeutig (`x02210` ist Am, aber auch C6/A). Unbekannte Namen werden aus dem Griff bestimmt oder
   vereinfacht. Zwei Griffe desselben Akkords heißen z. B. "G" und "G*". Jede Spur hat je Akkordname ein Griffbild,
@@ -583,7 +632,8 @@ Reihenfolge, steht im Kopf von `conflicts.js` und bei `cleanImportedScore()`.
 - **Triolen-Feeling nur als Shuffle:** Achtel-Varianten werden Shuffle, Sechzehntel-Varianten fallen weg.
 - **Keine Grace Notes** (kleine Verzierungsnoten vor einer Hauptnote): Sie fallen weg; sie nehmen keine Zeit im Takt 
   ein, der Rhythmus bleibt. Akkord, Text und Silben einer Grace Note gehen an die Note danach.
-- **Volle Takte:** Zu kurze Takte werden mit Pausen aufgefüllt, zu lange gekürzt.
+- **Volle Takte:** Kein Takt ist leer, in keiner Spur: Leere Takte bekommen Pausen über den ganzen Takt, zu kurze
+  werden mit Pausen aufgefüllt, zu lange gekürzt.
 - **Gleiche Lautstärke:** Alle Spuren sind gleich laut, ohne Dynamik und Automationen; den Rest regelt der Mixer.
   Starke Betonung wird zur einfachen.
 - **Auftakt:** Ein Auftakt, der als kurzer Takt mit eigener Taktart oder mit Pausen am Anfang notiert ist, wird zum
@@ -732,6 +782,30 @@ Alles, was hochgeladen wird (GP-Datei beim Import und Dateien aus dem Dialog "Up
 
 Eigene Cover gehören nicht dazu: Hochgeladen wird nur die im Browser verkleinerte JPEG, und die ist `cover.jpg`.
 
+#### Tonart-Erkennung (Toolbar)
+
+Die Bearbeitungsseite prüft die eingetragene Tonart laufend und nennt eine andere nur, wenn sie sicher ist und die
+eingetragene nicht vertretbar. Geändert wird die Tonart von Hand. Geprüft wird in drei Schritten, Akkorde klingend
+(mit Capo):
+
+1. **Vorzeichen:** die Tonleiter, in die Akkordtöne und Noten (nach Dauer) am besten passen. Grundton ist der des
+   Schlussakkords, wenn seine Tonleiter kaum schlechter passt (A-Dur mit G-Akkord bleibt A-Dur). Die eingetragenen
+   Vorzeichen gelten weiter, wenn die erkannten nicht deutlich besser passen.
+2. **Dur oder Moll** (C-Dur und a-Moll haben dieselben Vorzeichen): Hinweise aus den Akkorden. Schlussakkord und
+   Akkorde an den Abschnittsanfängen zählen doppelt, erster Akkord, Spielzeit der beiden Tonika-Akkorde und die
+   Dur-Dominante der Molltonart (E in a-Moll) einfach. Ein Akkord ohne Terz (A5) zählt für seinen Grundton.
+3. **Gegenprobe** aus den Noten allein, ohne Akkordnamen: Die Verteilung der Töne wird mit dem Dur- und dem
+   Moll-Profil nach Krumhansl und Kessler verglichen.
+
+Sicher ist das Ergebnis nur, wenn nichts für die eingetragene Tonart spricht:
+
+- Die Hinweise der Akkorde ergeben einen Überhang von mindestens 3 (von 7).
+- Weder Schlussakkord noch Abschnittsanfänge sprechen für die andere Tonart.
+- Die Gegenprobe sagt dasselbe, mit einem Abstand der Profile von mindestens 0,1.
+- Andere Vorzeichen passen um mindestens 0,1 besser.
+
+Songs, deren Vorzeichen wechseln, werden nicht geprüft.
+
 #### Transponieren-Dialog (Toolbar)
 
 Transponieren ändert die Noten selbst; eine eigene Tonhöhe je Song wird nicht gespeichert. Der Dialog im
@@ -808,26 +882,13 @@ schon beides, gibt keine Empfehlung.
 - Abschnitte, die mitten in einem zusammengefassten Takt beginnen, an dessen Anfang setzen.
 - Den letzten Takt mit Pausen auffüllen, wenn er nicht voll wird.
 
-#### Bereinigen-Menü (Toolbar)
-
-"Akkorde" entfernt doppelte Akkorde und setzt an jeden Abschnittsanfang den Akkord, der dort klingt. "Griffe prüfen"
-zeigt, wo die Noten der Akkordspur nicht zu ihrem Akkord passen, und ersetzt sie auf Wunsch durch den Griff des Akkords.
-
-"Notenwerte prüfen" nennt je Spur die Takte mit Notenwerten (inkl Pausen), die für Anfänger schwer zu lesen sind. 
-Maßstab sind die Patterns, sie kennen nur Achtel und Sechzehntel:
-
-- **Ändern:** was nicht in dieses Raster passt: punktierte Sechzehntel, kürzer als Sechzehntel, außerhalb der Melodie
-  auch Triolen. Triolen-Feeling schreibt man in der Begleitung als Achtel mit Shuffle.
-- **Wenn möglich vermeiden:** in der Melodie (Spur mit dem Text) und in Fingerstyle Triolen; in den anderen Spuren
-  Sechzehntel.
-
 #### Spuren-Dialog (Toolbar)
 
 Je Spur lassen sich Name, Instrument, Sichtbarkeit und Hören einstellen und festlegen, welche Spur die Akkorde und
 welche den Text trägt. Wechselt die Akkord- oder Textspur, wandern Akkorde bzw. Silben mit; liegen sie dort mitten in
 einem Schlag, fragt ein Dialog, ob der Schlag geteilt oder der Akkord bzw. die Silbe auf den Schlag davor gesetzt wird.
-Außerdem lassen sich Spuren hinzufügen, aus einer anderen Guitar-Pro-Datei übernehmen oder aus einer vorhandenen
-ableiten (siehe "Rhythmus ableiten" und "Melodie ableiten", im nachfolgenden Kapitel):
+Außerdem lassen sich Spuren hinzufügen oder aus einer vorhandenen ableiten (siehe "Rhythmus ableiten", "Picking
+ableiten" und "Melodie ableiten", im nachfolgenden Kapitel):
 
 #### "Rhythmus ableiten"-Dialog (Toolbar/Spuren-Dialog)
 
@@ -879,6 +940,14 @@ abgelehnt, in der meist nur ein Ton klingt (z. B. die Melodie): Aus Melodietöne
 Die Akkorde bekommen ihre Griffe so: Akkorde, die der Song schon hat, behalten ihren Griff; neue bekommen den ersten
 aus dem Akkord-Katalog, sonst den ersten berechneten (siehe "Akkord-Dialog"). Mehrstimmige Begleitspuren trafen in den
 Proben 90 bis 100 % der Akkorde (je Viertel).
+
+#### "Picking ableiten"-Dialog (Spuren-Dialog)
+
+Wie "Rhythmus ableiten", nur mit Picking Patterns: Aus den Anschlägen einer Spur entsteht die Begleitspur "Picking",
+gleich nach der Spur "Rhythmus". Die Finger folgen aus den Saiten (Schreibweise siehe "Patterns"). Die Patterns lassen
+sich zusammenfassen und ändern, z. B. aus den Akkorden der Spur "Rhythmus" zu `p ima p ima p ima p ima` (Daumen auf
+dem Bass, dann g-, b- und e-Saite zugleich). Die Griffe kommen aus den Akkorden des Songs; ohne Akkorde geht es nicht.
+Die Akkorde bleiben, wo sie sind.
 
 #### "Melodie ableiten"-Dialog (Toolbar/Spuren-Dialog)
 
@@ -939,18 +1008,23 @@ Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es
 3. Läuft die erste Seite trotzdem über, rutschen Teile der Spielanleitung auf die zweite Seite vor den Liedtext, von
    hinten einzeln: Erst die Taktfolgen, dann die Patterns; die Überschrift bleibt beim ersten Teil. Header, Anmerkung 
    und Akkorde bleiben immer auf der ersten Seite.
-4. Läuft die zweite Seite über, nimmt die erste Seite Abschnitte des Liedtexts auf, sofern Platz ist und vorher
+4. Läuft die Seite mit dem Liedtext über, stehen in Abschnitten ohne Text (Intro, Solo) zwei, drei … Taktzeilen in
+   einer. Eine Taktzeile hat so viele Takte wie "Takte pro Zeile" (ohne Angabe 8, ein Auftakt steht vorn dazu), denn
+   Akkordfolgen wiederholen sich meist in dieser Länge; zusammengefasst ist es ein Vielfaches davon, die Folgen
+   stehen weiter untereinander. Passt eine zusammengefasste Zeile nicht in die Breite, bleibt es dort beim Schritt
+   davor.
+5. Läuft die zweite Seite über, nimmt die erste Seite Abschnitte des Liedtexts auf, sofern Platz ist und vorher
    nichts von Seite 1 auf Seite 2 gerutscht ist.
-5. Wenn das nicht reicht, werden die letzten Abschnitte ohne Akkorde gedruckt, sofern ein Abschnitt mit gleichem
+6. Wenn das nicht reicht, werden die letzten Abschnitte ohne Akkorde gedruckt, sofern ein Abschnitt mit gleichem
    Namen (Nummer nicht berücksichtigt) die Akkorde noch zeigt.
-6. Wenn das nicht reicht, werden von hinten beginnend Abschnitte ohne Text ausgeblendet ("z.B. Solo", "Instrumental",
+7. Wenn das nicht reicht, werden von hinten beginnend Abschnitte ohne Text ausgeblendet ("z.B. Solo", "Instrumental",
    "Interlude") und ihre Wiederholungen ("Chord -/-").
-7. Wenn das nicht reicht, werden die letzten Verse ausgeblendet, im Header steht dann "(Gekürzte Fassung)". Der erste 
+8. Wenn das nicht reicht, werden die letzten Verse ausgeblendet, im Header steht dann "(Gekürzte Fassung)". Der erste
    Verse bleibt immer sichtbar.
-8. Das Bild füllt zum Schluss den freien Platz auf der ersten Seite, bei Bedarf kleiner skaliert. Passt es dort nicht, 
+9. Das Bild füllt zum Schluss den freien Platz auf der ersten Seite, bei Bedarf kleiner skaliert. Passt es dort nicht,
    kommt es ans Ende der zweiten Seite; passt es auch dort nicht, wird es nicht angezeigt.
 
-Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 4 werden übersprungen, das Bild kann nur
+Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 5 werden übersprungen, das Bild kann nur
 auf die eine Seite.
 
 Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum in der Fußzeile: Dann stimmt vielleicht noch nicht alles.
@@ -958,11 +1032,6 @@ Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum in der Fußzeil
 Unten links im Editor nennt eine Warnung, was ausgeblendet ist (Schritte 6 bis 8): "Aufgrund Platzmangel ausgeblendet: 
 Bild, Verse 3, Outro". Ist nichts ausgeblendet, nennt sie, was ohne Akkorde steht (Schritt 5): "Aufgrund Platzmangel 
 ohne Akkorde: Verse 2, Verse 3".
-
-#### Abschnitte vergleichen (Menü "Bereinigen")
-
-Zeigt wie ein Diff-Editor die Takte, in denen sich zwei Abschnitte unterscheiden; eine Fassung lässt sich für beide
-übernehmen.
 
 #### Verlauf-Dialog (Toolbar)
 
@@ -972,7 +1041,7 @@ vermerkt.
 
 #### Kopier-Dialog (linker Panel "Am Cursor")
 
-Der Dialog "Kopieren" (Pinsel, Alt+C) kopiert ausgewählte Eigenschaften der Schläge am Cursor bzw. in der Auswahl:
+Der Dialog "Kopieren" (Pipette, Alt+C) kopiert ausgewählte Eigenschaften der Schläge am Cursor bzw. in der Auswahl:
 Akkorde, Anschlag, Notenwerte und Töne, Text über dem Schlag, Liedtext-Silbe. Alt+V überträgt sie ab dem Cursor bzw.
 in eine gleich lange Auswahl, auch in einen anderen Song; nur die gewählten Eigenschaften ändern sich. Passt das Ziel
 nicht, z. B. weil ein Schlag über den Taktstrich ginge, ändert sich nichts und eine Meldung nennt den Grund.
@@ -989,7 +1058,9 @@ Takt mit der Taktart, die zu seiner Länge passt (z. B. 1/4).
 Auf der Bearbeitungsseite setzt man einen Akkord im Akkord-Dialog. Man tippt den Namen, und der Dialog liest ihn nach den
 Regeln der Musiktheorie (`docs/Musiktheorie.md`): Er zerlegt ihn in seine Töne ("F#m7": F# A C# E) und schlägt die
 Griffe vor, die genau diese Töne spielen. Einen unbekannten Namen kann man nicht übernehmen. Passt der Griff im Feld
-nicht zum Namen, warnt der Dialog und nennt, wie der Griff klingt.
+nicht zum Namen, warnt der Dialog und nennt, wie der Griff klingt. Ein Teilgriff lässt sich übernehmen: Er spielt nur
+Töne des Akkords, darunter den Grundton (bzw. den Basston als tiefsten), aber nicht alle, z. B. Bm als x244xx, wenn
+nur die tiefen Saiten angeschlagen werden. Der Name beschreibt die Harmonie; der Dialog nennt den fehlenden Ton.
 
 Die Vorschläge kommen in dieser Reihenfolge:
 
@@ -1055,11 +1126,12 @@ er geschrieben wurde, auch nach dem Verlassen. Abhilfe: Text kürzen, Noten erg�
 bzw. verschieben. Nach jeder solchen Änderung prüft der Editor, ob der Text jetzt passt; dann ist er nicht mehr rot, 
 und das Feld zeigt wieder den Text der Noten.
 
-##### Chord-Datei importieren
+##### Liedtext mit Akkorden einfügen
 
-Text und Akkorde einer hochgeladenen ChordPro-Datei oder einer Textdatei im Format "Akkorde über Text" lassen sich
-über den Knopf "Chord-Datei importieren" über dem Liedtext-Editor übernehmen; ein vorhandener Text wird ersetzt.
-Zugeordnet wird, soweit die Datei die Angaben hat:
+Text und Akkorde im Format ChordPro oder "Akkord über Text" lassen sich über den Knopf "Liedtext mit Akkorden
+einfügen" über dem Liedtext-Editor übernehmen: hineinkopiert, z. B. von einer Tab-Seite. Eine kurze Prüfung zeigt
+vorher, welches Format erkannt ist; Text ohne Akkorde in eckigen Klammern und ohne Akkordzeile über einer Textzeile wird
+nicht übernommen. Ein vorhandener Text wird ersetzt. Zugeordnet wird, soweit der Text die Angaben hat:
 
 1. **Nach Abschnitt:** Die Abschnitte der Datei gehen über ihren Namen auf die Abschnitte der Noten. Ohne Abschnitte
    gilt der Text für den ganzen Song.
@@ -1076,7 +1148,7 @@ werden gemeldet; einen unbekannten Akkord ersetzt ein einfacherer (Am7b5 → Am7
 
 ##### Liedtext prüfen
 
-Neben "Chord-Datei importieren" stehen drei Prüfungen, je ein Knopf. Jeder springt mit dem Cursor zur nächsten
+Neben "Liedtext mit Akkorden einfügen" stehen drei Prüfungen, je ein Knopf. Jeder springt mit dem Cursor zur nächsten
 fragwürdigen Stelle seiner Prüfung (ab dem Cursor, am Ende wieder vorn) und zeigt über dem Feld einen kurzen Hinweis
 mit Vorschlag. Übernehmen setzt die Silben direkt in den Noten (ein Schritt für "Rückgängig"), danach kommt die
 nächste Stelle. "Überspringen" zeigt die Stelle in dieser Prüfung nicht wieder, solange die Seite offen ist. Die
@@ -1113,6 +1185,8 @@ markiert (ohne Treffer ist nichts markiert). Gesucht wird der Text so, wie er im
 
 Die Sync-Punkte des Sync-Editors markieren Taktanfänge in der Audiospur. Ein Sync-Punkt im ersten Takt mit Noten kommt
 dorthin, wo die Audiospur hörbar wird (beginnt der Takt mit Pausen, um deren Dauer davor); Punkte davor fallen weg.
+Das gilt nur, solange davor kein Sync-Punkt liegt: Dann spielt dort schon etwas, das nicht in den Noten steht (z. B.
+ein Intro), und der Punkt kommt wie jeder weitere dorthin, wo die vorhandenen den Takt erwarten.
 Weitere Sync-Punkte kommen dorthin, wo die vorhandenen den Takt erwarten: zwischen zwei Punkten linear, hinter dem
 letzten mit dessen Tempo. Gibt es nur den ersten Punkt, ist das das notierte Tempo. Wer einen Sync-Punkt verschiebt,
 staucht bzw. dehnt die Wiedergabe in den beiden angrenzenden Abschnitten.

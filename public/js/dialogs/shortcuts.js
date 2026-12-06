@@ -64,7 +64,7 @@ export const SHORTCUTS = [
     ]],
     ['Bearbeiten', [
         ['Strg+C Strg+X Strg+V', 'kopieren, ausschneiden, einfügen (auch ganze Takte)'],
-        ['Alt+C Alt+V', 'Pinsel: Eigenschaften kopieren, übertragen'],
+        ['Alt+C Alt+V', 'Pipette: Eigenschaften kopieren, übertragen'],
         ['Strg+Z Strg+Y', 'rückgängig, wiederholen'],
         ['Strg+S', 'speichern'],
     ]],
@@ -72,6 +72,7 @@ export const SHORTCUTS = [
         ['H', 'Hammer-on / Pull-off'],
         ['S', 'Slide'],
         ['B', 'Bend'],
+        ['Umschalt+B', 'Pre-Bend & Release (gezogen anschlagen, dann loslassen)'],
         ['V', 'Vibrato'],
         ['X', 'Dead-Note (Saite dämpfen)'],
         ['O', 'Ghost-Note (in Klammern, leise)'],

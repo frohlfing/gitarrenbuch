@@ -99,7 +99,7 @@ export async function showPatternCatalog() {
             }).join('') || `<p class="empty">${patterns.length ? 'Kein Pattern passt zu diesem Filter.'
                 : 'Noch kein Leadsheet hat Patterns (Leadsheet-Editor, Reiter „Strumming“ bzw. „Picking“).'}</p>`;
             // Die Raster als SVG wie im Leadsheet (gesetzt sind sie jetzt; alle Gruppen offen).
-            for (const table of list.querySelectorAll('table.pgrid')) gridToSvg(/** @type {HTMLTableElement} */ (table));
+            gridToSvg(list.querySelectorAll('table.pgrid'));
             updateToggle();
         };
         genreSel.addEventListener('change', draw);

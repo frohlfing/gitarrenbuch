@@ -62,9 +62,11 @@ const PATHS = {
     fadeOut: '<path d="M3 5Q11 10 21 12M3 19Q11 14 21 12"/>',
     // Slash-Note (Rhythmus ohne Tonhöhe): Hals und schräger Notenkopf
     slashNote: '<path d="M16 3v14"/><path fill="currentColor" stroke="none" d="M7 21h3.5l6-5.5H13z"/>',
-    // Bereinigen: Besen (Stiel schräg nach oben rechts, Borsten unten links)
-    clean: '<path d="M20.5 3.5L13 11"/><path d="M10.5 9.5l4 4c-.6 3-2.6 5.4-5 6.5-2.6-1.2-5-3.6-6.5-6.5 2.6-.6 5-2 7.5-4z"/>'
-        + '<path d="M7 18.5l2.5-3M4.6 16.4l3-2.4"/>',
+    // Picking (gezupfte Begleitung): drei Achtel, aufsteigend wie ein zerlegter Akkord, mit Balken
+    pickingNotes: '<path d="M7.6 19V4M13.6 15V4M19.6 11V4"/><path stroke-width="3" d="M7.6 4.5h12"/>'
+        + '<g fill="currentColor" stroke="none"><ellipse cx="5" cy="19.5" rx="3" ry="2.1" transform="rotate(-20 5 19.5)"/>'
+        + '<ellipse cx="11" cy="15.5" rx="3" ry="2.1" transform="rotate(-20 11 15.5)"/>'
+        + '<ellipse cx="17" cy="11.5" rx="3" ry="2.1" transform="rotate(-20 17 11.5)"/></g>',
     // Silbe ziehen: "T" mit Pfeil zum Schlag hin, von links ("T→") bzw. von rechts ("←T")
     syllableFromLeft: '<text x="6.5" y="17" font-size="14" font-weight="700" text-anchor="middle" fill="currentColor"'
         + ' stroke="none" font-family="sans-serif">T</text><path d="M13 12h8M18 9l3 3-3 3"/>',
@@ -73,8 +75,8 @@ const PATHS = {
     // Akkord erkennen: Zauberstab mit Funken
     chordDetect: '<path d="M4 20 14 10" stroke-width="2.2"/><path d="M17 3v3M17 9v3M13.5 6.5h3M17.5 6.5h3"/>'
         + '<path d="M8 4v2M7 5h2M20 15v2M19 16h2" stroke-width="1.4"/>',
-    // Chord-Datei importieren: Blatt mit Pfeil hinein
-    chordFile: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M12 10v7M9 14l3 3 3-3"/>',
+    // Liedtext mit Akkorden einfügen: Blatt mit Pfeil hinein
+    chordText: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/><path d="M12 10v7M9 14l3 3 3-3"/>',
     // Silben prüfen: "a-b" mit Häkchen darunter
     syllableCheck: '<text x="12" y="10" font-size="9" font-weight="700" text-anchor="middle" fill="currentColor"'
         + ' stroke="none" font-family="sans-serif">a-b</text><path d="M6 15.5l3.5 3.5L18 12"/>',
@@ -121,6 +123,8 @@ const PATHS = {
         + ' font-weight="700" text-anchor="middle">sl.</text><path d="M4 21q8-9 16 0"/>',
     // Bend: waagerecht, dann nach oben gebogen mit Pfeilspitze
     bend: '<path d="M3 19h6q6 0 7-12"/><path d="m12.5 9.5 3.5-4 3 4.5"/>',
+    // Pre-Bend & Release: senkrecht hoch (vorab gezogen), dann herunter gebogen mit Pfeilspitze
+    bendRelease: '<path d="M5 20V5q9 0 10 13"/><path d="m11.5 14.5 3.5 4 3.5-4.5"/>',
     // Vibrato: Wellenlinie
     vibrato: '<path d="M2 12q2.5-5 5 0t5 0 5 0 5 0"/>',
     // Ghost-Note: Notenkopf in runden Klammern wie im Tab
@@ -145,8 +149,10 @@ const PATHS = {
     brushDown: '<path d="M12 21V4M7 9l5-5 5 5"/>',
     brushUp: '<path d="M12 3v17M7 15l5 5 5-5"/>',
     // Arpeggio: Wellenlinie senkrecht mit Pfeilspitze, Richtung wie bei den Anschlagpfeilen
-    // Pinsel (Eigenschaften kopieren) und Farbroller (übertragen).
-    paintBrush: '<path d="M20 3.5 11.5 12"/><path d="M10 10.5l3.5 3.5c-.3 3.3-3 6.5-9.5 6.5 0-6.3 3-9.3 6-10z"/>',
+    // Pipette (Eigenschaften kopieren: schräges Röhrchen mit Spitze unten links, Ring, Gummiball oben rechts) und
+    // Farbroller (übertragen).
+    pipette: '<path d="M13.2 10.2 5.7 17.7l-1.2 2.8 3.1-.9 7.5-7.5"/><path d="M11.3 8.3l5.7 5.7"/>'
+        + '<path d="M12.3 9.3l4.2-4.2a2.6 2.6 0 0 1 3.7 3.7L16 13"/>',
     paintRoller: '<rect x="3" y="3" width="14" height="6" rx="1.5"/><path d="M17 6h3v5.5h-8V15"/><rect x="10.5" y="15"'
         + ' width="3" height="6" rx="1"/>',
     arpeggioDown: '<path d="M12 21q-3-2 0-4t0-4 0-4 0-5"/><path d="M8 8l4-4 4 4"/>',

@@ -4,8 +4,8 @@
 
 import {
     barreFret,
+    analyzeKey,
     chordKey,
-    detectKeySignature,
     diagramFirstFret,
     gripOf,
     isStandardTuning,
@@ -63,8 +63,6 @@ import {detectLanguage, findIssues, loadLanguage} from '../lib/lyricscheck.js';
  * @typedef {{
  *     brush: typeof import('../dialogs/brush.js'),
  *     chord: typeof import('../dialogs/chord.js'),
- *     durationcheck: typeof import('../dialogs/durationcheck.js'),
- *     gripcheck: typeof import('../dialogs/gripcheck.js'),
  *     history: typeof import('../dialogs/history.js'),
  *     melody: typeof import('../dialogs/melody.js'),
  *     movecontent: typeof import('../dialogs/movecontent.js'),
@@ -72,7 +70,6 @@ import {detectLanguage, findIssues, loadLanguage} from '../lib/lyricscheck.js';
  *     save: typeof import('../dialogs/save.js'),
  *     shortcuts: typeof import('../dialogs/shortcuts.js'),
  *     timing: typeof import('../dialogs/timing.js'),
- *     trackimport: typeof import('../dialogs/trackimport.js'),
  *     tracks: typeof import('../dialogs/tracks.js'),
  *     transpose: typeof import('../dialogs/transpose.js'),
  *     uploads: typeof import('../dialogs/uploads.js'),
@@ -100,12 +97,6 @@ function loadDialog(name) {
             return import('../dialogs/history.js');
         case 'melody':
             return import('../dialogs/melody.js');
-        case 'gripcheck':
-            return import('../dialogs/gripcheck.js');
-        case 'durationcheck':
-            return import('../dialogs/durationcheck.js');
-        case 'trackimport':
-            return import('../dialogs/trackimport.js');
         case 'save':
             return import('../dialogs/save.js');
         case 'movecontent':
@@ -116,6 +107,8 @@ function loadDialog(name) {
             return import('../dialogs/shortcuts.js');
         case 'brush':
             return import('../dialogs/brush.js');
+        case 'chordtext':
+            return import('../dialogs/chordtext.js');
         default:
             return import('../dialogs/uploads.js');
     }
@@ -524,14 +517,14 @@ function entryBar(entry) {
 let clipboard = null;
 
 /**
- * Was der Pinsel überträgt (Dialog "Pinsel"): [Schlüssel, Beschriftung].
+ * Was die Pipette überträgt (Dialog "Kopieren"): [Schlüssel, Beschriftung].
  * @type {[string, string][]}
  */
 export const BRUSH_KINDS = [['chords', 'Akkorde'], ['stroke', 'Anschlag'], ['notes', 'Notenwerte und Töne'],
     ['text', 'Text über dem Schlag'], ['syllable', 'Liedtext-Silbe']];
 
 /**
- * Was der Pinsel je Art im Ziel ändert (Dialog "Kopieren", Tooltip der Checkbox).
+ * Was die Pipette je Art im Ziel ändert (Dialog "Kopieren", Tooltip der Checkbox).
  * @type {Object<string, string>}
  */
 export const BRUSH_HINTS = {
@@ -591,7 +584,7 @@ export function barsAndRest(score, from, to) {
 }
 
 /**
- * Eigenschaften eines Schlags für den Pinsel; nur die gewählten Arten sind gesetzt.
+ * Eigenschaften eines Schlags für die Pipette; nur die gewählten Arten sind gesetzt.
  * @typedef {Object} BrushBeat
  * @property {number} offset Stelle in Ticks ab dem ersten kopierten Schlag
  * @property {number} ticks Dauer
@@ -603,13 +596,13 @@ export function barsAndRest(score, from, to) {
  */
 
 /**
- * Was der Pinsel kopiert hat (Alt+C) und wie lang es ist (Ticks), gilt für alle Songs, solange die Seite offen ist.
+ * Was die Pipette kopiert hat (Alt+C) und wie lang es ist (Ticks), gilt für alle Songs, solange die Seite offen ist.
  * @type {?{kinds: string[], beats: BrushBeat[], ticks: number}}
  */
 export let brush = null;
 
 /**
- * Fehler, mit dem der Pinsel das Übertragen abbricht (applyBrush() nimmt die Änderung zurück und zeigt die Meldung).
+ * Fehler, mit dem die Pipette das Übertragen abbricht (applyBrush() nimmt die Änderung zurück und zeigt die Meldung).
  * @param {string} message Meldung für den Benutzer
  * @returns {Error}
  */
@@ -617,7 +610,7 @@ function brushConflict(message) {
     return Object.assign(new Error(message), {brushConflict: true});
 }
 
-/** Im Dialog "Pinsel" zuletzt gewählte Arten (anfangs alle). */
+/** Im Dialog "Kopieren" zuletzt gewählte Arten (anfangs alle). */
 let brushKinds = BRUSH_KINDS.map(([key]) => key);
 
 /**
@@ -753,6 +746,8 @@ const EFFECTS = [
         [svgIcon('hammer'), 'Hammer-on / Pull-off (H)', 'hammer'],
         [svgIcon('slide'), 'Slide (S)', 'slide'],
         [svgIcon('bend'), 'Bend (B): ½, full, 1½, aus', 'bend'],
+        [svgIcon('bendRelease'), 'Pre-Bend & Release (Umschalt+B): gezogen anschlagen, dann loslassen; ½, full, 1½, aus',
+            'bendRelease'],
         [svgIcon('vibrato'), 'Vibrato (V)', 'vibrato'],
         [svgIcon('ghost'), 'Ghost-Note (O); mit Auswahl an allen ausgewählten Schlägen', 'ghost'],
         [svgIcon('dead'), 'Dead-Note (X); mit Auswahl an allen ausgewählten Schlägen', 'dead'],
@@ -1104,6 +1099,7 @@ export class NoteEditor {
     setSheet(json) {
         this.sheet = normalizeSheet(JSON.parse(json));
         this.player.setBarsPerRow(this.sheet.barsPerRow, false);
+        this.renderLyricsView();
     }
 
     /**
@@ -1123,6 +1119,8 @@ export class NoteEditor {
         this.player.setBarsPerRow(this.sheet.barsPerRow);
         this.updateState();
         this.leadsheetTab.render();
+        // Die Vorschau im Liedtext-Editor setzt ihre Taktzeilen nach den Takten pro Zeile.
+        this.renderLyricsView();
     }
 
     /**
@@ -1175,11 +1173,6 @@ export class NoteEditor {
             if (e.detail) target.closest('button')?.blur();
         };
         for (const part of this.parts) part.addEventListener('click', this.onClick);
-        // Ein Klick außerhalb schließt die Menüs der Leiste.
-        this.onPointerDown = e => {
-            if (!/** @type {HTMLElement} */ (e.target).closest?.('.etool-menu')) this.toggleMenu(null);
-        };
-        document.addEventListener('pointerdown', this.onPointerDown);
         this.onKey = e => this.handleKey(e);
         document.addEventListener('keydown', this.onKey);
         // Abspielen beginnt am Cursor. Nach jeder Änderung zeichnet alphaTab neu und stellt die Position an den Anfang;
@@ -1300,7 +1293,7 @@ export class NoteEditor {
                 ${todoButton(svgIcon('timing'), 'Metrum umschreiben: Notenwerte, Tempo, Taktart und Takte umrechnen', '', 'timing')}
             </div>
             <div class="egroup egroup-song">
-                <label class="etool-field"><span>Tonart</span>${select(KEY_NAMES, 'data-song="key" title="Tonart des ganzen Songs"')}</label>
+                <label class="etool-field"><span>Tonart</span>${select(KEY_NAMES, 'data-song="key" title="Tonart des Songs"')}</label>
                 <span class="etool-keyhint" data-key-hint hidden>!</span>
                 ${todoButton(svgIcon('transpose'), 'Transponieren: Halbtöne, Capo und Tuning ändern', '', 'transpose')}
                 <span class="etool-info" data-song-info></span>
@@ -1311,17 +1304,6 @@ export class NoteEditor {
                     <input type="number" min="1" max="${BARS_PER_ROW_MAX}" placeholder="auto" data-per-row aria-label="Takte pro Zeile">
                 </label>
                 ${todoButton(svgIcon('leadsheet'), 'Leadsheet-Editor: Patterns, Tab-Stellen, Links und Vorschau des Blatts', '', 'leadsheet')}
-            </div>
-            <div class="egroup">
-                <div class="etool-menu">
-                    <button type="button" class="ebtn" data-action="cleanMenu" aria-haspopup="true" aria-expanded="false" title="Bereinigen" aria-label="Bereinigen">${svgIcon('clean')}</button>
-                    <div class="speed-pop view-pop etool-pop" data-pop="clean" hidden>
-                        <button type="button" data-cmd="tidyChords" title="Überflüssige Akkorde entfernen; fehlende am Abschnittsanfang setzen">Akkorde bereinigen</button>
-                        <button type="button" data-cmd="checkChordNotes" title="Prüft, ob die Noten der Akkordspur zu ihren Akkorden passen">Griffe prüfen</button>
-                        <button type="button" data-cmd="checkDurations" title="Zeigt Takte, deren Notenwerte nicht ins Raster aus Achteln und 16teln passen, außerhalb der Melodie auch 16tel">Notenwerte prüfen</button>
-                        <button type="button" data-cmd="compareSections" title="Zwei Abschnitte nebeneinander, Unterschiede markiert; eine Fassung für beide übernehmen">Abschnitte vergleichen</button>
-                    </div>
-                </div>
             </div>
             <div class="egroup edit-end">
                 <label class="etool-field" title="Springe zu Takt (Alt+G)"><span>Gehe zu</span>
@@ -1334,7 +1316,7 @@ export class NoteEditor {
     }
 
     /**
-     * Reihe "Einfügen, löschen" im linken Panel (unter "Effekt"): Schläge und Takte einfügen bzw. löschen, Pinsel. Mit
+     * Reihe "Einfügen, löschen" im linken Panel (unter "Effekt"): Schläge und Takte einfügen bzw. löschen, Pipette. Mit
      * Alt fügen die Knöpfe rechts neben dem Cursor ein (ALT_COMMANDS).
      * @returns {string} HTML
      */
@@ -1350,7 +1332,7 @@ export class NoteEditor {
                     'Takt links neben dem Cursor einfügen (Strg+Einfg); mit Alt rechts daneben (Strg+Alt+Einfg)', '',
                     'insertBar')}
                 ${todoButton(svgIcon('deleteBar'), 'Takt löschen (Strg+Entf)', '', 'deleteBar')}
-                ${todoButton(svgIcon('paintBrush'), 'Aktuelle Auswahl kopieren (Alt+C)', '', 'brush')}
+                ${todoButton(svgIcon('pipette'), 'Aktuelle Auswahl kopieren (Alt+C)', '', 'brush')}
                 ${todoButton(svgIcon('paintRoller'), 'Kopierte Auswahl übertragen (Alt+V)', '', 'brushApply')}
             </div>
         `;
@@ -1428,8 +1410,8 @@ export class NoteEditor {
       <div class="edit-panel-body elyrics">
         <div class="elyrics-edit">
           <div class="elyrics-tools ebtn-group">
-            ${todoButton(svgIcon('chordFile'), 'Chord-Datei importieren (ChordPro oder Akkord-über-Text, ersetzt den Liedtext)',
-            '', 'chordFile')}${todoButton(svgIcon('syllableCheck'),
+            ${todoButton(svgIcon('chordText'), 'Liedtext mit Akkorden einfügen (ChordPro oder Akkord über Text, ersetzt den Liedtext)',
+            '', 'chordText')}${todoButton(svgIcon('syllableCheck'),
             'Silben prüfen: zum nächsten Wort, das anders getrennt wird', '', 'lyricsCheckSyllables')}${
             todoButton(svgIcon('spellCheck'), 'Rechtschreibung prüfen: zum nächsten Wort, das nicht im Wörterbuch steht',
                 '', 'lyricsCheckSpelling')}${todoButton(svgIcon('restCheck'),
@@ -1586,8 +1568,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
      * @returns {void}
      */
     handleClick(target, alt = false) {
-        // Ein Eintrag in einem Menü der Leiste schließt es (der Befehl läuft weiter unten).
-        if (target.closest('[data-pop]')) this.toggleMenu(null);
         const el =/** @type {?HTMLElement} */ (target.closest('[data-action], [data-collapse], '
             + '[data-duration], [data-cmd], [data-todo], [data-ls-action], '
             + '[data-show-track], [data-track-audible], [data-clear-section]'));
@@ -1602,8 +1582,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             this.leadsheetTab.action(el);
         } else if (el.dataset.cmd) {
             this.run((alt && ALT_COMMANDS[el.dataset.cmd]) || el.dataset.cmd, el);
-        } else if (el.dataset.action === 'cleanMenu') {
-            this.toggleMenu('clean');
         } else if (el.dataset.action === 'done') {
             this.finish();
         } else if (el.dataset.action === 'tempoHint') {
@@ -1743,7 +1721,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             case 's':
                 return shift ? null : 'slide';
             case 'b':
-                return shift ? null : 'bend';
+                return shift ? 'bendRelease' : 'bend';
             case 'v':
                 return shift ? null : 'vibrato';
             case 'x':
@@ -1798,10 +1776,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         /** @type {Object<string, function(): void>} */
         const commands = {
             save: () => this.askSave(),
-            tidyChords: () => this.tidyChords(),
-            checkChordNotes: () => void this.checkChordNotes(),
-            checkDurations: () => void this.checkDurations(),
-            compareSections: () => this.leadsheetTab.compareDialog(),
             undo: () => this.undo(this.undoStack, this.redoStack),
             redo: () => this.undo(this.redoStack, this.undoStack),
             shorter: () => this.changeBeats(beat => edit.stepDuration(beat, 1)),
@@ -1866,6 +1840,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 {pos: {beat: 0}, label: `Takt ${this.pos.bar + 1} gelöscht`}),
             lastBar: () => this.moveTo({bar: this.score.masterBars.length - 1, beat: 0}),
             bend: () => this.change(beat => edit.cycleBend(at, note(beat))),
+            bendRelease: () => this.change(beat => edit.cycleBend(at, note(beat), true)),
             stringUp: () => this.moveNoteString(string, string + 1),
             stringDown: () => this.moveNoteString(string, string - 1),
             selectBeatLeft: () => this.extendBeatSelection(-1),
@@ -1917,20 +1892,13 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 this.toast(`Kopie „${trackName(this.score.tracks[index + 1])}“ angelegt, ohne Akkorde und Text.`);
             },
             trackRhythm: () => void loadDialog('rhythm').then(m => new m.RhythmDialog(this, Number(el.dataset.track)).open()),
+            trackPicking: () => void loadDialog('rhythm')
+                .then(m => new m.RhythmDialog(this, Number(el.dataset.track), 'picking').open()),
             trackMelody: () => this.openMelodyDialog(Number(el.dataset.track)),
             lyricsCheckSyllables: () => void this.checkLyrics('syllables'),
             lyricsCheckSpelling: () => void this.checkLyrics('spelling'),
             lyricsCheckRests: () => void this.checkLyrics('rests'),
-            chordFile: () => void loadDialog('uploads').then(m => m.openUploads(this.player.slug, {
-                title: 'ChordPro- oder Textdatei',
-                extensions: m.CHORD_EXTENSIONS,
-                onPick: file => void this.insertChordFileText(file),
-            })),
-            trackImport: () => void loadDialog('uploads').then(m => m.openUploads(this.player.slug, {
-                title: 'Guitar-Pro-Datei',
-                extensions: m.GP_EXTENSIONS,
-                onPick: file => void this.importTrackFile(file),
-            })),
+            chordText: () => void loadDialog('chordtext').then(m => m.openChordText(this)),
         };
         if (commands[name]) commands[name]();
         else this.toast(`Unbekannter Befehl: ${name}`);
@@ -2179,7 +2147,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
 
     /**
      * Kopiert die ausgewählten Takte (ohne Auswahl den Takt am Cursor) in die Zwischenablage; beim Ausschneiden werden
-     * sie danach geleert (Ganztaktpausen).
+     * sie danach geleert (Pausen über den ganzen Takt, clearBar()).
      * @param {boolean} cut ausschneiden
      * @returns {void}
      */
@@ -2197,7 +2165,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Schläge für den Pinsel: die ausgewählten Schläge, sonst die der ausgewählten Takte, sonst der am Cursor.
+     * Schläge für die Pipette: die ausgewählten Schläge, sonst die der ausgewählten Takte, sonst der am Cursor.
      * @returns {Beat[]}
      */
     brushBeats() {
@@ -2220,7 +2188,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Kopiert die gewählten Eigenschaften der Schläge am Cursor bzw. in der Auswahl für den Pinsel, je Schlag mit
+     * Kopiert die gewählten Eigenschaften der Schläge am Cursor bzw. in der Auswahl für die Pipette, je Schlag mit
      * Stelle und Dauer.
      * @param {string[]} kinds Arten aus BRUSH_KINDS
      * @returns {void}
@@ -2247,11 +2215,11 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         brush = {kinds, beats: data, ticks: last.offset + last.ticks};
         this.updateState();
         const labels = BRUSH_KINDS.filter(([key]) => kinds.includes(key)).map(([, label]) => label).join(', ');
-        this.toast(`Pinsel: ${quarters(brush.ticks)} kopiert (${labels}). Übertragen mit Alt+V.`);
+        this.toast(`Pipette: ${quarters(brush.ticks)} kopiert (${labels}). Übertragen mit Alt+V.`);
     }
 
     /**
-     * Zielbereich für den Pinsel: die Auswahl (gleich lang wie das Kopierte) bzw. ab dem Cursor so lang wie das
+     * Zielbereich für die Pipette: die Auswahl (gleich lang wie das Kopierte) bzw. ab dem Cursor so lang wie das
      * Kopierte. Mit Notenwerten muss er an einer Schlaggrenze enden, und kein Schlag darf über einen Taktstrich gehen.
      * @returns {{track: number, from: number, to: number}|string} Spur und Ticks ab Songanfang; sonst der Hinweis,
      *   warum es nicht geht
@@ -2285,7 +2253,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Überträgt, was der Pinsel kopiert hat, in den Zielbereich (brushRange(); ein Schritt für "Rückgängig"). Nur die
+     * Überträgt, was die Pipette kopiert hat, in den Zielbereich (brushRange(); ein Schritt für "Rückgängig"). Nur die
      * kopierten Arten ändern sich, alles andere bleibt. Mit Notenwerten ersetzen die kopierten Schläge die dort; sonst
      * kommen Anschlag und Text an die Schläge, die an derselben Stelle beginnen, Akkorde und Silben an die Stelle
      * selbst (in der Akkord- bzw. Textspur). Geht etwas nicht (kein Schlag für einen kopierten Anschlag oder Text, eine
@@ -2335,7 +2303,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                         if (target && kind === 'lyrics') this.setSyllableOn(target, value);
                     }
                 });
-            }, {label: `Pinsel ab Takt ${masterBarAt(this.score, range.from).index + 1} übertragen`});
+            }, {label: `Pipette ab Takt ${masterBarAt(this.score, range.from).index + 1} übertragen`});
         } catch (e) {
             // Das Modell ist halb geändert: zurück auf den Stand davor.
             this.setTex(this.tex);
@@ -2343,11 +2311,11 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             this.toast(e.message);
             return;
         }
-        this.toast(`Pinsel: ${quarters(brush.ticks)} übertragen.`);
+        this.toast(`Pipette: ${quarters(brush.ticks)} übertragen.`);
     }
 
     /**
-     * Was an einem Schlag steht, das der Pinsel nicht kopiert hat und daher behalten muss.
+     * Was an einem Schlag steht, das die Pipette nicht kopiert hat und daher behalten muss.
      * @param {Beat} beat Schlag im Zielbereich
      * @returns {string} z. B. 'der Akkord „G“', leer ohne
      */
@@ -2368,7 +2336,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Ersetzt die Schläge im Zielbereich durch die kopierten (Pinsel mit Notenwerten), Takt für Takt. Nicht kopierte
+     * Ersetzt die Schläge im Zielbereich durch die kopierten (Pipette mit Notenwerten), Takt für Takt. Nicht kopierte
      * Angaben (Akkord, Silben, Text, Anschlag) bleiben am neuen Schlag derselben Stelle; beginnt dort keiner, bricht es
      * ab (brushConflict()). Automationen
      * (z. B. Instrumentwechsel) und Dynamik der ersetzten Schläge bleiben am neuen Schlag, der an ihrer Stelle klingt.
@@ -2608,20 +2576,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Schaltet ein Menü der Leiste um ("clean": Bereinigen; klappt unter dem Knopf auf); die anderen schließen.
-     * @param {?string} name data-pop des Menüs; null schließt alle
-     * @returns {void}
-     */
-    toggleMenu(name) {
-        const pops = this.part('edit-toolbar')?.querySelectorAll('[data-pop]') ?? [];
-        for (const pop of /** @type {NodeListOf<HTMLElement>} */ (pops)) {
-            const show = pop.dataset.pop === name && pop.hidden;
-            pop.hidden = !show;
-            pop.previousElementSibling.setAttribute('aria-expanded', String(show));
-        }
-    }
-
-    /**
      * Öffnet die Liste der Abschnitte in der Abspielleiste per Tastenkürzel (bzw. schließt sie, wenn sie offen ist) und
      * setzt den Fokus auf den markierten oder ersten Eintrag, damit die Pfeiltasten darin wandern.
      * @returns {void}
@@ -2647,7 +2601,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const last = items.length - 1;
         const next = {ArrowDown: at < last ? at + 1 : 0, ArrowUp: at > 0 ? at - 1 : last, Home: 0, End: last}[key];
         if (key === 'Escape') {
-            this.toggleMenu(null);
             this.player.toggleSectionMenu(false);
             (/** @type {HTMLElement} */ (pop.previousElementSibling)).focus();
         } else if (next !== undefined) {
@@ -2668,49 +2621,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const target = direction > 0 ? starts.find(i => i > bar)
             : starts.findLast(i => i < bar || (i === bar && beat > 0));
         if (target !== undefined) this.moveTo({bar: target, beat: 0});
-    }
-
-    /**
-     * Menü "Bereinigen", Eintrag "Akkorde": doppelte Akkorde entfernen und an jeden Abschnittsanfang den klingenden
-     * setzen (chordCleanup() in notation.js; neue Akkorde in die Akkordspur). Ein Schritt für "Rückgängig"; gibt es
-     * nichts zu tun, bleibt alles, wie es war.
-     * @returns {void}
-     */
-    tidyChords() {
-        const plan = edit.chordCleanup(this.score);
-        if (!plan.repeated.length && !plan.missing.length) {
-            this.toast('Akkorde sind schon bereinigt.');
-            return;
-        }
-        this.change(() => {
-            const {repeated, missing} = edit.chordCleanup(this.score);
-            for (const beat of repeated) beat.chordId = null;
-            const staff = this.score.tracks[this.contentTrack('chords')]?.staves[0];
-            for (const {bar, name} of missing) {
-                const beat = staff?.bars[bar]?.voices[0]?.beats[0];
-                if (beat) this.setChordName(beat, name);
-            }
-        }, {label: 'Akkorde bereinigt'});
-        const parts = [];
-        if (plan.repeated.length) parts.push(`${plan.repeated.length} doppelte entfernt`);
-        if (plan.missing.length) parts.push(`${plan.missing.length} am Abschnittsanfang gesetzt`);
-        this.toast(`Akkorde: ${parts.join(', ')}.`);
-    }
-
-    /**
-     * Siehe checkChordNotes() in dialogs/gripcheck.js.
-     * @returns {Promise<void>}
-     */
-    async checkChordNotes() {
-        return (await loadDialog('gripcheck')).checkChordNotes(this);
-    }
-
-    /**
-     * Siehe checkDurations() in dialogs/durationcheck.js.
-     * @returns {Promise<void>}
-     */
-    async checkDurations() {
-        (await loadDialog('durationcheck')).checkDurations(this);
     }
 
     /**
@@ -2886,17 +2796,18 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Übernimmt Text und Akkorde einer Akkorddatei (readChordFile()) als Liedtext (ein vorhandener wird ersetzt). Hat die Datei Taktstriche
-     * oder passen ihre Akkorde zu den Noten, liegen die Silben daran (anchorLyrics()), sonst der Reihe nach. Akkorde
-     * kommen nur dorthin, wo noch keiner steht; unbekannte werden vereinfacht (simplifyChord()) oder, wenn auch das
-     * nicht geht, weggelassen und gemeldet.
-     * @param {File} file ChordPro- oder Textdatei
+     * Übernimmt Text und Akkorde im Format ChordPro oder "Akkord über Text" (readChordFile(), Dialog "Liedtext mit
+     * Akkorden einfügen") als Liedtext (ein vorhandener wird ersetzt). Hat der Text Taktstriche oder passen seine
+     * Akkorde zu den Noten, liegen die Silben daran (anchorLyrics()), sonst der Reihe nach. Akkorde kommen nur dorthin,
+     * wo noch keiner steht; unbekannte werden vereinfacht (simplifyChord()) oder, wenn auch das nicht geht, weggelassen
+     * und gemeldet.
+     * @param {string} content Text mit Akkorden
      * @returns {Promise<void>}
      */
-    async insertChordFileText(file) {
-        const {text, chords} = readChordFile(await file.text());
+    async insertChordText(content) {
+        const {text, chords} = readChordFile(content);
         if (!text.trim()) {
-            this.toast(`In ${file.name} wurde kein Text gefunden.`);
+            this.toast('Im eingefügten Text wurde kein Liedtext gefunden.');
             return;
         }
         const area = /** @type {HTMLTextAreaElement} */ (this.part('edit-right').querySelector('[data-lyrics]'));
@@ -2969,23 +2880,22 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 sounding.splice(sounding.filter(e => e.tick <= at).length, 0, {tick: at, name: simple});
             }
             normalizeChords(this.alphaTab, this.score, chordCatalog);
-        }, {label: 'Akkorde aus Chord-Datei übernommen'});
+        }, {label: 'Liedtext mit Akkorden eingefügt'});
         this.fillLyrics();
-        this.chordFileReport(file.name, text, applied, result, named.length);
+        this.chordTextReport(text, applied, result, named.length);
     }
 
     /**
-     * Meldung nach "Chord-Datei importieren": oben, was geschehen ist, darunter je Zeile, was nicht aufging (Silben
+     * Meldung nach "Liedtext mit Akkorden einfügen": oben, was geschehen ist, darunter je Zeile, was nicht aufging (Silben
      * ohne Schlag mit Takt, fehlende Abschnitte, Akkorde, die nicht zu den Noten passen oder unbekannt sind). Gibt es
      * so etwas, ist es eine Warnung, die stehen bleibt, bis man sie schließt.
-     * @param {string} name Dateiname
      * @param {string} text eingefügter Liedtext
      * @param {NonNullable<ReturnType<NoteEditor['applyLyrics']>>} applied Ergebnis von applyLyrics()
      * @param {{placed: number, lost: number, simplified: string[], unknown: string[]}} chords gesetzte Akkorde
      * @param {number} count Akkorde in der Datei
      * @returns {void}
      */
-    chordFileReport(name, text, applied, chords, count) {
+    chordTextReport(text, applied, chords, count) {
         const {anchors, result} = applied;
         const blocks = edit.splitLyricsBlocks(text);
         const nameOf = i => blocks[i].text.match(/^\s*\[([^\]]*)]/)?.[1] ?? 'Anfang';
@@ -3015,7 +2925,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             problems.push(`${chords.lost} ${chords.lost === 1 ? 'Akkord' : 'Akkorde'} ohne Schlag nicht gesetzt`);
         }
         if (chords.unknown.length) problems.push(`Unbekannte Akkorde nicht übernommen: ${chords.unknown.join(', ')}`);
-        const lines = [`${name}: Text eingefügt${chords.placed ? `, ${chords.placed} von ${count} Akkorden ergänzt` : ''}.`,
+        const lines = [`Text eingefügt${chords.placed ? `, ${chords.placed} von ${count} Akkorden ergänzt` : ''}.`,
             ...problems.map(p => `• ${p}.`)];
         if (chords.simplified.length) lines.push(`Ersetzt: ${chords.simplified.join(', ')}.`);
         if (!/\S-\S/.test(text)) lines.push('Mehrsilbige Wörter noch mit Bindestrich trennen (Lie-der-buch).');
@@ -3180,15 +3090,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         }
         if (problems.length) this.toast(`Melodie abgeleitet.${moved}\n• ${problems.join('\n• ')}`, {warn: true});
         else this.toast(`Melodie erfolgreich abgeleitet.${moved}`);
-    }
-
-    /**
-     * Siehe importTrackFile() in dialogs/trackimport.js.
-     * @param {File} file gewählte Datei
-     * @returns {Promise<void>}
-     */
-    async importTrackFile(file) {
-        return (await loadDialog('trackimport')).importTrackFile(this, file);
     }
 
     /**
@@ -3828,7 +3729,8 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const {NoteAccidentalMode: Accidental, PickStroke, BrushType, VibratoType, SlideOutType} = this.alphaTab.model;
         pressed('hammer', !!note?.isHammerPullOrigin);
         pressed('slide', !!note && note.slideOutType !== SlideOutType.None);
-        pressed('bend', !!note?.hasBend);
+        pressed('bend', !!note?.hasBend && note.bendType !== this.alphaTab.model.BendType.PrebendRelease);
+        pressed('bendRelease', !!note?.hasBend && note.bendType === this.alphaTab.model.BendType.PrebendRelease);
         pressed('vibrato', !!note && note.vibrato !== VibratoType.None);
         pressed('ghost', !!note?.isGhost);
         pressed('dead', !!note?.isDead);
@@ -4057,7 +3959,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         clearTimeout(this.toastTimer);
         clearTimeout(this.lyricsTimer);
         document.removeEventListener('keydown', this.onKey);
-        document.removeEventListener('pointerdown', this.onPointerDown);
         this.player.el.play.removeEventListener('click', this.onPlay, true);
         this.offStopped?.();
         this.player.el.loop.removeAttribute('title');
@@ -4216,12 +4117,13 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const bar = staff.bars[0];
         const minor = bar.keySignatureType === this.alphaTab.model.KeySignatureType.Minor;
         this.fillField(toolbar, '[data-song="key"]', keyName(bar.keySignature, minor));
-        // Erkennt die App aus Akkorden und Tönen eine andere Tonart, steht ein "!" daneben (nur ein Hinweis: Die
-        // notierte muss nicht zu allen Akkorden passen, z. B. Blues, modale Songs, entlehnte Akkorde).
-        const detected = detectKeySignature(score);
+        // Erkennt die App sicher eine andere Tonart (auch Dur statt Moll) und ist die eingetragene nicht vertretbar,
+        // steht ein "!" daneben (analyzeKey() in chords.js).
+        const {current, suggested, certain} = analyzeKey(score);
         const hint = /** @type {HTMLElement} */ (toolbar.querySelector('[data-key-hint]'));
-        hint.hidden = !detected;
-        hint.title = detected ? `Erkannte Tonart: ${keyName(detected.keySignature, detected.minor)}` : '';
+        hint.hidden = !certain || !suggested || suggested.keySignature === current.keySignature
+            && suggested.minor === current.minor;
+        hint.title = hint.hidden ? '' : `Erkannte Tonart: ${keyName(suggested.keySignature, suggested.minor)}`;
         // Shuffle: Achtel-Triolen-Feeling im ganzen Song. Der Knopf zeigt den Zustand und schaltet um; eine andere Art
         // (löst der Import, siehe conflicts.js) gilt als aus.
         const shuffle = score.masterBars[0].tripletFeel === this.alphaTab.model.TripletFeel.Triplet8th;
@@ -4815,7 +4717,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const view = /** @type {?HTMLElement} */ (panel?.querySelector('[data-lyrics-view]'));
         if (!view || !this.score || panel.classList.contains('collapsed')) return;
         const top = view.scrollTop;
-        view.innerHTML = renderTextView(buildTextModel(this.score));
+        view.innerHTML = renderTextView(buildTextModel(this.score, this.sheet?.barsPerRow));
         view.scrollTop = top;
         const area = panel.querySelector('[data-lyrics]');
         // Es gilt der Cursor, der gerade bedient wird: im Feld oder in den Noten.
