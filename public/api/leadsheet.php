@@ -30,10 +30,16 @@ const LEADSHEET_MAX_ITEMS = 50;
 const LEADSHEET_MAX_BAR = 4999;
 
 /**
- * Höchstzahl der Takte pro Zeile (wie BARS_PER_ROW_MAX in js/pages/editor.js).
+ * Höchstzahl der Takte pro Zeile (wie BARS_PER_ROW_MAX in js/lib/sheetmodel.js).
  * @var int
  */
 const LEADSHEET_BARS_PER_ROW_MAX = 12;
+
+/**
+ * Höchstzahl der Takte ohne Text pro Zeile auf dem Leadsheet (wie TEXT_BARS_PER_ROW_MAX in js/lib/sheetmodel.js).
+ * @var int
+ */
+const LEADSHEET_TEXT_BARS_PER_ROW_MAX = 32;
 
 /**
  * Kürzt einen Freitext und prüft seine Länge.
@@ -130,9 +136,16 @@ function validate_leadsheet(array $data): array
         if (!is_int($from) || !is_int($to) || $from < 0 || $to < $from || $to > LEADSHEET_MAX_BAR) {
             json_error(400, 'Tab ' . ($k + 1) . ': from/to ungültig');
         }
+        // Eigene Takte pro Zeile der Tab: fehlt oder 0 heißt wie im Song (barsPerRow).
+        $perRow = $tab['barsPerRow'] ?? 0;
+        if (!is_int($perRow) || $perRow < 0 || $perRow > LEADSHEET_BARS_PER_ROW_MAX) {
+            json_error(400, 'Tab ' . ($k + 1) . ': barsPerRow muss eine ganze Zahl von 0 bis '
+                . LEADSHEET_BARS_PER_ROW_MAX . ' sein');
+        }
         $cleanTabs[] = ['from' => $from, 'to' => $to, 'track' => leadsheet_text($tab['track'] ?? '', 'Tab ' . ($k + 1) . ': track'), 'label' => leadsheet_text($tab['label'] ?? '', 'Tab ' . ($k + 1) . ': label'),]
             + (trim((string)($tab['subtitle'] ?? '')) !== ''
-                ? ['subtitle' => leadsheet_text($tab['subtitle'], 'Tab ' . ($k + 1) . ': subtitle')] : []);
+                ? ['subtitle' => leadsheet_text($tab['subtitle'], 'Tab ' . ($k + 1) . ': subtitle')] : [])
+            + ($perRow ? ['barsPerRow' => $perRow] : []);
     }
     usort($cleanTabs, fn($a, $b) => [$a['from'], $a['to']] <=> [$b['from'], $b['to']]);
 
@@ -215,8 +228,13 @@ function validate_leadsheet(array $data): array
     if (!is_int($barsPerRow) || $barsPerRow < 0 || $barsPerRow > LEADSHEET_BARS_PER_ROW_MAX) {
         json_error(400, 'barsPerRow muss eine ganze Zahl von 0 bis ' . LEADSHEET_BARS_PER_ROW_MAX . ' sein');
     }
+    // Takte ohne Text pro Zeile im Liedtext des Leadsheets: fehlt oder 0 heißt wie barsPerRow.
+    $textBarsPerRow = $data['textBarsPerRow'] ?? 0;
+    if (!is_int($textBarsPerRow) || $textBarsPerRow < 0 || $textBarsPerRow > LEADSHEET_TEXT_BARS_PER_ROW_MAX) {
+        json_error(400, 'textBarsPerRow muss eine ganze Zahl von 0 bis ' . LEADSHEET_TEXT_BARS_PER_ROW_MAX . ' sein');
+    }
 
-    return ['patterns' => $cleanPatterns, 'tabs' => $cleanTabs, 'cuts' => $cleanCuts, 'chords' => $cleanChords, 'links' => $cleanLinks, 'instructions' => leadsheet_text($data['instructions'] ?? '', 'instructions', LEADSHEET_TEXT_MAX), 'image' => $cleanImage, 'sectionNotes' => (object)$cleanNotes, 'layout' => leadsheet_layout($data['layout'] ?? null), 'barsPerRow' => $barsPerRow,];
+    return ['patterns' => $cleanPatterns, 'tabs' => $cleanTabs, 'cuts' => $cleanCuts, 'chords' => $cleanChords, 'links' => $cleanLinks, 'instructions' => leadsheet_text($data['instructions'] ?? '', 'instructions', LEADSHEET_TEXT_MAX), 'image' => $cleanImage, 'sectionNotes' => (object)$cleanNotes, 'layout' => leadsheet_layout($data['layout'] ?? null), 'barsPerRow' => $barsPerRow, 'textBarsPerRow' => $textBarsPerRow,];
 }
 
 /**
@@ -264,7 +282,7 @@ try {
     switch ($method) {
         case 'GET':
             $data = isset($_GET['version']) ? score_history_leadsheet($slug, (string)$_GET['version']) : read_leadsheet($slug);
-            $result = ['patterns' => is_array($data['patterns'] ?? null) ? array_values($data['patterns']) : [], 'tabs' => is_array($data['tabs'] ?? null) ? array_values($data['tabs']) : [], 'cuts' => is_array($data['cuts'] ?? null) ? array_values($data['cuts']) : [], 'chords' => (object)(is_array($data['chords'] ?? null) ? $data['chords'] : []), 'links' => is_array($data['links'] ?? null) ? array_values($data['links']) : [], 'instructions' => is_string($data['instructions'] ?? null) ? $data['instructions'] : '', 'image' => is_array($data['image'] ?? null) ? $data['image'] : null, 'sectionNotes' => (object)(is_array($data['sectionNotes'] ?? null) ? $data['sectionNotes'] : []), 'layout' => array_merge(LEADSHEET_LAYOUT, array_intersect_key(is_array($data['layout'] ?? null) ? $data['layout'] : [], LEADSHEET_LAYOUT)), 'barsPerRow' => is_int($data['barsPerRow'] ?? null) ? $data['barsPerRow'] : 0,];
+            $result = ['patterns' => is_array($data['patterns'] ?? null) ? array_values($data['patterns']) : [], 'tabs' => is_array($data['tabs'] ?? null) ? array_values($data['tabs']) : [], 'cuts' => is_array($data['cuts'] ?? null) ? array_values($data['cuts']) : [], 'chords' => (object)(is_array($data['chords'] ?? null) ? $data['chords'] : []), 'links' => is_array($data['links'] ?? null) ? array_values($data['links']) : [], 'instructions' => is_string($data['instructions'] ?? null) ? $data['instructions'] : '', 'image' => is_array($data['image'] ?? null) ? $data['image'] : null, 'sectionNotes' => (object)(is_array($data['sectionNotes'] ?? null) ? $data['sectionNotes'] : []), 'layout' => array_merge(LEADSHEET_LAYOUT, array_intersect_key(is_array($data['layout'] ?? null) ? $data['layout'] : [], LEADSHEET_LAYOUT)), 'barsPerRow' => is_int($data['barsPerRow'] ?? null) ? $data['barsPerRow'] : 0, 'textBarsPerRow' => is_int($data['textBarsPerRow'] ?? null) ? $data['textBarsPerRow'] : 0,];
             json_response(200, $result);
 
         case 'PUT':
@@ -285,9 +303,12 @@ try {
             if ($data['image'] === null) {
                 unset($data['image']);
             }
-            // Ebenso die Takte pro Zeile.
+            // Ebenso die Takte pro Zeile, auch die ohne Text.
             if (!$data['barsPerRow']) {
                 unset($data['barsPerRow']);
+            }
+            if (!$data['textBarsPerRow']) {
+                unset($data['textBarsPerRow']);
             }
             // Leere Listen und Texte gelten als keine Angaben.
             $empty = !array_filter($data, static fn($value) => $value !== [] && $value !== '');

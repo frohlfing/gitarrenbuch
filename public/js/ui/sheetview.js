@@ -6,7 +6,7 @@
 
 import qrcode from '../../vendor/qrcode/qrcode.mjs';
 import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
-import {VERSE_GROUPS, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
+import {VERSE_GROUPS, isNumbered, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
 import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, setRowBreaks, stringedStaves, trackName, writeScore} from '../lib/notation.js';
@@ -449,8 +449,8 @@ export function capoMismatch(score) {
 /**
  * Gleiche Abschnittsnamen nur einmal: Ein Abschnitt, dessen Name ohne Nummer einem früheren gleicht (sectionGroup():
  * "Chorus 2" wie "Chorus", "Refrain" wie "Chorus", ohne Rücksicht auf Groß- und Kleinschreibung), steht nur mit Namen
- * und "-/-" da, egal was in Noten und Text steht. Strophen ("Verse", "Strophe") bleiben immer stehen, ebenso
- * Abschnitte ohne Namen. Hinter "-/-" steht der Kommentar zum Abschnitt, wenn es einen gibt (Sheet.sectionNotes).
+ * und "-/-" da, egal was in Noten und Text steht. Durchnummerierte Strophen ("Verse 1", "Strophe 2") bleiben immer
+ * stehen (isNumbered()), ebenso Abschnitte ohne Namen; "Verse" ohne Nummer wird gekürzt wie die anderen. Hinter "-/-" steht der Kommentar zum Abschnitt, wenn es einen gibt (Sheet.sectionNotes).
  * Folgen gleiche Wiederholungen ohne Kommentar direkt aufeinander, stehen sie als eine Zeile da ("Chord -/- ×2").
  * @param {import('../lib/textmodel.js').TextSection[]} list Abschnitte aus buildTextModel()
  * @param {Object<string, string>} [notes] Kommentar je vollem Abschnittsnamen
@@ -466,7 +466,7 @@ export function collapseSections(list, notes = {}) {
     const skipped = [];
     const sections = list.map(s => {
         const key = sectionGroup(s.name);
-        if (!key || VERSE_GROUPS.test(key) || !s.lines.length) return {...s};
+        if (!key || (VERSE_GROUPS.test(key) && isNumbered(s.name)) || !s.lines.length) return {...s};
         const seen = written.get(key);
         if (!seen) {
             written.set(key, {name: s.name, count: 1});
@@ -665,7 +665,7 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
         + image + credit;
     const lyrics = !!lyricsTrack(score);
     const text = lyrics ? renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes,
-        head, sheet.barsPerRow) : {html: '', merged: []};
+        head, sheet.textBarsPerRow || sheet.barsPerRow) : {html: '', merged: []};
     // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
     // nicht alles.
     const date = `<div class="ls-date">${formatDate(new Date())}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
@@ -701,7 +701,10 @@ const SOLO_GROUPS = /^(solo|instrumental|interlude)/;
 /** Abstand zwischen den Teilen des Blatts (--ls-gap in css/player.css) in em: üblich, knapp bei Platzmangel. */
 const GAP = {max: 1.4, tight: .6};
 
-/** Kleinste Breite des Bilds in % der Seite: Passt es auch so nicht, fällt es weg (fitTextPages()). */
+/**
+ * Bis zu dieser Breite in % der Seite wird das Bild verkleinert; passt es auch so nicht, fällt es weg
+ * (fitTextPages()). Ist es kleiner eingestellt, gilt seine Breite.
+ */
 const IMAGE_MIN_WIDTH = 20;
 
 /**
@@ -755,7 +758,6 @@ function imageRoom(image) {
  * @property {string[]} cut weggelassene Verse (gekürzte Fassung)
  * @property {number} [moved] so viele Teile sind von Seite 1 auf Seite 2 gerutscht (moveLastPiece())
  * @property {boolean} [image] das Bild ist weggefallen (kein Platz, auch nicht in der kleinsten Größe)
- * @property {number} [barRows] so viele Taktzeilen sind höchstens zu einer zusammengefasst (widenBarRows())
  */
 
 /**
@@ -763,18 +765,18 @@ function imageRoom(image) {
  * 1. Die Abstände zwischen den Teilen sind GAP.max; läuft Seite 1 über, GAP.tight.
  * 2. Nur bei zwei Seiten: Läuft Seite 1 weiter über, rutschen ihre letzten Teile auf Seite 2 vor den Text
  *    (moveLastPiece(): Taktfolgen, dann Patterns, je einzeln). Kopf, Anmerkung und Akkorde bleiben.
- * 3. Läuft die Seite mit dem Text über, stehen in Abschnitten ohne Text je 2, 3 … Taktzeilen in einer
- *    (widenBarRows()), also ein Vielfaches der Takte pro Zeile.
- * 4. Nur bei zwei Seiten: Läuft Seite 2 weiter über, entfällt dort die Überschrift "Text". Ist nichts gerutscht, rücken
- *    danach die ersten Abschnitte unten auf Seite 1, solange dort Platz ist; die Überschrift steht dann dort.
- * 5. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
+ * 3. Nur bei zwei Seiten: Läuft Seite 2 weiter über, entfällt dort die Überschrift "Text". Ist nichts gerutscht, rücken
+ *    danach die ersten Abschnitte unten auf Seite 1, solange dort Platz ist; die Überschrift steht dann dort. Ein
+ *    Abschnitt ohne Akkorde und Text (Intro aus dem Auftakt) rückt nur zusammen mit dem nächsten.
+ * 4. Die letzten Abschnitte stehen ohne Akkorde da, von hinten, solange ein gleichnamiger (sectionGroup()) sie noch
  *    zeigt.
- * 6. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
- * 7. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
- * 8. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
- *    IMAGE_MIN_WIDTH; passt es nirgends, fällt es weg.
- * 9. Der übrige Platz auf Seite 1 verteilt sich gleichmäßig auf die Überschriften dort und den unteren Rand; Text
- *    und eine Tabulatur, die auf Seite 2 weitergeht, enden bündig unten (spreadHeads()).
+ * 5. Abschnitte ohne Text fallen weg, von hinten: Solos und Wiederholungen davon ("Chord -/-").
+ * 6. Gekürzte Fassung: Verse fallen weg, von hinten (nie der erste); im Kopf steht dann "(Gekürzte Fassung)".
+ * 7. Das Bild füllt die Lücke auf Seite 1 (vor dem Text dort), sonst am Ende von Seite 2, kleiner bis
+ *    IMAGE_MIN_WIDTH (kleiner eingestellt: nicht verkleinert); passt es nirgends, fällt es weg.
+ * 8. Der übrige Platz auf Seite 1 verteilt sich gleichmäßig auf die Überschriften dort und den unteren Rand, je
+ *    Abstand höchstens SPREAD_MAX-mal so groß wie üblich; geht der letzte Teil auf Seite 2 weiter (Text, Tabulatur,
+ *    Patterns), endet er bündig unten (spreadHeads()).
  * Erst aufrufen, wenn die Tabs gezeichnet sind (fillSheetTabs()), denn sie bestimmen, wie viel Platz auf Seite 1 ist.
  * @param {HTMLElement} view Behälter mit den gesetzten Seiten
  * @param {SheetLayout} layout Layout aus den Angaben
@@ -790,7 +792,7 @@ export function fitTextPages(view, layout) {
     const text = own?.querySelector('.ls-text');
     const fits = page => page.scrollHeight <= pageHeight(page) * FIT_SLACK;
     const setGap = value => first.style.setProperty('--ls-gap', `${value}em`);
-    // Das Bild kommt erst zum Schluss dazu (8.).
+    // Das Bild kommt erst zum Schluss dazu (7.).
     const image = /** @type {?HTMLElement} */ (view.querySelector('.ls-image'));
     image?.remove();
 
@@ -820,33 +822,42 @@ export function fitTextPages(view, layout) {
     block.className = `ls-text-first${layout.columns ? ' ls-cols2' : ''}`;
     block.innerHTML = `${TEXT_HEAD}<div class="ls-text"></div>`;
     const upper = /** @type {HTMLElement} */ (block.querySelector('.ls-text'));
-    // 3. Taktzeilen zusammenfassen.
-    if (text && !fits(own)) {
-        const factor = widenBarRows(text, () => fits(own));
-        if (factor > 1) result.barRows = factor;
-    }
-    // 4. Überschrift auf Seite 2 nur, solange der Text Platz hat.
+    // 3. Überschrift auf Seite 2 nur, solange der Text Platz hat.
     const head = layout.twoPages ? own?.querySelector(':scope > .ls-text-wrap > h3.ls-text-head') : null;
     if (text && head && !fits(own)) head.remove();
     if (text && !fits(own)) {
         // Seite 1 auffüllen.
         const sectionsOf = box => /** @type {HTMLElement[]} */ ([...box.querySelectorAll(':scope > .tv-section')]);
+        /** @type {(el: HTMLElement) => boolean} ob ein Abschnitt Akkorde zeigt (ohne Taktstriche, eigene Elemente) */
+        const named = el => [...el.querySelectorAll('.tv-chord')].some(c => [...c.childNodes]
+            .some(n => n.nodeType === Node.TEXT_NODE && !!n.textContent?.trim()));
+        /** @type {(el: HTMLElement) => boolean} ob ein Abschnitt Akkorde oder Text zeigt */
+        const filled = el => named(el) || [...el.querySelectorAll('.tv-syl')].some(syl => !!syl.textContent?.trim());
+        /**
+         * Die ersten Abschnitte des Texts bis einschließlich des ersten mit Akkorden oder Text: Einer ohne beides
+         * (z. B. ein Intro, das nur aus dem Auftakt besteht) rückt nie allein auf Seite 1.
+         * @returns {HTMLElement[]} leer, wenn keiner mehr Akkorde oder Text zeigt
+         */
+        const leading = () => {
+            const list = sectionsOf(text);
+            const end = list.findIndex(filled);
+            return end < 0 ? [] : list.slice(0, end + 1);
+        };
         if (layout.twoPages && !result.moved) {
             first.append(block);
-            for (let next = sectionsOf(text)[0]; next && !fits(own); next = sectionsOf(text)[0]) {
-                upper.append(next);
+            for (let unit = leading(); unit.length && !fits(own); unit = leading()) {
+                upper.append(...unit);
                 if (!fits(first)) {
-                    text.prepend(next);
+                    text.prepend(...unit);
                     break;
                 }
             }
         }
         const all = () => [...sectionsOf(upper), ...sectionsOf(text)];
         const groupOf = el => sectionGroup(el.dataset.name ?? '');
-        const chorded = el => !el.classList.contains('ls-nochords')
-            && [...el.querySelectorAll('.tv-chord')].some(c => c.textContent.trim());
+        const chorded = el => !el.classList.contains('ls-nochords') && named(el);
 
-        // 5. Die letzten Abschnitte ohne Akkorde, solange ein gleichnamiger sie noch zeigt.
+        // 4. Die letzten Abschnitte ohne Akkorde, solange ein gleichnamiger sie noch zeigt.
         for (const el of all().reverse()) {
             if (fits(own)) break;
             if (!chorded(el) || !all().some(o => o !== el && groupOf(o) === groupOf(el) && chorded(o))) continue;
@@ -867,12 +878,12 @@ export function fitTextPages(view, layout) {
             }
         };
 
-        // 6. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
+        // 5. Abschnitte ohne Text von hinten: geschriebene ohne Silben, Solos und ihre Wiederholungen ("-/-").
         const wordless = new Set(all().filter(el => SOLO_GROUPS.test(groupOf(el)) || el.querySelector('.tv-line')
             && ![...el.querySelectorAll('.tv-syl')].some(syl => syl.textContent.trim())).map(groupOf));
         drop(all().filter(el => wordless.has(groupOf(el))).reverse(), result.skipped);
 
-        // 7. Gekürzte Fassung: Verse von hinten, nie der erste.
+        // 6. Gekürzte Fassung: Verse von hinten, nie der erste.
         drop(all().filter(el => VERSE_GROUPS.test(groupOf(el))).slice(1).reverse(), result.cut);
         if (result.cut.length) {
             for (const title of view.querySelectorAll('.ls-head h1')) {
@@ -880,11 +891,12 @@ export function fitTextPages(view, layout) {
             }
         }
 
-        // Was nicht mehr auf Seite 1 muss, zurück auf Seite 2.
-        for (let last = sectionsOf(upper).at(-1); last; last = sectionsOf(upper).at(-1)) {
-            text.prepend(last);
+        // Was nicht mehr auf Seite 1 muss, zurück auf Seite 2; bleibt dort keiner mit Akkorden oder Text, alle.
+        for (let rest = sectionsOf(upper); rest.length; rest = sectionsOf(upper)) {
+            const unit = rest.slice(0, -1).some(filled) ? rest.slice(-1) : rest;
+            text.prepend(...unit);
             if (!fits(own)) {
-                upper.append(last);
+                upper.append(...unit);
                 break;
             }
         }
@@ -902,7 +914,7 @@ export function fitTextPages(view, layout) {
     setGap(GAP.max);
     if (!fits(first) || !fits(own)) setGap(GAP.tight);
 
-    // 8. Das Bild: auf Seite 1 vor dem Text dort, sonst ans Ende von Seite 2, so groß wie es passt.
+    // 7. Das Bild: auf Seite 1 vor dem Text dort, sonst ans Ende von Seite 2, so groß wie es passt.
     if (image) {
         const full = Number(image.dataset.width);
         const pages = layout.twoPages ? [first, own] : [first];
@@ -911,7 +923,7 @@ export function fitTextPages(view, layout) {
                 : /** @type {?HTMLElement} */ (page.querySelector(':scope > .ls-text-wrap'));
             if (before) before.before(image);
             else page.append(image);
-            for (let width = full; width >= IMAGE_MIN_WIDTH; width -= 5) {
+            for (let width = full; width >= Math.min(full, IMAGE_MIN_WIDTH); width -= 5) {
                 image.style.width = `${width}%`;
                 if (fits(first) && fits(own) && imageRoom(image)) return true;
             }
@@ -925,12 +937,16 @@ export function fitTextPages(view, layout) {
     return result;
 }
 
+/** Höchstens so oft der übliche Abstand (--ls-gap) über einer Überschrift auf Seite 1 (spreadHeads()). */
+const SPREAD_MAX = 3;
+
 /**
- * Seite 1 gleichmäßig (fitTextPages(), Schritt 9): Der Platz unter ihrem letzten Teil bis zum unteren Rand kommt zu
+ * Seite 1 gleichmäßig (fitTextPages(), Schritt 8): Der Platz unter ihrem letzten Teil bis zum unteren Rand kommt zu
  * gleichen Teilen über jede Überschrift der Seite (Akkorde, Patterns, Tabulatur, Text) und über das Bild dort,
- * zusätzlich zum üblichen Abstand (--ls-gap). Der untere Rand zählt dabei wie eine Überschrift (derselbe Abstand
- * darüber), außer der letzte Teil gehört mit Seite 2 zusammen: Der Text steht dann bündig unten, ebenso eine
- * Tabulatur, die auf Seite 2 weitergeht. In cqw wie die Seite, damit es auch im Druck stimmt.
+ * zusätzlich zum üblichen Abstand (--ls-gap). Der untere Rand zählt dabei wie eine Überschrift: derselbe Abstand
+ * darüber, je Abstand höchstens SPREAD_MAX-mal so groß wie üblich, der Rest bleibt unten frei. Ausnahme: Der letzte
+ * Teil geht auf Seite 2 weiter (Text, Tabulatur, Patterns). Er steht dann bündig unten, und der ganze Platz verteilt
+ * sich ohne Grenze auf die Überschriften. In cqw wie die Seite, damit es auch im Druck stimmt.
  * @param {HTMLElement} page Seite 1
  * @returns {void}
  */
@@ -943,9 +959,12 @@ function spreadHeads(page) {
     const last = flow(page).at(-1);
     if (!last) return;
     const next = flow(page.parentElement?.querySelectorAll('.ls-page')[1] ?? null)[0];
-    const flush = last.matches('.ls-text-first, .ls-text-wrap')
-        || last.matches('.ls-tabs') && !!next?.matches('.ls-tabs');
-    // Ende des Inhalts: Eine leere Marke am Schluss zählt auch Ränder im Text mit, die über seinen Block hinausreichen.
+    // Bündig unten, wenn der letzte Teil auf Seite 2 weitergeht: der Text, oder Tabulatur und Patterns, deren Rest
+    // dort ohne eigene Überschrift steht (moveLastPiece()).
+    const flush = last.matches('.ls-text-first, .ls-text-wrap') || ['.ls-tabs', '.ls-patterns']
+        .some(group => last.matches(group) && !!next?.matches(group) && !next.querySelector(':scope > h3'));
+    // Ende des Inhalts: Eine leere Marke am Schluss zählt auch Ränder im Text mit, die über seinen Block
+    // hinausreichen.
     const mark = document.createElement('div');
     page.append(mark);
     const free = bottom - (mark.getBoundingClientRect().top - page.getBoundingClientRect().top);
@@ -955,67 +974,13 @@ function spreadHeads(page) {
     const carriers = [...page.querySelectorAll(':scope > h3.ls-h, :scope > .ls-patterns, :scope > .ls-image,'
         + ' :scope > .ls-text-first > h3.ls-h, :scope > .ls-text-wrap:has(> h3.ls-text-head)')];
     if (!carriers.length) return;
-    // Zählt der Rand mit, bekommt er den üblichen Abstand wie die Überschriften und einen Teil des Zuschlags.
+    // Zählt der Rand mit, bekommt er den üblichen Abstand wie die Überschriften und einen Teil des Zuschlags; ein
+    // Abstand wird dann höchstens SPREAD_MAX-mal so groß wie üblich, der Rest bleibt unten frei.
     const gap = flush ? 0 : parseFloat(getComputedStyle(/** @type {HTMLElement} */ (carriers[0])).marginTop) || 0;
-    const extra = (free - gap) / (carriers.length + (flush ? 0 : 1)) / cqw;
+    const share = (free - gap) / (carriers.length + (flush ? 0 : 1));
+    const extra = (flush ? share : Math.min(share, (SPREAD_MAX - 1) * gap)) / cqw;
     if (extra <= 0) return;
     for (const el of /** @type {HTMLElement[]} */ (carriers)) el.style.marginTop = `calc(var(--ls-gap) + ${extra}cqw)`;
-}
-
-/**
- * Fasst Taktzeilen zusammen (fitTextPages(), Schritt 3): In jeder Folge von Taktzeilen (Abschnitte ohne Text) stehen
- * je factor Zeilen in einer, factor = 2, 3 … bis die Seite passt. Jede Zeile hat die Takte pro Zeile (Auftakt vorn
- * dazu), zusammengefasst also ein Vielfaches davon; die Akkordfolgen stehen weiter untereinander. Bricht eine
- * zusammengefasste Zeile in der Breite um, bleibt ihre Folge beim Faktor davor.
- * @param {HTMLElement} text Behälter mit den Abschnitten (.ls-text)
- * @param {function(): boolean} fits ob die Seite passt
- * @returns {number} größter verwendeter Faktor (1: nichts zusammengefasst)
- */
-function widenBarRows(text, fits) {
-    /** @type {{lines: HTMLElement[], rows: HTMLElement[], done: boolean}[]} */
-    const runs = [];
-    for (const line of /** @type {NodeListOf<HTMLElement>} */ (text.querySelectorAll('.tv-barrow'))) {
-        const run = runs.at(-1);
-        if (run && run.lines.at(-1).nextElementSibling === line) run.lines.push(line);
-        else runs.push({lines: [line], rows: [], done: false});
-    }
-    for (const run of runs) {
-        run.rows = run.lines.map(line => /** @type {HTMLElement} */ (line.cloneNode(true)));
-        run.done = run.rows.length < 2;
-    }
-    // Ob eine Zeile in der Breite umbricht: ihre Teile stehen nicht alle auf einer Höhe.
-    const wraps = line => [...line.children].some(part => /** @type {HTMLElement} */ (part).offsetTop
-        !== /** @type {HTMLElement} */ (line.firstElementChild).offsetTop);
-    const replace = (old, next) => {
-        old[0].before(...next);
-        for (const line of old) line.remove();
-    };
-    let used = 1;
-    for (let factor = 2; !fits() && runs.some(run => !run.done); factor++) {
-        for (const run of runs.filter(r => !r.done)) {
-            const lines = [];
-            for (let i = 0; i < run.rows.length; i += factor) {
-                const group = run.rows.slice(i, i + factor).map(row => /** @type {HTMLElement} */ (row.cloneNode(true)));
-                const line = group[0];
-                for (const next of group.slice(1)) {
-                    // Der Schlussstrich (Teil ohne Zeit) steht nur am Ende der zusammengefassten Zeile.
-                    line.querySelector(':scope > .tv-part:not([data-t]):last-child')?.remove();
-                    line.append(...next.children);
-                }
-                lines.push(line);
-            }
-            replace(run.lines, lines);
-            if (lines.some(wraps)) {
-                replace(lines, run.lines);
-                run.done = true;
-                continue;
-            }
-            run.lines = lines;
-            used = factor;
-            if (factor >= run.rows.length) run.done = true;
-        }
-    }
-    return used;
 }
 
 /**
@@ -1263,6 +1228,57 @@ function gridMarks(table) {
     return {fingers, texts};
 }
 
+/** Kleinster Abstand zwischen zwei Akkordnamen in einer Zeile über dem Raster in px (staggerChords()). */
+const CHORD_GAP = 4;
+
+/**
+ * Akkordzeilen über dem Raster ohne Überlappung (gridSvgs()): Ein Akkordname steht ab seinem Rasterplatz und darf
+ * breiter sein als die Spalte (css/base.css .pgrid-chord). Ragte er rechts über das Raster hinaus, rückt er nach links,
+ * bis er mit ihm abschließt. Stößt er an den Namen davor, rückt er in eine eigene Zeile darüber, an denselben
+ * Rasterplatz; dort wieder der erste, an dem er vorbeipasst. Erst wird alles gemessen, dann umgestellt (die Namen
+ * liegen absolut, die Spalten ändern sich dadurch nicht).
+ * @param {HTMLTableElement[]} tables gesetzte Raster
+ * @returns {void}
+ */
+function staggerChords(tables) {
+    const lines = tables.flatMap(table => {
+        const edge = table.getBoundingClientRect().right;
+        return [...table.querySelectorAll('tr.pgrid-chord')].map(tr => ({
+            tr: /** @type {HTMLTableRowElement} */ (tr),
+            names: [...tr.querySelectorAll(':scope > td > span')].map(span => {
+                const r = span.getBoundingClientRect();
+                const over = Math.max(0, r.right - edge);
+                return {span: /** @type {HTMLElement} */ (span), over, r: {left: r.left - over, right: r.right - over}};
+            }),
+        }));
+    });
+    for (const {tr, names} of lines) {
+        for (const {span, over} of names) {
+            if (over) span.style.left = `calc(${getComputedStyle(span).left} - ${over}px)`;
+        }
+        // Rechter Rand je Zeile (0 = die eigene, 1 = die darüber …).
+        /** @type {number[]} */
+        const ends = [];
+        const levels = names.map(({r}) => {
+            let level = ends.findIndex(end => r.left >= end + CHORD_GAP);
+            if (level < 0) level = ends.length;
+            ends[level] = r.right;
+            return level;
+        });
+        let top = tr;
+        for (let level = 1; level < ends.length; level++) {
+            const extra = /** @type {HTMLTableRowElement} */ (tr.cloneNode(true));
+            for (const td of extra.cells) td.replaceChildren();
+            top.before(extra);
+            top = extra;
+            names.forEach(({span}, k) => {
+                const cell = /** @type {HTMLTableCellElement} */ (span.parentElement);
+                if (levels[k] === level) extra.cells[cell.cellIndex].append(span);
+            });
+        }
+    }
+}
+
 /**
  * SVGs mehrerer Raster (gridSvg()). Gemessen wird erst, wenn alle Marken (gridMarks()) stehen, und entfernt werden sie
  * erst danach: Abwechselnd geändert und gemessen müsste der Browser die Stile und Lagen der ganzen Seite bei jeder
@@ -1281,6 +1297,7 @@ function gridSvgs(tables, page = null) {
         pageWidth = probe.getBoundingClientRect().width;
         probe.remove();
     }
+    staggerChords(tables);
     const marks = tables.map(table => gridMarks(table));
     try {
         return tables.map((table, i) => gridSvg(table, marks[i], pageWidth));
@@ -1423,6 +1440,7 @@ function gridSvg(table, marks, pageWidth) {
  * @property {boolean} [chords] Akkordnamen über den Zeilen, aus allen Spuren (mergeChords())
  * @property {boolean} [lyrics] Liedtext unter den Zeilen, aus der Textspur (lyricsTrack())
  * @property {number} [barsPerRow] Takte pro Zeile (Sheet.barsPerRow, tabRowBreaks()); 0 ohne
+ * @property {number} [scale] größte Größe der Zeichnung (eine aus TAB_SCALES, fillSheetTabs()); ohne Angabe 1
  */
 
 const VENDOR_URL = new URL('../../vendor/alphatab/', import.meta.url).href;
@@ -1619,7 +1637,7 @@ export class SheetTabs {
      */
     key(tab, options) {
         return JSON.stringify([tab.from, tab.to, tab.track, !!options.compact, !!options.counts, !!options.chords,
-            !!options.lyrics, options.barsPerRow ?? 0]);
+            !!options.lyrics, options.barsPerRow ?? 0, options.scale ?? 1]);
     }
 
     /**
@@ -1721,9 +1739,10 @@ export class SheetTabs {
     }
 
     /**
-     * Zeichnet mit alphaTab und setzt die Stücke zu einer SVG zusammen. Mit Takten pro Zeile stehen die Umbrüche
-     * nach tabRowBreaks(); passen die Zeilen nicht in die Breite, wird die Tab verkleinert (TAB_SCALES). Passt es
-     * auch in der kleinsten Größe nicht, bricht alphaTab in voller Größe selbst um.
+     * Zeichnet mit alphaTab und setzt die Stücke zu einer SVG zusammen, in der Größe options.scale. Mit Takten pro
+     * Zeile stehen die Umbrüche nach tabRowBreaks(); passen die Zeilen nicht in die Breite, wird die Tab verkleinert
+     * (TAB_SCALES). Die Größe, in der sie so passt, steht an der SVG (data-scale). Passt es auch in der kleinsten
+     * Größe nicht, bricht alphaTab in der Größe options.scale selbst um.
      * @param {string} tex Noten als alphaTex
      * @param {TabRange} tab Takte
      * @param {TabOptions} options Darstellung
@@ -1733,16 +1752,25 @@ export class SheetTabs {
         const plan = this.prepare(tex, tab, options);
         if (!plan) return '<p class="ls-soft">Keine Spur mit Saiten.</p>';
         const breaks = options.barsPerRow ? tabRowBreaks(plan.score, plan.from, plan.count, options.barsPerRow) : null;
+        const top = options.scale ?? 1;
         /** @type {?{api: import('../../../types/alphatab').AlphaTabApi, host: HTMLElement}} */
         let done = null;
+        // Größe, in der die Umbrüche passen; 0, wenn es keine gibt oder sie nirgends passen.
+        let fitted = 0;
         try {
             if (breaks) {
                 setRowBreaks(plan.score, breaks);
-                for (const scale of TAB_SCALES) {
-                    done = await this.drawAt(plan, options, scale);
+                // Hat auch die letzte Zeile die Takte pro Zeile, geht sie wie die übrigen über die ganze Breite (ein
+                // Auftakt am Anfang des Songs zählt nicht mit, wie in tabRowBreaks()).
+                const first = plan.from === 0 && plan.score.masterBars[0]?.isAnacrusis ? 1 : plan.from;
+                const last = Math.max(first, ...breaks);
+                const justify = plan.from + plan.count - last === options.barsPerRow;
+                for (const scale of TAB_SCALES.filter(size => size <= top)) {
+                    done = await this.drawAt(plan, options, scale, justify);
                     // Jede Zeile beginnt an einem der Umbrüche: alphaTab musste nirgends selbst umbrechen.
                     const systems = (done.api.boundsLookup ?? done.api.renderer.boundsLookup)?.staffSystems ?? [];
                     if (systems.every(system => system.bars[0].index === plan.from || breaks.has(system.bars[0].index))) {
+                        fitted = scale;
                         break;
                     }
                     this.release(done);
@@ -1750,9 +1778,10 @@ export class SheetTabs {
                 }
                 if (!done) setRowBreaks(plan.score, new Set());
             }
-            done ??= await this.drawAt(plan, options, 1);
+            done ??= await this.drawAt(plan, options, top);
             const below = options.lyrics ? LYRICS_COUNT_GAP : 0;
-            return this.compose(done.host, options.counts ? this.counts(done.api, below) : '', RENDER_WIDTH, below);
+            const svg = this.compose(done.host, options.counts ? this.counts(done.api, below) : '', RENDER_WIDTH, below);
+            return fitted ? svg.replace('<svg ', `<svg data-scale="${fitted}" `) : svg;
         } finally {
             if (done) this.release(done);
         }
@@ -1763,10 +1792,11 @@ export class SheetTabs {
      * @param {{score: Score, track: number, from: number, count: number, renumbered: boolean}} plan Takte
      * @param {TabOptions} options Darstellung
      * @param {number} scale Größe (1 = wie gewohnt)
+     * @param {boolean} [justify] auch die letzte Zeile über die ganze Breite
      * @returns {Promise<{api: import('../../../types/alphatab').AlphaTabApi, host: HTMLElement}>} alphaTab nach dem
      *   Zeichnen und sein Behälter; freigeben mit release()
      */
-    async drawAt(plan, options, scale) {
+    async drawAt(plan, options, scale, justify = false) {
         const alphaTab = this.alphaTab;
         const lyrics = !!options.lyrics;
         // Unsichtbar, aber mit Breite: alphaTab zeichnet nur in ein Element, das Platz einnimmt.
@@ -1781,6 +1811,7 @@ export class SheetTabs {
                 barCount: plan.count,
                 layoutMode: 'Page',
                 scale,
+                justifyLastSystem: justify,
                 padding: [2, 0],
                 effectBandPaddingBottom: TAB_EFFECT_GAP,
                 resources: {barNumberColor: plan.renumbered ? '#00000000' : '#666666'},
@@ -2004,7 +2035,8 @@ function fitTabWidth(slot) {
 /**
  * Füllt die Platzhalter der Tab-Stellen in einem gesetzten Blatt (.ls-at[data-tab][data-from][data-to], siehe
  * renderInstructions() in js/ui/sheetview.js): gemerkte Zeichnungen sofort, die übrigen, sobald alphaTab sie gezeichnet
- * hat.
+ * hat. Alle Tabs stehen in derselben Größe: Muss eine verkleinert werden, damit ihre Zeilen die Takte pro Zeile haben
+ * (SheetTabs.draw()), werden die übrigen mit demselben Faktor neu gezeichnet.
  * @param {HTMLElement} view Behälter mit den Seiten
  * @param {SheetTabs} tabs Zeichner
  * @param {string} tex Noten als alphaTex
@@ -2016,27 +2048,40 @@ export async function fillSheetTabs(view, tabs, tex, sheet) {
         compact: sheet.layout.compactTabs, counts: sheet.layout.tabCounts,
         chords: sheet.layout.tabChords, lyrics: sheet.layout.tabLyrics, barsPerRow: sheet.barsPerRow
     };
-    const open = [];
+    /** @type {{slot: HTMLElement, tab: TabRange, own: TabOptions}[]} */
+    const jobs = [];
     for (const slot of /** @type {NodeListOf<HTMLElement>} */ (view.querySelectorAll('.ls-at[data-tab]'))) {
         const whole = sheet.tabs[Number(slot.dataset.tab)];
         if (!whole) continue;
         // Das Stück der Tab-Stelle, das hier steht (ersetzte Takte teilen sie, tabPieces() in js/lib/sheetmodel.js).
         const tab = /** @type {TabRange} */ ({...whole, from: Number(slot.dataset.from), to: Number(slot.dataset.to)});
-        const known = tabs.cached(tex, tab, options);
-        if (known) {
-            slot.innerHTML = known;
-            fitTabWidth(slot);
-        } else open.push(tabs.render(tex, tab, options).then(svg => {
-            slot.innerHTML = svg;
-            fitTabWidth(slot);
-        }));
+        // Eigene Takte pro Zeile der Tab vor denen des Songs.
+        jobs.push({slot, tab, own: {...options, barsPerRow: whole.barsPerRow || options.barsPerRow}});
     }
+    /**
+     * Zeichnet eine Tab-Stelle in der größten Größe scale (gemerkt sofort).
+     * @param {{slot: HTMLElement, tab: TabRange, own: TabOptions}} job Tab-Stelle
+     * @param {number} scale größte Größe
+     * @returns {Promise<void>}
+     */
+    const fill = async ({slot, tab, own}, scale) => {
+        const options = {...own, scale};
+        slot.innerHTML = tabs.cached(tex, tab, options) ?? await tabs.render(tex, tab, options);
+    };
+    const open = jobs.map(job => fill(job, 1));
     useCreditLogos(view);
     // Auch das Bild muss geladen sein, bevor fitTextPages() misst.
     for (const img of view.querySelectorAll('.ls-image img')) {
         open.push(/** @type {HTMLImageElement} */ (img).decode().catch(() => undefined));
     }
     await Promise.all(open);
+    // Die kleinste Größe, in der eine Tab ihre Zeilen hält, gilt für alle.
+    const sizeOf = job => Number(job.slot.querySelector('svg')?.dataset.scale) || 1;
+    const scale = Math.min(1, ...jobs.map(sizeOf));
+    await Promise.all(jobs.filter(job => sizeOf(job) !== scale).map(job => fill(job, scale)));
+    // Breiten erst jetzt, alle in der endgültigen Größe (eine Tab mit mehreren Stücken nimmt die breiteste).
+    for (const {slot} of jobs) /** @type {?HTMLElement} */ (slot.closest('.ls-tab'))?.style.removeProperty('width');
+    for (const {slot} of jobs) fitTabWidth(slot);
     alignTabTitles(view);
 }
 

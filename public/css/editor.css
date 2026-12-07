@@ -1274,6 +1274,21 @@ div.rh-where {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/* Platzhalter im linken Panel: der geltende Wert (Taktart, Tempo, Abschnitt) bzw. beim Akkord der leere Eintrag mit
+   dem Akkord, der am Schlag klingt; in der aufgeklappten Liste stehen die Einträge in der üblichen Farbe */
+.efield input::placeholder {
+    color: var(--ink-soft);
+    opacity: .7;
+}
+
+.efield select.eplaceholder {
+    color: color-mix(in srgb, var(--ink-soft) 70%, transparent);
+}
+
+.efield select.eplaceholder option {
+    color: var(--ink);
+}
+
 /* Dialog "Liedtext mit Akkorden einfügen": Beschriftung normal geschrieben (sie zeigt die Schreibweise "[Am]Text");
    Festbreitenschrift, damit Akkorde über ihrer Silbe stehen, ohne Umbruch (Spalten zählen). */
 .form-field .chordtext-label {
@@ -1819,12 +1834,17 @@ div.rh-where {
 }
 
 /* Inhalt des Reiters, unten mit einer Linie, damit er beim Rollen nicht mit dem Dialog verschmilzt */
+/* Unten etwas Luft zum Rand, in jedem Reiter gleich (das letzte Element bringt keinen eigenen Abstand mit) */
 .els-panel {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: .5rem .6rem 0;
+    padding: .5rem .6rem;
     border-bottom: 1px solid color-mix(in srgb, var(--ink) 20%, transparent);
+}
+
+.els-panel > :last-child {
+    margin-bottom: 0;
 }
 
 /* Was das Einpassen tun musste (fitTextPages()): eine Zeile unter der Liste, abgesetzt durch eine Linie */
@@ -1867,7 +1887,7 @@ div.rh-where {
 
 /* Kontrollkästchen über den Taktfolgen (Reiter "Tabulatur") */
 .els-layout + .els-tabs-list, .els-layout + .ebar-actions {
-    margin-top: .8rem;
+    margin-top: .6rem;
 }
 
 /* Skalierung des Bilds: schmal */
@@ -1942,6 +1962,35 @@ div.rh-where {
 .els-tab input.els-tab-label {
     flex: 1;
     min-width: 0;
+}
+
+/* Takte ohne Text pro Zeile über den Kontrollkästchen zum Liedtext (Reiter "Seite"): unter der Überschrift wie die
+   übrigen Felder, zum ersten Kästchen Text Mitte zu Mitte so weit wie die Kästchen untereinander, bündig mit ihnen */
+.els-text-per-row {
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+    margin-bottom: .45rem;
+    padding-left: .25rem;
+    font-size: .85rem;
+}
+
+.els-text-per-row input {
+    font: inherit;
+    padding: .25rem .4rem;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    background: var(--card);
+    color: var(--ink);
+}
+
+/* Takte pro Zeile neben der Spur, rechts in der Zeile */
+.els-tab-per-row {
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+    margin-left: auto;
+    white-space: nowrap;
 }
 
 .els-tab input.els-tab-subtitle {
@@ -2289,11 +2338,11 @@ div.rh-where {
     min-width: 12rem;
 }
 
+/* Anmerkung: 3,5 Zeilen hoch (dazu Innenabstand und Rahmen), in der Höhe ziehbar */
 .etab-leadsheet .els-list textarea {
     display: block;
     width: 100%;
-    height: auto;
-    min-height: 6.5rem;
+    height: calc(3.5lh + .5rem + 2px);
     box-sizing: border-box;
     resize: vertical;
 }

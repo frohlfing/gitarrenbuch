@@ -1,13 +1,16 @@
 /**
  * Dialog "Pattern auswählen" (Knopf "…" an einem Pattern im Leadsheet-Editor): zeigt die unterschiedlichen Rhythmen
- * einer Spur, je Takt abgeleitet (deriveBar() in lib/patterns.js), die häufigsten zuerst, gefiltert nach Abschnitt. Nur
- * zum Ansehen und Auswählen: Ein Klick übernimmt den Rhythmus, geändert wird er danach im Leadsheet-Editor.
+ * einer Spur, je Takt abgeleitet (deriveBar() in lib/patterns.js), die häufigsten zuerst, gefiltert nach Abschnitt.
+ * Wahlweise "Mit Akkorden": Über dem Raster steht je Akkordfolge seiner Takte eine Akkordzeile (wie im Dialog
+ * "Rhythmus ableiten" mit "Rhythmen anhand der Akkorde unterscheiden"); ein gleicher Rhythmus bleibt eine Karte.
+ * Nur zum Ansehen und Auswählen: Ein Klick übernimmt den Rhythmus (mit Akkorden auch die Akkordzeilen), geändert
+ * wird er danach im Leadsheet-Editor.
  */
 
 import {escapeHtml} from '../lib/format.js';
 import {chordsTrack, hasStrings, markedTrackName, markWip, parseScore} from '../lib/notation.js';
-import {deriveBar, TECHNIQUES} from '../lib/patterns.js';
-import {sectionParts} from '../lib/rhythmhint.js';
+import {chordTimeline, deriveBar, TECHNIQUES} from '../lib/patterns.js';
+import {rowChordLines, sectionParts} from '../lib/rhythmhint.js';
 import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
 import {closeOverlay, isOverlayOpen, openOverlay, openStackedOverlay} from '../ui/overlay.js';
 
@@ -68,10 +71,15 @@ function trackRhythms(score, track, technique) {
 }
 
 /**
+ * Gewählter Rhythmus; mit "Mit Akkorden" auch seine Akkordzeilen (Rasterplatz und Name, wie SheetPattern.chords).
+ * @typedef {DerivedPattern & {chords?: {slot: number, name: string}[][]}} PickedPattern
+ */
+
+/**
  * Öffnet die Auswahl über dem Leadsheet-Editor.
  * @param {import('../pages/editor.js').NoteEditor} editor Bearbeitungsseite
  * @param {'strumming'|'picking'} technique Technik
- * @returns {Promise<?DerivedPattern>} der gewählte Rhythmus; null bei "Abbrechen"
+ * @returns {Promise<?PickedPattern>} der gewählte Rhythmus; null bei "Abbrechen"
  */
 export function pickPattern(editor, technique) {
     const score = parseScore(editor.alphaTab, editor.tex);
@@ -80,7 +88,10 @@ export function pickPattern(editor, technique) {
     let track = defaultTrack(score, technique);
     const parts = sectionParts(score);
     const labels = [...new Set(parts.map(p => p.label))];
+    const events = chordTimeline(score);
     let filter = '';
+    // "Mit Akkorden": die Akkordzeilen über dem Raster.
+    let withChords = false;
     const html = `
         <h2>${escapeHtml(TECHNIQUES[technique])} auswählen</h2>
         <div class="pp-tools">
@@ -90,6 +101,12 @@ export function pickPattern(editor, technique) {
             <label class="form-field">Abschnitt
                 <select id="ppFilter"><option value="">Alle</option>${labels.map(l =>
                     `<option value="${escapeHtml(l)}">${escapeHtml(l)}</option>`).join('')}</select></label>
+            <div class="rh-switches">
+                <label class="rh-switch"
+                  title="Je Akkordfolge der Takte eine Akkordzeile über dem Raster; beim Übernehmen kommen sie mit">
+                    <input type="checkbox" role="switch" class="switch" id="ppChords"> Mit Akkorden
+                </label>
+            </div>
         </div>
         <div class="pp-list" id="ppList"></div>
         <div class="struct-actions">
@@ -112,7 +129,7 @@ export function pickPattern(editor, technique) {
             .filter(Boolean))].join(', ');
         list.innerHTML = shown.map((r, k) => `
             <button type="button" class="pp-item" data-pp="${k}" title="Diesen Rhythmus übernehmen">
-                ${patternGridHtml(r.pattern)}
+                ${patternGridHtml(r.pattern, false, false, withChords ? rowChordLines(score, events, r) : [])}
                 <span class="efield-hint">${r.bars.length} ${r.bars.length === 1 ? 'Takt' : 'Takte'}${
                     where(r) ? ` · ${escapeHtml(where(r))}` : ''}</span>
             </button>
@@ -130,6 +147,10 @@ export function pickPattern(editor, technique) {
             filter = (/** @type {HTMLSelectElement} */ (e.target)).value;
             draw();
         });
+        document.getElementById('ppChords')?.addEventListener('change', e => {
+            withChords = (/** @type {HTMLInputElement} */ (e.target)).checked;
+            draw();
+        });
         document.getElementById('ppCancel').addEventListener('click', () => {
             closeOverlay();
             resolve(null);
@@ -137,9 +158,11 @@ export function pickPattern(editor, technique) {
         list.addEventListener('click', e => {
             const item = /** @type {?HTMLElement} */ ((/** @type {HTMLElement} */ (e.target)).closest('[data-pp]'));
             if (!item) return;
-            const chosen = shown[Number(item.dataset.pp)]?.pattern ?? null;
+            const rhythm = shown[Number(item.dataset.pp)];
             closeOverlay();
-            resolve(chosen);
+            if (!rhythm) return resolve(null);
+            const chords = withChords ? rowChordLines(score, events, rhythm) : [];
+            resolve(chords.length ? {...rhythm.pattern, chords} : rhythm.pattern);
         });
     });
 }

@@ -29,6 +29,11 @@ fest:
 
 Ausnahme: Instrumentalstücke (z. B. Für Elise) haben nur eine Spur, "Fingerstyle".
 
+### Akkorde
+
+Ein Akkord steht dort, wo er wechselt. Einzige Wiederholung: Am ersten Schlag im ersten Takt jedes Abschnitts steht
+der Akkord, der dort klingt.
+
 ### Leadsheet
 
 Das Leadsheet (DIN A4) zeigt, was man zum Spielen braucht und sich nicht merken kann:
@@ -313,6 +318,8 @@ gitarrenbuch/                         # Projektroot
  │    ├── app.js                      # Einstieg des Frontends
  │    ├── favicon.svg                 # Browser-Tab-Icon (Gitarre)
  │    └── index.html                  # Frontend (lädt/schreibt ausschließlich über /api/*)
+ ├── tests/                           # Tests für die Kommandozeile (lokal, node tests/…, nicht deployen)
+ │    └── lyricstest.mjs              # Liedtext auf die Schläge verteilen, an allen Songs (ändert nichts)
  ├── types/                           # Type-Declaration (nur für die IDE, nicht deployen!)
  │    ├── alphatab.d.ts               # Typen von alphaTab
  │    └── tsconfig.json               # Sprachstand ES2022 für die alphaTab-Typen (flatMap, at, Map)
@@ -476,7 +483,8 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
     "tabChords": true,
     "tabLyrics": false
   },
-  "barsPerRow": 4
+  "barsPerRow": 4,
+  "textBarsPerRow": 8
 }
 ```
 
@@ -490,7 +498,8 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   - `shown`: steht auf dem Blatt (Standard: `true`)
   - `chords`: Akkordzeilen über dem Raster, je Zeile eine Liste; entfällt ohne Akkorde
 - `tabs`: Takte, die als Tab auf das Blatt kommen. `from`/`to` sind Indizes der Takte (0 = erster Takt), `track` ist
- der Name der Spur, `label` die Beschriftung, wahlweise `subtitle` der Untertitel unter der Tab (Standard: `[]`).
+ der Name der Spur, `label` die Beschriftung, wahlweise `subtitle` der Untertitel unter der Tab und `barsPerRow`
+ eigene Takte pro Zeile (1–12, ohne Angabe wie `barsPerRow` des Songs) (Standard: `[]`).
 - `cuts`: Takte, die in "Text & Akkorde" nicht ausgeschrieben werden; an ihrer Stelle steht `text` (leer: nichts)
   (Standard: `[]`).
 - `chords`: ausgeblendete Griffbilder (Akkordname → `false`); alle übrigen stehen auf dem Blatt (Standard: `{}`).
@@ -502,19 +511,22 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
 - `layout`: wie das Leadsheet gesetzt wird (Kontrollkästchen im Leadsheet-Editor, Reiter "Seite" und "Tabulatur"):
    - `twoPages`: zwei Seiten (Standard: `false`)
    - `columns`: Text zweispaltig (Standard: `false`)
-   - `mergeSections`: gleiche Abschnittsnamen nur einmal, die übrigen als "Name -/-" mit `sectionNotes`, Verse
-     ausgenommen (Standard: `true`)
+   - `mergeSections`: gleiche Abschnittsnamen nur einmal, die übrigen als "Name -/-" mit `sectionNotes`,
+     durchnummerierte Verse ausgenommen (Standard: `true`)
    - `compactTabs`: Tabs zusammenfassen (Standard: `false`)
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
    - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
    - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
 - `barsPerRow`: Takte pro Zeile in den Noten, in den Tabs des Leadsheets und in den Taktzeilen (Abschnitte ohne
-  Text) von "Text & Akkorde" (Leadsheet, Chord-Ansicht im Player, Vorschau im Liedtext-Editor), gezählt ab jedem
-  Abschnitt, ein Auftakt zählt nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den Abschnitten, in
-  den Taktzeilen 8 Takte). In einer Tab zählen die Zeilen ab ihrem ersten Takt; passen sie nicht in die Breite, wird
-  die Tab bis auf 70 % verkleinert.
+  Text) von "Text & Akkorde" (Leadsheet ohne `textBarsPerRow`, Chord-Ansicht im Player, Vorschau im Liedtext-Editor),
+  gezählt ab jedem Abschnitt, ein Auftakt zählt nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den
+  Abschnitten, in den Taktzeilen 8 Takte). In einer Tab zählen die Zeilen ab ihrem ersten Takt; passen sie nicht in
+  die Breite, wird die Tab bis auf 70 % verkleinert, und alle Tabs des Blatts stehen dann in derselben Größe.
+- `textBarsPerRow`: Takte pro Taktzeile (Abschnitte ohne Text) in "Text & Akkorde" auf dem Leadsheet ("Takte ohne
+  Text pro Zeile", Reiter "Seite"), ein Auftakt zählt nicht mit (1 bis 32) (Standard: `0`, wie `barsPerRow`).
 
-`cuts`, `layout` und `barsPerRow` stehen nur da, wenn es welche gibt bzw. das Layout von der Vorgabe abweicht. 
+`cuts`, `layout`, `barsPerRow` und `textBarsPerRow` stehen nur da, wenn es welche gibt bzw. das Layout
+von der Vorgabe abweicht. 
 
 Sind alle Angaben leer, fällt die Datei weg.
 
@@ -1000,8 +1012,9 @@ JavaScript ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 #### Leadsheet-Editor (Toolbar)
 
 Ist "Abschnitte mit "-/-" kürzen" (Reiter "Seite") aktiviert, wird von Abschnitten mit gleichem Namen (Nummer nicht
-berücksichtigt) nur der erste ganz gezeigt, die übrigen gekürzt als "Name -/-", Verse ausgenommen. Bei Abschnitten,
-die durchnummeriert sind ("Chorus 1", "Chorus 2"), steht dahinter wahlweise ein Hinweis.
+berücksichtigt) nur der erste ganz gezeigt, die übrigen gekürzt als "Name -/-", durchnummerierte Verse ("Verse 1",
+"Verse 2") ausgenommen; "Verse" ohne Nummer wird gekürzt wie die anderen. Bei Abschnitten, die durchnummeriert sind
+("Chorus 1", "Chorus 2"), steht dahinter wahlweise ein Hinweis.
 
 Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es nötig ist (fitTextPages() in
 `ui/sheetview.js`):
@@ -1012,23 +1025,26 @@ Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es
 3. Läuft die erste Seite trotzdem über, rutschen Teile der Spielanleitung auf die zweite Seite vor den Liedtext, von
    hinten einzeln: Erst die Taktfolgen, dann die Patterns; die Überschrift bleibt beim ersten Teil. Header, Anmerkung 
    und Akkorde bleiben immer auf der ersten Seite.
-4. Läuft die Seite mit dem Liedtext über, stehen in Abschnitten ohne Text (Intro, Solo) zwei, drei … Taktzeilen in
-   einer. Eine Taktzeile hat so viele Takte wie "Takte pro Zeile" (ohne Angabe 8, ein Auftakt steht vorn dazu), denn
-   Akkordfolgen wiederholen sich meist in dieser Länge; zusammengefasst ist es ein Vielfaches davon, die Folgen
-   stehen weiter untereinander. Passt eine zusammengefasste Zeile nicht in die Breite, bleibt es dort beim Schritt
-   davor.
-5. Läuft die zweite Seite über, nimmt die erste Seite Abschnitte des Liedtexts auf, sofern Platz ist und vorher
-   nichts von Seite 1 auf Seite 2 gerutscht ist.
-6. Wenn das nicht reicht, werden die letzten Abschnitte ohne Akkorde gedruckt, sofern ein Abschnitt mit gleichem
+4. Läuft die zweite Seite über, entfällt dort die Überschrift "Text". Reicht das nicht, nimmt die erste Seite
+   Abschnitte des Liedtexts auf, sofern Platz ist und vorher nichts von Seite 1 auf Seite 2 gerutscht ist; die
+   Überschrift steht dann dort. Ein Abschnitt ohne Akkorde und Text (z. B. ein Intro aus dem Auftakt) wechselt nur
+   zusammen mit dem nächsten die Seite, damit unter der Überschrift immer etwas steht.
+5. Wenn das nicht reicht, werden die letzten Abschnitte ohne Akkorde gedruckt, sofern ein Abschnitt mit gleichem
    Namen (Nummer nicht berücksichtigt) die Akkorde noch zeigt.
-7. Wenn das nicht reicht, werden von hinten beginnend Abschnitte ohne Text ausgeblendet ("z.B. Solo", "Instrumental",
+6. Wenn das nicht reicht, werden von hinten beginnend Abschnitte ohne Text ausgeblendet ("z.B. Solo", "Instrumental",
    "Interlude") und ihre Wiederholungen ("Chord -/-").
-8. Wenn das nicht reicht, werden die letzten Verse ausgeblendet, im Header steht dann "(Gekürzte Fassung)". Der erste
+7. Wenn das nicht reicht, werden die letzten Verse ausgeblendet, im Header steht dann "(Gekürzte Fassung)". Der erste
    Verse bleibt immer sichtbar.
-9. Das Bild füllt zum Schluss den freien Platz auf der ersten Seite, bei Bedarf kleiner skaliert. Passt es dort nicht,
+8. Das Bild füllt zum Schluss den freien Platz auf der ersten Seite, bei Bedarf kleiner skaliert. Passt es dort nicht,
    kommt es ans Ende der zweiten Seite; passt es auch dort nicht, wird es nicht angezeigt.
+9. Der übrige Platz auf der ersten Seite verteilt sich gleichmäßig über die Überschriften dort und den unteren Rand,
+   höchstens bis zum Dreifachen des üblichen Abstands; der Rest bleibt unten frei. Geht der letzte Teil auf der
+   zweiten Seite weiter (Liedtext, Tabulatur, Patterns), endet er bündig unten, und der ganze Platz verteilt sich
+   ohne Grenze über die Überschriften.
 
-Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 5 werden übersprungen, das Bild kann nur
+Bis zu 8 Griffbilder stehen in einer Zeile, ab 9 gleichmäßig verteilt auf mehrere.
+
+Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 4 werden übersprungen, das Bild kann nur
 auf die eine Seite.
 
 Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum in der Fußzeile: Dann stimmt vielleicht noch nicht alles.
@@ -1089,8 +1105,8 @@ Findet sich so keiner, lockert die Suche die Bedingungen schrittweise; zu jedem 
 ##### Wo steht der Text?
 
 Text, Akkorde und Abschnitte stehen in den Noten: Silben und Akkorde hängen an den Schlägen, Abschnitte sind Marker an 
-den Takten, ein Zeilenumbruch ist ein `\n` am Ende der letzten Silbe einer Zeile. Der Liedtext-Editor im 
-Bearbeitungsseite zeigt diesen Text als Fließtext mit Abschnittszeilen (`[Verse]`).  
+den Takten, ein Zeilenumbruch ist ein `\n` am Ende der letzten Silbe einer Zeile, ein Nachlauf (siehe unten) ein
+`\n\n`. Der Liedtext-Editor im Bearbeitungsseite zeigt diesen Text als Fließtext mit Abschnittszeilen (`[Verse]`).  
 
 ##### Liedtext auf die Schläge verteilen
 
@@ -1098,9 +1114,11 @@ Guitar Pro verteilt den Text bei jeder Änderung neu von vorn, ein zusätzliches
 Gitarrenbuch vergleicht beim Tippen im Liedtext-Editor den alten mit dem neuen Text und ändert nur, was sich geändert 
 hat:
 
-- Gleich gebliebene Silben bleiben auf ihrem Schlag, auch mit Lücken dazwischen (gehaltene Silben).
-- Eine neue oder geänderte Silbe kommt auf den Schlag der alten an derselben Stelle, sonst auf einen freien Schlag bis
-  zur nächsten gleich gebliebenen Silbe. Reicht das nicht, rücken die Silben dahinter Schlag für Schlag nach.
+- Gleich gebliebene Silben bleiben auf ihrem Schlag, auch mit Lücken dazwischen (gehaltene Silben). Verglichen wird
+  mit dem Wort: Wird "all" zu "a-ll", ist das ein neues Wort, auch wenn danach "a-round" folgt.
+- Eine neue oder geänderte Silbe kommt auf den Schlag der alten an derselben Stelle, sonst auf einen freien Schlag
+  zwischen den gleich gebliebenen Silben davor und dahinter. Reicht das nicht, wird der Abschnitt rot; keine andere
+  Silbe rückt deshalb weiter.
 - Eine gelöschte Silbe gibt ihren Schlag frei, die übrigen bleiben stehen.
 - Verteilt wird immer vom Stand vor dem Schreiben aus: Wird ein zu langer Text wieder gekürzt, stehen die Silben wie
   vorher.
@@ -1110,10 +1128,29 @@ hat:
   Schlag gebunden. Ein Unterstrich alleinstehen lässt eine Note frei.
 
 **Abschnitte:**   
-Der Text unter einer Abschnittszeile gehört zu dem Abschnitt gleichen Namens in den Noten (in deren Reihenfolge) und 
-wird nur auf dessen Takte verteilt. Ein Abschnitt verschiebt nie den nächsten. Hat der Text keine Abschnittszeilen, 
-gilt er für den ganzen Song. **Außnahme:** Wenn ein Text für einen Abschnitt zu kurz ist, und daher die letzten Noten 
-im letzten Takt des Abschnitts keien Silbe haben, werden die ersten Silben des nächsten Abschnitts vorgezogen. 
+Der Text unter einer Abschnittszeile gehört zu dem Abschnitt gleichen Namens in den Noten (in deren Reihenfolge) und
+wird nur auf dessen Takte verteilt. Ein Abschnitt verschiebt nie den nächsten. Hat der Text keine Abschnittszeilen,
+gilt er für den ganzen Song.
+
+**Auftakt:**   
+Beginnt die erste Zeile eines Abschnitts schon vor ihm und geht ohne Umbruch in ihm weiter, gehört sie zu ihm, auch
+über mehrere Takte ("[Chorus]" mit "A ve-ry mer-ry Christ-mas"). Wörter, die man vom Ende eines Abschnitts an den
+Anfang der ersten Zeile des nächsten zieht oder zurück, bleiben auf ihren Schlägen: Die Noten, die ein Abschnitt hinter
+seinem Text nicht mehr braucht, bekommt der nächste, und der Auftakt bleibt beim Abschnitt, solange dessen Text noch
+damit beginnt. Hat ein Abschnitt noch keinen Text, bekommt sein neuer Text von den Noten davor nur die freien am Ende
+des Takts vor ihm.
+
+**Nachlauf:**   
+Das Gegenstück zum Auftakt: Die letzte Zeile eines Abschnitts endet erst im nächsten, meist auf dessen Eins ("wie
+wert-voll Le-ben ist." am Ende eines Chorus, "ist." schon unter dem nächsten Akkord). An den Noten allein ist das nicht
+vom Auftakt zu unterscheiden ("A ve-ry mer-ry Christ-mas"); es entscheidet, unter welcher Abschnittszeile die Zeile im
+Liedtext-Editor steht. Steht sie am Ende des Abschnitts davor, bekommt dieser die Schläge am Anfang des nächsten, auf
+denen ihre letzten Silben gesungen werden, und deren letzte Silbe ein zweites `\n`. Ohne das gilt die Zeile wieder als
+Auftakt.
+
+**Test:**   
+`node tests/lyricstest.mjs` prüft das an allen Songs mit Text: eigener Text, Wörter über Abschnittsgrenzen ziehen,
+Wörter ersetzen, löschen, trennen und zusammenziehen. Geändert wird dabei nichts.
 
 **Neu zuordnen:**   
 Der Button neben "Liedtext-Silbe" im linken Panel verteilt den Text des Abschnitts am Cursor neu, eine Silbe je Note 

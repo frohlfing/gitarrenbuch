@@ -8,7 +8,7 @@
  */
 
 import {hasStrings, markedTrackName} from '../lib/notation.js';
-import {sections, tabTrack} from '../lib/sheetmodel.js';
+import {BARS_PER_ROW_MAX, sections, tabTrack, TEXT_BARS_PER_ROW_MAX} from '../lib/sheetmodel.js';
 import {
     capoMismatch,
     fillSheetTabs,
@@ -301,6 +301,11 @@ export class LeadsheetTab {
                         ${known ? '' : `<option value="${escapeHtml(tab.track)}" selected>${escapeHtml(tab.track || '–')} (fehlt)
                         </option>`}
                     </select>
+                    <label class="els-tab-per-row" title="Takte pro Zeile in dieser Tabulatur (Auftakt ausgenommen)">
+                        <span>Takte pro Zeile</span>
+                        <input type="number" min="1" max="${BARS_PER_ROW_MAX}" data-ls="tabPerRow" data-ls-index="${k}"
+                          value="${tab.barsPerRow ?? ''}" placeholder="${sheet.barsPerRow || 'auto'}" class="els-num">
+                    </label>
                     </div>
                     <input type="text" class="els-tab-subtitle" data-ls="tabSubtitle" data-ls-index="${k}"
                       value="${escapeHtml(tab.subtitle ?? '')}" placeholder="Untertitel, z. B. 2 mal spielen"
@@ -334,7 +339,7 @@ export class LeadsheetTab {
                 ${check('columns', 'Text zweispaltig', 'Text & Akkorde in zwei Spalten')}
                 ${check('mergeSections', 'Abschnitte mit "-/-" kürzen', 
                     'Bei Abschnitte mit gleichen Namen wird nur der erste vollständig gezeigt,\n' +
-                         'die restlichen werden mit -/- gekürzt. Hiervon ausgenommen sind Verse.\n' +
+                         'die restlichen werden mit -/- gekürzt. Hiervon ausgenommen sind durchnummerierte Verse.\n' +
                          'Für durchnummerierte Abschnitte können Hinweise gesetzt werden.')}
             </div>
         `;
@@ -350,7 +355,7 @@ export class LeadsheetTab {
         const panels = {
             page: ['Seite', () => `
       <h4>Anmerkung</h4>
-      <textarea data-ls="instructions" rows="5" spellcheck="true" aria-label="Anmerkung" placeholder="Markdown"
+      <textarea data-ls="instructions" rows="3" spellcheck="true" aria-label="Anmerkung" placeholder="Markdown"
         title="# Überschrift, **fett**, *kursiv*, - Aufzählung, 1. Liste, [Link](https://…)"
         >${escapeHtml(sheet.instructions)}</textarea>
       <h4>QR-Code</h4>
@@ -377,6 +382,11 @@ export class LeadsheetTab {
           title="Ein Bild aus den Uploads als Lückenfüller auf Seite 1 vor dem Liedtext">+ Bild</button>
       </div>`}
       <h4>Liedtext</h4>
+      <label class="els-text-per-row" title="Takte pro Zeile in Abschnitten ohne Text (Intro, Solo), Auftakt ausgenommen; ohne Angabe wie Takte pro Zeile">
+          <span>Takte ohne Text pro Zeile</span>
+          <input type="number" min="1" max="${TEXT_BARS_PER_ROW_MAX}" data-ls="textPerRow"
+            value="${sheet.textBarsPerRow || ''}" placeholder="${sheet.barsPerRow || 8}" class="els-num">
+      </label>
       ${layout}
       ${skipped ? `<h4>Gekürzte Abschnitte</h4><div class="els-skips">${skipped}</div>` : ''}`],
             chords: ['Akkorde', () => `
@@ -614,6 +624,24 @@ export class LeadsheetTab {
                 this.renderList();
                 return;
             }
+            case 'tabPerRow': {
+                // Leer oder 0: wie im Song.
+                const perRow = Math.min(BARS_PER_ROW_MAX, Math.max(0, Math.round(Number(value) || 0)));
+                this.change(sheet => {
+                    if (!sheet.tabs[k]) return;
+                    if (perRow) sheet.tabs[k].barsPerRow = perRow;
+                    else delete sheet.tabs[k].barsPerRow;
+                });
+                return;
+            }
+            case 'textPerRow': {
+                // Leer oder 0: wie die Takte pro Zeile.
+                const perRow = Math.min(TEXT_BARS_PER_ROW_MAX, Math.max(0, Math.round(Number(value) || 0)));
+                this.change(sheet => {
+                    sheet.textBarsPerRow = perRow;
+                });
+                return;
+            }
             case 'tabTrack':
                 input.blur();
                 this.change(sheet => {
@@ -737,8 +765,10 @@ export class LeadsheetTab {
                         p.grid = chosen.grid;
                         if (technique === 'strumming') p.strokes = chosen.tokens.join('');
                         else p.steps = chosen.tokens.join(' ');
-                        // Akkorde passen nur zu ihrem Raster: Bei anderem Raster fallen sie weg.
-                        if (p.chords?.some(line => line.some(c => c.slot >= chosen.tokens.length))) delete p.chords;
+                        // Mit Akkorden gewählt: deren Zeilen. Sonst passen die bisherigen nur zu ihrem Raster: Bei
+                        // anderem Raster fallen sie weg.
+                        if (chosen.chords) p.chords = chosen.chords;
+                        else if (p.chords?.some(line => line.some(c => c.slot >= chosen.tokens.length))) delete p.chords;
                     });
                 });
                 return;

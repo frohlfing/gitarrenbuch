@@ -36,8 +36,9 @@ import {chordsTrack, hasStrings} from './notation.js';
  */
 
 /**
- * Takte, die als Tab auf das Blatt kommen (Taktfolge), mit Beschriftung darüber und wahlweise einem Untertitel darunter.
- * @typedef {{from: number, to: number, track: string, label: string, subtitle?: string}} SheetTab
+ * Takte, die als Tab auf das Blatt kommen (Taktfolge), mit Beschriftung darüber und wahlweise einem Untertitel darunter
+ * und eigenen Takten pro Zeile (ohne: Sheet.barsPerRow).
+ * @typedef {{from: number, to: number, track: string, label: string, subtitle?: string, barsPerRow?: number}} SheetTab
  */
 
 /**
@@ -74,6 +75,8 @@ import {chordsTrack, hasStrings} from './notation.js';
  * @property {SheetLayout} layout wie das Blatt gesetzt wird
  * @property {number} barsPerRow Takte pro Zeile in den Noten und in den Taktzeilen von "Text & Akkorde" (Abschnitte
  *   ohne Text), gezählt ab jedem Abschnitt, ohne Auftakt (rowBreaks(), buildTextModel()); 0 ohne
+ * @property {number} textBarsPerRow Takte je Taktzeile in "Text & Akkorde" auf dem Leadsheet (Abschnitte ohne Text,
+ *   "Takte ohne Text pro Zeile", ein Auftakt zählt nicht mit); 0: wie barsPerRow
  * @property {string[]} wip Spuren der Baustelle (aus song.json, nicht in score.json): Der Editor führt sie hier mit,
  *   damit Umbenennen und Löschen sie nachziehen
  */
@@ -89,6 +92,15 @@ import {chordsTrack, hasStrings} from './notation.js';
  * @property {boolean} tabChords Akkordnamen über den Tabs
  * @property {boolean} tabLyrics Liedtext unter den Tabs
  */
+
+/** Höchstzahl der Takte pro Zeile, im Song und je Tab (wie LEADSHEET_BARS_PER_ROW_MAX in api/leadsheet.php). */
+export const BARS_PER_ROW_MAX = 12;
+
+/**
+ * Höchstzahl der Takte ohne Text pro Zeile auf dem Leadsheet (wie LEADSHEET_TEXT_BARS_PER_ROW_MAX in
+ * api/leadsheet.php): Taktzeilen sind schmaler als Noten, es passen mehr Takte in eine Zeile.
+ */
+export const TEXT_BARS_PER_ROW_MAX = 32;
 
 /**
  * Layout ohne Angabe: alles auf einer Seite, einspaltig.
@@ -122,7 +134,8 @@ export function normalizeSheet(data) {
         .filter(t => Number.isInteger(t?.from) && Number.isInteger(t?.to) && t.from >= 0 && t.to >= t.from)
         .map(t => ({
             from: t.from, to: t.to, track: String(t.track ?? ''), label: String(t.label ?? ''),
-            ...(typeof t.subtitle === 'string' && t.subtitle.trim() ? {subtitle: t.subtitle.trim()} : {})
+            ...(typeof t.subtitle === 'string' && t.subtitle.trim() ? {subtitle: t.subtitle.trim()} : {}),
+            ...(Number.isInteger(t.barsPerRow) && t.barsPerRow > 0 ? {barsPerRow: t.barsPerRow} : {})
         }))
         .sort((a, b) => a.from - b.from || a.to - b.to) : [];
     const cuts = Array.isArray(data?.cuts) ? data.cuts
@@ -163,7 +176,9 @@ export function normalizeSheet(data) {
     }
     const wip = Array.isArray(data?.wip) ? [...new Set(data.wip.filter(n => typeof n === 'string' && n))] : [];
     const barsPerRow = Number.isInteger(data?.barsPerRow) && data.barsPerRow > 0 ? data.barsPerRow : 0;
-    return {patterns, tabs, cuts, chords, links, instructions, image, sectionNotes, layout, wip, barsPerRow};
+    const textBarsPerRow = Number.isInteger(data?.textBarsPerRow) && data.textBarsPerRow > 0 ? data.textBarsPerRow : 0;
+    return {patterns, tabs, cuts, chords, links, instructions, image, sectionNotes, layout, wip, barsPerRow,
+        textBarsPerRow};
 }
 
 /**
@@ -258,8 +273,17 @@ export function sectionGroup(name) {
     return /^(chorus|refrain)$/.test(base) ? 'chorus' : base;
 }
 
-/** Gruppen, die auf dem Blatt immer ganz dastehen (Strophen haben verschiedenen Text). */
+/** Gruppen der Strophen: Durchnummeriert stehen sie auf dem Blatt immer ganz da (verschiedener Text, isNumbered()). */
 export const VERSE_GROUPS = /^(verse|strophe)$/;
+
+/**
+ * Ob ein Abschnitt durchnummeriert ist: Sein Name endet (vor einer Klammer) mit einer Nummer ("Verse 2").
+ * @param {string} name Name des Abschnitts
+ * @returns {boolean}
+ */
+export function isNumbered(name) {
+    return /\d+\s*$/.test(name.replace(/\s*\(.*\)\s*$/, ''));
+}
 
 /**
  * Teilt eine Tab-Stelle an den ersetzten Takten (SheetCut): Was ersetzt ist, wird nicht gezeichnet, an der Stelle

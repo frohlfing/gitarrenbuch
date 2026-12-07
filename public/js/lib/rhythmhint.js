@@ -17,6 +17,9 @@
  * häufigster Rhythmus mit Anschlägen heißt zuerst "Grundrhythmus für Verse" (auch als einziger); sonst "ganzer
  * Abschnitt" statt 1 und 2, der Rand als "letzter Takt jedes Durchgangs" bzw. "letzter Takt", Anteile als "12 von 48
  * Takten".
+ *
+ * Dazu die Akkorde je Takt (barChords(), rowChordLines()), nach denen die Dialoge "Rhythmus ableiten" und "Pattern
+ * auswählen" die Rhythmen teilen.
  */
 
 import {WHOLE_TICKS} from './notation.js';
@@ -150,4 +153,48 @@ export function countAt(offset, denominator) {
     const rest = offset % beat;
     return rest === 0 ? `${n}` : rest === beat / 2 ? `${n}+` : rest === beat / 4 ? `${n}e`
         : rest === beat * 3 / 4 ? `${n}a` : `${n} (krumm)`;
+}
+
+/**
+ * Akkorde in einem Takt: der beim Taktanfang klingende und die Wechsel im Takt.
+ * @param {Score} score Noten
+ * @param {{tick: number, name: string}[]} events Akkordwechsel (chordTimeline() in lib/patterns.js)
+ * @param {number} index Takt
+ * @returns {{key: string, marks: {offset: number, name: string}[]}} key z. B. "C, G/B auf 3" ("ohne Akkord", wenn
+ *   keiner klingt); marks mit Stelle in Ticks ab Taktanfang
+ */
+export function barChords(score, events, index) {
+    const mb = score.masterBars[index];
+    const end = mb.start + mb.calculateDuration();
+    const first = events.findLast(e => e.tick <= mb.start)?.name;
+    const changes = events.filter(e => e.tick > mb.start && e.tick < end);
+    return {
+        key: [first ?? 'ohne Akkord', ...changes.map(e =>
+            `${e.name} auf ${countAt(e.tick - mb.start, mb.timeSignatureDenominator)}`)].join(', '),
+        marks: [...(first ? [{offset: 0, name: first}] : []),
+            ...changes.map(e => ({offset: e.tick - mb.start, name: e.name}))],
+    };
+}
+
+/**
+ * Akkorde über dem Raster eines Rhythmus: eine Zeile je Akkordfolge seiner Takte, jeder Akkord am Rasterplatz, an dem
+ * er beginnt. Gleiche Zeilen stehen einmal da (ein Wechsel auf "2a" liegt im Achtelraster auf demselben Platz wie
+ * einer auf "2+").
+ * @param {Score} score Noten
+ * @param {{tick: number, name: string}[]} events Akkordwechsel (chordTimeline() in lib/patterns.js)
+ * @param {{bars: Iterable<number>, pattern: {grid: number}}} row Rhythmus (Takte und Raster)
+ * @returns {{slot: number, name: string}[][]} ohne Takte ohne Akkord
+ */
+export function rowChordLines(score, events, row) {
+    const slotTicks = WHOLE_TICKS / row.pattern.grid;
+
+    /** @type {Map<string, {slot: number, name: string}[]>} */
+    const lines = new Map();
+    for (const bar of [...row.bars].sort((a, b) => a - b)) {
+        const line = barChords(score, events, bar).marks
+            .map(m => ({slot: Math.floor(m.offset / slotTicks), name: m.name}));
+        const key = line.map(c => `${c.slot}:${c.name}`).join(' ');
+        if (!lines.has(key)) lines.set(key, line);
+    }
+    return [...lines.values()].filter(line => line.length);
 }

@@ -44,7 +44,7 @@ import {
 } from '../lib/patterns.js';
 import {editPattern} from './leadsheet.js';
 import {gridToSvg, patternGridHtml} from '../ui/sheetview.js';
-import {countAt, rhythmHint, sectionParts} from '../lib/rhythmhint.js';
+import {barChords, countAt, rhythmHint, rowChordLines, sectionParts} from '../lib/rhythmhint.js';
 
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
 /** @typedef {import('../lib/patterns.js').Pattern} Pattern */
@@ -321,47 +321,6 @@ export function mergeSimilar(rows, fits = () => true) {
         }
     }
     return sortRows(kept);
-}
-
-/**
- * Akkorde in einem Takt: der beim Taktanfang klingende und die Wechsel im Takt.
- * @param {Score} score Noten
- * @param {{tick: number, name: string}[]} events Akkordwechsel (chordTimeline())
- * @param {number} index Takt
- * @returns {{key: string, marks: {offset: number, name: string}[]}} key z. B. "C, G/B auf 3" ("ohne Akkord", wenn
- *   keiner klingt); marks mit Stelle in Ticks ab Taktanfang
- */
-function barChords(score, events, index) {
-    const mb = score.masterBars[index];
-    const end = mb.start + mb.calculateDuration();
-    const first = events.findLast(e => e.tick <= mb.start)?.name;
-    const changes = events.filter(e => e.tick > mb.start && e.tick < end);
-    return {
-        key: [first ?? 'ohne Akkord', ...changes.map(e =>
-            `${e.name} auf ${countAt(e.tick - mb.start, mb.timeSignatureDenominator)}`)].join(', '),
-        marks: [...(first ? [{offset: 0, name: first}] : []),
-            ...changes.map(e => ({offset: e.tick - mb.start, name: e.name}))],
-    };
-}
-
-/**
- * Akkorde über dem Raster eines Rhythmus: eine Zeile je Akkordfolge seiner Takte, jeder Akkord am Rasterplatz, an dem
- * er beginnt.
- * @param {Score} score Noten
- * @param {{tick: number, name: string}[]} events Akkordwechsel (chordTimeline())
- * @param {RhythmRow} row Rhythmus
- * @returns {{slot: number, name: string}[][]} ohne Takte ohne Akkord
- */
-export function rowChordLines(score, events, row) {
-    const slotTicks = WHOLE_TICKS / row.pattern.grid;
-
-    /** @type {Map<string, {slot: number, name: string}[]>} */
-    const lines = new Map();
-    for (const bar of [...row.bars].sort((a, b) => a - b)) {
-        const {key, marks} = barChords(score, events, bar);
-        if (!lines.has(key)) lines.set(key, marks.map(m => ({slot: Math.floor(m.offset / slotTicks), name: m.name})));
-    }
-    return [...lines.values()].filter(line => line.length);
 }
 
 /**

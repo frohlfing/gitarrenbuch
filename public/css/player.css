@@ -1359,6 +1359,12 @@
     margin-bottom: 1em;
 }
 
+/* Unter "Text" etwas mehr: Der Text beginnt mit Schrift (Abschnittsname, Akkorde) direkt an seiner Oberkante, die
+   Griffbilder und Patterns haben in ihrer Zeichnung oben noch Luft */
+.ls-page h3.ls-text-head {
+    margin-bottom: 1.4em;
+}
+
 /* Griffbilder, Patterns und Tabs mittig (die Überschriften bleiben links) */
 .ls-chords, .ls-patterns-row, .ls-tabs {
     justify-content: center;
@@ -1478,17 +1484,18 @@
     margin-bottom: .34em;
 }
 
-/* Abschnittsname wie in den Noten (alphaTab.core.mjs, GbSectionGlyph) im grauen Kasten, im Leadsheet auch fett und so
-   groß wie die Akkorde; ebenso in der Vorschau des Liedtexts (Bearbeitungsseite), dort kleiner und nicht fett. Als
+/* Abschnittsname wie in den Noten (alphaTab.core.mjs, GbSectionGlyph) im grauen Kasten, im Leadsheet und in der
+   Playerseite (Ansicht "Chords") auch fett, im Leadsheet so groß wie die Akkorde; ebenso in der Vorschau des Liedtexts
+   (Bearbeitungsseite), dort kleiner und nicht fett. Als
    Inline-Element braucht der Kasten keine zusätzliche Zeilenhöhe. Der Innenrand nur unten rückt die Großbuchstaben in
    die Mitte (die Schrift hat oben mehr Platz als unten). */
-.ls-text .tv-name, .elyrics-view .tv-name {
+.ls-text .tv-name, .text-view .tv-name, .elyrics-view .tv-name {
     padding: 0 .5em .13em;
     background: var(--paper-deep);
     color: #000;
 }
 
-.ls-text .tv-name {
+.ls-text .tv-name, .text-view .tv-name {
     font-weight: 700;
 }
 

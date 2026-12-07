@@ -31,6 +31,7 @@ import {readChordFile, simplifyChord} from '../lib/chordfile.js';
 import {findGrips} from '../lib/chordgrips.js';
 import {parseChord, rankChords, scaleTriads} from '../lib/chordtheory.js';
 import {openOverlay, showBusy} from '../ui/overlay.js';
+import {stepFromPlaceholder} from '../ui/form.js';
 import {findSong, saveSongFields} from '../lib/songs.js';
 import * as edit from '../lib/notation.js';
 import {applyMelody, audioClock, decodeAudio, detectMelody} from '../lib/pitchdetect.js';
@@ -47,6 +48,7 @@ import {
 } from '../lib/notation.js';
 import {perFrame, showTrackNames, SyncEditor} from './player.js';
 import {
+    BARS_PER_ROW_MAX,
     captureTabs,
     normalizeSheet,
     remapTabs,
@@ -330,6 +332,7 @@ function showFileLengths(host, s, scoreMs) {
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
 
 /** @typedef {import('../../../types/alphatab').model.Beat} Beat */
+/** @typedef {import('../../../types/alphatab').model.MasterBar} MasterBar */
 /** @typedef {import('../../../types/alphatab').model.Track} Track */
 
 /**
@@ -647,9 +650,6 @@ const WIDE_LAYOUT = '(min-width: 900px)';
  * mitschreiben würde; gespeichert werden sie so, wie sie in der Datei stehen (NoteEditor.writeTex()).
  */
 const STAFF_FLAGS = ['showStandardNotation', 'showTablature', 'showSlash', 'showNumbered'];
-
-/** Höchstzahl der Takte pro Zeile (Feld in der Leiste, wie LEADSHEET_BARS_PER_ROW_MAX in api/leadsheet.php). */
-const BARS_PER_ROW_MAX = 12;
 
 /** Einstellungen des Stylesheets für die Spurnamen (showTrackNames() in player.js). */
 const TRACK_NAME_STYLE = ['singleTrackTrackNamePolicy', 'multiTrackTrackNamePolicy', 'firstSystemTrackNameMode',
@@ -1201,6 +1201,9 @@ export class NoteEditor {
         this.part('edit-toolbar').addEventListener('change', this.onFieldChange);
         this.onFieldEnter = e => this.leaveFieldOnEnter(e);
         this.part('edit-left').addEventListener('keydown', this.onFieldEnter);
+        // Pfeile im leeren Feld Tempo zählen vom geltenden Tempo (Platzhalter) aus.
+        this.part('edit-left').addEventListener('keydown', stepFromPlaceholder);
+        this.part('edit-left').addEventListener('pointerdown', stepFromPlaceholder);
         this.part('edit-toolbar').addEventListener('keydown', this.onFieldEnter);
         // Liedtext: beim Schreiben (kurz nach dem letzten Tastendruck) in die Noten, ein Schritt für "Rückgängig" je
         // Bearbeitung des Felds.
@@ -1368,13 +1371,13 @@ export class NoteEditor {
           ${group === 'Effekt' ? this.insertToolsHtml() : ''}
         `).join('')}
         ${field('Takt', `<span class="etakt">${todoButton(svgIcon('anacrusis'), 'Auftakt (unvollständiger Takt)', '',
-            'anacrusis')}<input type="text" data-song="ts" list="esongSignatures" placeholder="4/4"
+            'anacrusis')}<input type="text" data-song="ts" list="esongSignatures"
           aria-label="Taktart" title="Taktart ab diesem Takt bis zum nächsten Wechsel"><datalist id="esongSignatures">${
             TIME_SIGNATURES.map(t => `<option value="${t}">`).join('')}</datalist><span class="efield-row">${
             num(20, 300, 'step="1" data-song="tempo" aria-label="Tempo" title="Tempo ab diesem Takt bis zum nächsten Wechsel"')} BPM
           <span class="etool-keyhint etool-tempohint" data-tempo-hint hidden>!</span></span></span>`)}
         ${field('Abschnitt (Umschalt+Einfg)', `<span class="eclearable"><input type="text" data-bar="section"
-          list="ebarSections" placeholder="z. B. Verse"><button type="button" class="eclear" data-clear-section
+          list="ebarSections"><button type="button" class="eclear" data-clear-section
           aria-label="Abschnitt entfernen" title="Abschnitt entfernen">×</button></span>
           <datalist id="ebarSections"></datalist>`)}
         <div class="efield echord">
@@ -1388,9 +1391,9 @@ export class NoteEditor {
             </span>
           </div>
         </div>
-        ${field('Text über dem Schlag (T)', '<input type="text" data-field="text" placeholder="z. B. Picking Pattern">')}
+        ${field('Text über dem Schlag (T)', '<input type="text" data-field="text">')}
         ${field('Liedtext-Silbe (Umschalt+L)', `<span class="echord-row"><input type="text" data-field="syllable"
-          placeholder="z. B. ja" title="Silbe an dieser Stelle, in der Textspur"><span class="ebtn-group">${
+          title="Silbe an dieser Stelle, in der Textspur"><span class="ebtn-group">${
             todoButton(svgIcon('syllableFromLeft'), 'Linke Silbe auf diesen Schlag ziehen', '', 'syllableFromLeft')}${
             todoButton(svgIcon('syllableFromRight'), 'Rechte Silbe auf diesen Schlag ziehen', '', 'syllableFromRight')}<button
           type="button" class="ebtn" data-cmd="lyricsReflow" title="${LYRICS_REFLOW_TITLE}"
@@ -1518,6 +1521,9 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         box.addEventListener('click', e => this.leadsheetTab.gridClick(/** @type {HTMLElement} */ (e.target)));
         // Text- und Zahlenfelder zeigt die Vorschau schon beim Tippen.
         box.addEventListener('input', e => this.leadsheetTab.typing(/** @type {HTMLElement} */ (e.target)));
+        // Pfeile in einem leeren Zahlenfeld (Tasten und die im Feld) zählen von der Vorgabe aus.
+        box.addEventListener('keydown', stepFromPlaceholder);
+        box.addEventListener('pointerdown', stepFromPlaceholder);
         // Reiter schon beim Drücken merken: Übernimmt ein Feld dabei seine Eingabe, zeichnet das die Liste neu und der
         // Klick ginge verloren; so zeigt sie gleich den neuen Reiter.
         box.addEventListener('pointerdown', e => this.leadsheetTab.pickListTab(/** @type {HTMLElement} */ (e.target)));
@@ -2697,7 +2703,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const lyrics = target.lyrics ? [...target.lyrics] : [''];
         const old = lyrics[0] ?? '';
         const lineEnd = old.endsWith(edit.LYRICS_BREAK);
-        lyrics[0] = syllable ? syllable + (lineEnd ? edit.LYRICS_BREAK : '') : '';
+        lyrics[0] = syllable ? syllable + edit.lyricsBreakOf(old) : '';
         target.lyrics = lyrics.some(l => l) ? lyrics : null;
         if (syllable || !lineEnd) return;
         // Gelöscht am Zeilenende: Der Umbruch geht auf die Silbe davor, sonst verschmölze die Zeile mit der nächsten.
@@ -3772,6 +3778,12 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         value('syllable', this.syllableAt(beat));
         const mb = beat.voice.bar.masterBar;
         this.fillField(fields, '[data-bar="section"]', sectionName(mb.section));
+        // Platzhalter: der Abschnitt, in dem der Takt liegt.
+        const section = /** @type {?HTMLInputElement} */ (fields.querySelector('[data-bar="section"]'));
+        if (section) {
+            section.placeholder = sectionName(this.score.masterBars.slice(0, mb.index + 1).findLast(m => m.section)
+                ?.section);
+        }
         this.fillBarSignature();
         this.showLyricsAt(beat);
     }
@@ -4190,16 +4202,27 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Füllt die Felder "Taktart" und "Tempo" im linken Panel mit den Werten am Takt des Cursors; weicht das Tempo der
-     * Audiospur dort ab, steht ein "!" neben dem Tempo (Tooltip mit dem Tempo der Audiospur).
+     * Füllt die Felder "Taktart" und "Tempo" im linken Panel nur, wenn die Partitur sie am Schlag des Cursors zeigt:
+     * am ersten Schlag von Takt 1 und eines Takts mit Wechsel; sonst bleiben sie leer, und der geltende Wert steht als
+     * Platzhalter darin. Weicht das Tempo der Audiospur am Takt ab, steht ein "!" neben dem Tempo (Tooltip mit dem
+     * Tempo der Audiospur).
      * @returns {void}
      */
     fillBarSignature() {
         const panel = this.part('edit-left');
         const mb = this.score?.masterBars[this.pos.bar];
         if (!panel || !mb) return;
-        this.fillField(panel, '[data-song="ts"]', `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`);
-        this.fillField(panel, '[data-song="tempo"]', edit.roundTempo(edit.tempoAt(this.score, this.pos.bar)));
+        const ts = (/** @type {?MasterBar} */ m) => m ? `${m.timeSignatureNumerator}/${m.timeSignatureDenominator}` : '';
+        const start = this.pos.beat === 0;
+        const shownTs = start && ts(mb) !== ts(mb.previousMasterBar);
+        const shownTempo = start && (!mb.index || mb.tempoAutomations.length > 0);
+        const tempo = edit.roundTempo(edit.tempoAt(this.score, mb.index));
+        this.fillField(panel, '[data-song="ts"]', shownTs ? ts(mb) : '');
+        this.fillField(panel, '[data-song="tempo"]', shownTempo ? tempo : '');
+        for (const [field, placeholder] of [['ts', ts(mb)], ['tempo', String(tempo)]]) {
+            const input = /** @type {?HTMLInputElement} */ (panel.querySelector(`[data-song="${field}"]`));
+            if (input) input.placeholder = placeholder;
+        }
         // Tempo der Audiospur im Abschnitt ohne Tempowechsel am Cursor (aus den Sync-Punkten): weicht es ab, ein
         // "!" daneben. Gemerkt je Takt und Stand der Noten: Die Rechnung geht über alle Sync-Punkte, der Cursor bewegt
         // sich oft.
@@ -4323,8 +4346,9 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
 
     /**
      * Füllt die Auswahlliste "Akkord" im linken Panel mit den Akkorden des Songs (in der Reihenfolge ihres ersten
-     * Auftretens, je Eintrag Name und Griff) und wählt den Akkord am Cursor. Der Knopf daneben ist "+" (neuer Akkord)
-     * ohne Akkord am Schlag, sonst "✎" (Akkord und Griff ändern); beide öffnen openChordDialog().
+     * Auftretens, je Eintrag Name und Griff) und wählt den Akkord am Cursor. Ohne Akkord am Schlag zeigt der leere
+     * Eintrag grau den Akkord, der dort klingt (Platzhalter, Klasse eplaceholder). Der Knopf daneben ist "+"
+     * (neuer Akkord) ohne Akkord am Schlag, sonst "✎" (Akkord und Griff ändern); beide öffnen openChordDialog().
      * @returns {void}
      */
     fillChordSelect() {
@@ -4338,11 +4362,15 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const chord = chordBeat?.chordId ? staff.chords?.get(chordBeat.chordId) ?? null : null;
         const names = [...new Set(edit.mergeChords(this.score).map(m => m.chord.name))];
         if (chord && !names.includes(chord.name)) names.push(chord.name);
+        // Akkord, der am Schlag klingt (der letzte bis dorthin), als Platzhalter im leeren Eintrag.
+        const at = beat ? beat.voice.bar.masterBar.start + beat.playbackStart : -1;
+        const sounding = chord ? '' : edit.mergeChords(this.score).findLast(m => m.tick <= at)?.chord.name ?? '';
+        select.classList.toggle('eplaceholder', !!sounding);
         // Name und Griff in Spalten (Festbreitenschrift, geschützte Leerzeichen).
         const width = Math.max(0, ...names.map(n => n.length)) + 2;
         const strings = staff?.tuning.length ?? 6;
         select.innerHTML = ['', ...names].map(n => {
-            const text = n ? n.padEnd(width, '\u00a0') + this.songChordGrip(n, strings) : '–';
+            const text = n ? n.padEnd(width, '\u00a0') + this.songChordGrip(n, strings) : sounding;
             return `<option value="${escapeHtml(n)}"${n === (chord?.name ?? '') ? ' selected' : ''}>${escapeHtml(text)}</option>`;
         }).join('');
         const title = chord ? 'Akkord und Griff ändern …' : 'Neuer Akkord mit Griff …';
@@ -5187,7 +5215,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     /**
      * Übernimmt ein Feld "Song": Tonart (ganzer Song), Capo und Tuning (die Bünde und Griffe bleiben) aus der
      * Werkzeugleiste, Taktart und Tempo aus dem linken Panel. Taktart und Tempo gelten ab dem Takt am Cursor bis zum
-     * nächsten Wechsel; ist das Tempo dort gleich dem davor oder das Feld leer, gibt es keinen Wechsel.
+     * nächsten Wechsel; ist der Wert dort gleich dem davor oder das Feld leer, gibt es keinen Wechsel.
      * @param {HTMLInputElement} input Feld (data-song)
      * @returns {void}
      */
@@ -5203,7 +5231,10 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                     break;
                 }
                 case 'ts': {
-                    const ts = parseTimeSignature(value);
+                    // Leer: kein Wechsel, die Taktart des Takts davor gilt weiter.
+                    const prev = bar > 0 ? this.score.masterBars[bar - 1] : null;
+                    const ts = value ? parseTimeSignature(value)
+                        : prev && {num: prev.timeSignatureNumerator, den: prev.timeSignatureDenominator};
                     if (ts) edit.setTimeSignature(this.score, bar, ts.num, ts.den);
                     else this.toast('Taktart wie 4/4, 3/4 oder 6/8 angeben.');
                     break;

@@ -197,7 +197,7 @@ async function showSong(song) {
             <button type="button" id="songDataBtn">Stammdaten</button>
             <button type="button" id="displayBtn">Darstellung</button>
             <button type="button" id="exportBtn" title="Notation mit Audiospur als Guitar-Pro-Datei (.gp)">GP-Export</button>
-            <button type="button" id="leadsheetPrintBtn" title="Das Leadsheet drucken (auch als PDF)">Leadsheet drucken</button>
+            <button type="button" id="leadsheetPrintBtn" title="Das Leadsheet drucken">Drucken</button>
         </div>
     `;
     songView.querySelector('.songhead').append(menuWrap);
