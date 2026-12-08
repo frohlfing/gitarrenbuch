@@ -10,8 +10,6 @@
  *     zum Chorus, "So this is Christ-" zum Verse 1). Nichts wird rot, keine Silbe wandert, der Text steht danach so da.
  *   - Zurück: Wörter eines Auftakts (vor dem Anfang des Abschnitts gesungen) ans Ende des Abschnitts davor (z. B.
  *     "Sing-in':" zum Verse). Ebenso.
- *   - Nachlauf: ein Wort, das schon im nächsten Abschnitt gesungen wird, ans Ende des Abschnitts davor. Es bleibt auf
- *     seinem Schlag, der Abschnitt davor bekommt ihn (Nachlauf, LYRICS_TAIL). Andere Silben bleiben in jedem Fall.
  *   - Ersetzen, Löschen, Trennen ("ein" → "e-in"), Zusammenziehen ("mer-ry" → "merry") eines Worts: Nur die Schläge
  *     dieses Worts (und freie Noten in seiner Lücke) ändern sich. Passt es nicht, wird der Abschnitt rot.
  *
@@ -280,25 +278,6 @@ function testSong(slug) {
             next[i + 1].lines[0] = wordsOf(next[i + 1].lines[0]).slice(j).join(' ');
             const newText = joinBlocks(next);
             count('Zurück', slug, `${name}: "${moving.join(' ')}"`, strict(apply(tex, newText), newText));
-        }
-
-        // Nachlauf: Auftakt und das erste Wort danach ans Ende von A.
-        const after = first[pickup.length];
-        if (after?.beats.length && first.length > pickup.length + 1) {
-            const next = clone(blocks);
-            const moving = first.slice(0, pickup.length + 1).map(w => w.word);
-            next[i].lines[next[i].lines.length - 1] = glue(next[i].lines.at(-1), moving.join(' '));
-            next[i + 1].lines[0] = wordsOf(next[i + 1].lines[0]).slice(pickup.length + 1).join(' ');
-            const newText = joinBlocks(next);
-            const r = apply(tex, newText);
-            // Erlaubt: die Schläge des Worts, freie Noten, auf die es kommt, gleiche Wörter daneben.
-            const free = r.before.map((x, k) => x ? -1 : k).filter(k => k >= 0);
-            const errors = onlyMoved(r, new Set([...after.beats, ...free, ...sameNeighbours(base, after.beats)]));
-            const red = r.lefts.map((n, k) => n && k !== i ? `Teil ${k}: ${n}` : '').filter(Boolean);
-            if (red.length) errors.push(`rot, wo es nicht sein darf: ${red.join(', ')}`);
-            if (r.lefts[i] > after.beats.length) errors.push(`Teil ${i}: ${r.lefts[i]} Silben ohne Schlag`);
-            if (!r.lefts[i] && r.back !== newText) errors.push('nicht rot, aber Text danach anders');
-            count('Nachlauf', slug, `${name}: "${after.word}"`, errors);
         }
     }
 

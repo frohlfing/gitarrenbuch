@@ -12,11 +12,9 @@
  * Auftakt darin ebenfalls ohne Taktstrich.
  * Zeilenumbrüche stehen als "\n" am Ende der letzten Silbe einer Zeile in den Noten (LYRICS_BREAK in notation.js,
  * gesetzt im Reiter "Liedtext"); hat eine Strophe keine, ergeben sie sich aus Satzzeichen, Pausen und Abschnitten.
- * Ein doppelter ("\n\n", LYRICS_TAIL) beendet einen Nachlauf: eine Zeile, die erst im nächsten Abschnitt endet und
- * trotzdem zum Abschnitt davor gehört.
  */
 
-import {chordsTrack, endsLyricsLine, endsSectionTail, lyricsTrack, mergeChords, playOrder} from './notation.js';
+import {chordsTrack, endsLyricsLine, lyricsTrack, mergeChords, playOrder} from './notation.js';
 import {gripOf} from './chords.js';
 
 /** @typedef {import('../../../types/alphatab').model.Score} Score */
@@ -24,9 +22,8 @@ import {gripOf} from './chords.js';
 
 /**
  * Silbe mit absoluter Zeit in Abspielreihenfolge. br: Die Silbe beendet eine Zeile (gespeicherter Zeilenumbruch);
- * fehlt, wenn ihre Strophe keine gespeicherten Umbrüche hat (dann bricht splitPhrases() selbst um). tail: Sie beendet
- * einen Nachlauf (LYRICS_TAIL in notation.js).
- * @typedef {{t: number, end: number, text: string, br?: boolean, tail?: boolean}} Syllable
+ * fehlt, wenn ihre Strophe keine gespeicherten Umbrüche hat (dann bricht splitPhrases() selbst um).
+ * @typedef {{t: number, end: number, text: string, br?: boolean}} Syllable
  */
 
 /**
@@ -143,8 +140,7 @@ function versesWithBreaks(track) {
  * @returns {Syllable}
  */
 function syllable(t, end, raw, explicit) {
-    return explicit ? {t, end, text: raw.trim(), br: endsLyricsLine(raw), tail: endsSectionTail(raw)}
-        : {t, end, text: raw.trim()};
+    return explicit ? {t, end, text: raw.trim(), br: endsLyricsLine(raw)} : {t, end, text: raw.trim()};
 }
 
 /**
@@ -152,7 +148,6 @@ function syllable(t, end, raw, explicit) {
  * gespeicherte Umbrüche auch bei längerer Pause oder Satzzeichen, dann nie mitten im Wort. Ein Auftakt gehört schon
  * zum neuen Abschnitt: mit gespeicherten Umbrüchen eine Zeile, die vor ihm beginnt und ohne Umbruch in ihm weitergeht
  * (setLyricsText() in notation.js setzt ans Ende jedes Abschnitts einen), sonst eine, die erst im Takt davor beginnt.
- * Ausnahme ist der Nachlauf: Endet eine solche Zeile mit LYRICS_TAIL (tail), bleibt sie beim alten Abschnitt.
  * @param {Syllable[]} syllables Silben, nach Zeit sortiert
  * @param {SectionMark[]} sections Abschnitte, nach Zeit sortiert
  * @param {function(number): {t: number, end: number}} barAt Takt, in dem ein Tick liegt
@@ -162,27 +157,21 @@ function splitPhrases(syllables, sections, barAt) {
     /** @type {{syl: Syllable[], section: ?SectionMark}[]} */
     const phrases = [];
     let current = null;
-    for (const [i, s] of syllables.entries()) {
+    for (const s of syllables) {
         const prev = current?.syl.at(-1);
         // Liegen mehrere Abschnitte dazwischen (z. B. ein Zwischenspiel ohne Text), zählt der letzte.
         const between = prev ? sections.filter(x => x.t > prev.t && x.t <= s.t) : [];
         const sectionBetween = between.at(-1) ?? null;
         const explicit = prev?.br !== undefined;
-        // Nachlauf: Die Zeile geht ohne Umbruch über die Grenze und endet mit LYRICS_TAIL im Abschnitt dahinter (nicht
-        // erst nach einer weiteren Grenze: Bis dorthin kann sie noch ein Auftakt sein, z. B. "Wa-ha- | hau. | Am").
-        const end = explicit ? syllables.slice(i).find(x => x.br) : undefined;
-        const tail = explicit && !!sectionBetween && between.length === 1 && !prev.br && !!end?.tail
-            && !sections.some(x => x.t > sectionBetween.t && x.t <= end.t);
-        const pickup = !tail && !!sectionBetween && current !== null
+        const pickup = !!sectionBetween && current !== null
             && (explicit ? between.length === 1 : current.syl[0].t >= barAt(sectionBetween.t - 1).t);
-        const split = !!sectionBetween && !pickup && !tail;
         const chars = current ? current.syl.reduce((n, x) => n + x.text.length + 1, 0) : 0;
         const gap = prev ? s.t - prev.end : 0;
-        const lineEnd = !current || split || (explicit ? prev.br : gap >= HALF_NOTE_TICKS * 2
+        const lineEnd = !current || (sectionBetween && !pickup) || (explicit ? prev.br : gap >= HALF_NOTE_TICKS * 2
             || (chars >= LINE_SOFT_CHARS && gap >= HALF_NOTE_TICKS / 2)
             || (/[.!?;:]$/.test(prev.text) && current.syl.length >= LINE_MIN_SYLLABLES)
             || (/,$/.test(prev.text) && current.syl.length >= LINE_COMMA_SYLLABLES));
-        const midWord = !explicit && prev?.text.endsWith('-') && !split;
+        const midWord = !explicit && prev?.text.endsWith('-') && !(sectionBetween && !pickup);
         if (!current || (lineEnd && !midWord)) {
             current = {syl: [], section: null};
             phrases.push(current);
@@ -212,7 +201,7 @@ export function lyricsLines(score, track) {
 /**
  * Abschnitte für den Liedtext, in der Reihenfolge der Abschnittszeilen von lyricsLines(): Name, Anfang des Abschnitts
  * (start) und Anfang seines Texts (t), das ist start oder, wenn seine erste Zeile schon im Takt davor beginnt, der
- * Anfang dieser Zeile; endet der Text des Abschnitts davor erst in ihm (Nachlauf), das Ende dieses Texts.
+ * Anfang dieser Zeile.
  * @param {Score} score Noten
  * @param {import('../../../types/alphatab').model.Track} track Spur mit dem Text
  * @returns {{t: number, start: number, name: string}[]} Zeiten in Ticks (Reihenfolge der Noten, ohne Wiederholungen)
@@ -276,13 +265,6 @@ function layoutLyrics(score, track) {
             headers(section.t);
             const index = sections.indexOf(section);
             starts[index].t = Math.min(starts[index].t, p.syl[0].t);
-        }
-        // Ein Nachlauf endet im nächsten Abschnitt: Dessen Text beginnt erst dahinter.
-        const last = p.syl.at(-1);
-        const reached = sectionAt(last.t);
-        if (reached && reached !== section) {
-            const index = sections.indexOf(reached);
-            starts[index].t = Math.max(starts[index].t, last.end);
         }
         // Mehrere Wörter auf einem Schlag stehen mit "_" verbunden da ("mir_zu."), siehe splitSyllables().
         lines.push(p.syl.reduce((line, s) => line + (line && !line.endsWith('-') ? ' ' : '') + s.text.replace(/\s+/g, '_'),
@@ -356,8 +338,7 @@ export function buildTextModel(score, barsPerRow = 0) {
     const barAt = t => bars.find(b => b.t <= t && t < b.end) ?? bars[bars.length - 1];
 
     // 2. Zeilen (splitPhrases()), mit demselben Abschnitt wie im Feld "Liedtext" (lyricsLines()): Eine Zeile gehört zum
-    // Abschnitt, in dem sie beginnt, außer sie beginnt im Takt davor und läuft in ihn hinein (Auftakt, nicht aber ein
-    // Nachlauf).
+    // Abschnitt, in dem sie beginnt, außer sie beginnt im Takt davor und läuft in ihn hinein.
     const phrases = splitPhrases(syllables, sections, barAt);
     for (const p of phrases) p.section ??= sectionAt(p.syl[0].t);
 

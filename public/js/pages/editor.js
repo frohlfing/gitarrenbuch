@@ -2703,7 +2703,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         const lyrics = target.lyrics ? [...target.lyrics] : [''];
         const old = lyrics[0] ?? '';
         const lineEnd = old.endsWith(edit.LYRICS_BREAK);
-        lyrics[0] = syllable ? syllable + edit.lyricsBreakOf(old) : '';
+        lyrics[0] = syllable ? syllable + (lineEnd ? edit.LYRICS_BREAK : '') : '';
         target.lyrics = lyrics.some(l => l) ? lyrics : null;
         if (syllable || !lineEnd) return;
         // Gelöscht am Zeilenende: Der Umbruch geht auf die Silbe davor, sonst verschmölze die Zeile mit der nächsten.

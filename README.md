@@ -1105,8 +1105,8 @@ Findet sich so keiner, lockert die Suche die Bedingungen schrittweise; zu jedem 
 ##### Wo steht der Text?
 
 Text, Akkorde und Abschnitte stehen in den Noten: Silben und Akkorde hängen an den Schlägen, Abschnitte sind Marker an 
-den Takten, ein Zeilenumbruch ist ein `\n` am Ende der letzten Silbe einer Zeile, ein Nachlauf (siehe unten) ein
-`\n\n`. Der Liedtext-Editor im Bearbeitungsseite zeigt diesen Text als Fließtext mit Abschnittszeilen (`[Verse]`).  
+den Takten, ein Zeilenumbruch ist ein `\n` am Ende der letzten Silbe einer Zeile. Der Liedtext-Editor im 
+Bearbeitungsseite zeigt diesen Text als Fließtext mit Abschnittszeilen (`[Verse]`).  
 
 ##### Liedtext auf die Schläge verteilen
 
@@ -1137,16 +1137,9 @@ Beginnt die erste Zeile eines Abschnitts schon vor ihm und geht ohne Umbruch in 
 über mehrere Takte ("[Chorus]" mit "A ve-ry mer-ry Christ-mas"). Wörter, die man vom Ende eines Abschnitts an den
 Anfang der ersten Zeile des nächsten zieht oder zurück, bleiben auf ihren Schlägen: Die Noten, die ein Abschnitt hinter
 seinem Text nicht mehr braucht, bekommt der nächste, und der Auftakt bleibt beim Abschnitt, solange dessen Text noch
-damit beginnt. Hat ein Abschnitt noch keinen Text, bekommt sein neuer Text von den Noten davor nur die freien am Ende
-des Takts vor ihm.
-
-**Nachlauf:**   
-Das Gegenstück zum Auftakt: Die letzte Zeile eines Abschnitts endet erst im nächsten, meist auf dessen Eins ("wie
-wert-voll Le-ben ist." am Ende eines Chorus, "ist." schon unter dem nächsten Akkord). An den Noten allein ist das nicht
-vom Auftakt zu unterscheiden ("A ve-ry mer-ry Christ-mas"); es entscheidet, unter welcher Abschnittszeile die Zeile im
-Liedtext-Editor steht. Steht sie am Ende des Abschnitts davor, bekommt dieser die Schläge am Anfang des nächsten, auf
-denen ihre letzten Silben gesungen werden, und deren letzte Silbe ein zweites `\n`. Ohne das gilt die Zeile wieder als
-Auftakt.
+damit beginnt. Ein Wort, das erst im nächsten Abschnitt gesungen wird, passt nur dann ans Ende des Abschnitts davor,
+wenn dort noch eine Note frei ist; sonst wird der Abschnitt rot. Hat ein Abschnitt noch keinen Text, bekommt sein
+neuer Text von den Noten davor nur die freien am Ende des Takts vor ihm.
 
 **Test:**   
 `node tests/lyricstest.mjs` prüft das an allen Songs mit Text: eigener Text, Wörter über Abschnittsgrenzen ziehen,

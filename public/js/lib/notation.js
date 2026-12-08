@@ -357,32 +357,6 @@ export function endsLyricsLine(syllable) {
 }
 
 /**
- * Nachlauf: Endet der Text eines Abschnitts erst im nächsten (z. B. "wie wert-voll Le-ben | ist." am Ende eines
- * Chorus, "ist." auf der Eins des nächsten Abschnitts), steht an seiner letzten Silbe ein zweiter Zeilenumbruch. So
- * gehört die Zeile zum Abschnitt davor; ohne ihn ist sie ein Auftakt des nächsten (splitPhrases() in textmodel.js).
- * An den Noten allein ist das nicht zu erkennen: "A ve-ry mer-ry | Christ-mas" ist ein Auftakt. Setzt setLyricsText().
- */
-export const LYRICS_TAIL = LYRICS_BREAK + LYRICS_BREAK;
-
-/**
- * Ob eine Silbe einen Nachlauf beendet (LYRICS_TAIL am Ende).
- * @param {?string} syllable Silbe aus beat.lyrics
- * @returns {boolean}
- */
-export function endsSectionTail(syllable) {
-    return /\S\s*\n\s*\n\s*$/.test(syllable ?? '');
-}
-
-/**
- * Umbruch am Ende einer Silbe, wie er beim Ändern der Silbe bleiben soll.
- * @param {?string} syllable Silbe aus beat.lyrics
- * @returns {string} LYRICS_TAIL, LYRICS_BREAK oder ''
- */
-export function lyricsBreakOf(syllable) {
-    return endsSectionTail(syllable) ? LYRICS_TAIL : endsLyricsLine(syllable) ? LYRICS_BREAK : '';
-}
-
-/**
  * Spur, die die meisten Schläge mit einer Eigenschaft hat; bei Gleichstand die vordere.
  * @param {Score} score Noten
  * @param {function(Beat): boolean} test Eigenschaft
@@ -3143,18 +3117,15 @@ function unusedBeats(beats, syllables) {
  * nur, was sich am Text geändert hat (placeSyllables()). Der Text eines Abschnitts kommt in die Schläge seines
  * Abschnitts (blockSections()), ein zu langer verschiebt nicht die folgenden; Abschnitte ohne Text im Liedtext
  * verlieren ihre Silben. Der Auftakt eines Abschnitts (seine Silben vor seinem Anfang, ab dem Anfang seines Texts t)
- * bleibt bei ihm, soweit sein Text noch damit beginnt; was er nicht mehr hat, bekommt der Abschnitt davor. Ebenso
- * der Nachlauf (LYRICS_TAIL): Endet der Text eines Abschnitts mit Silben, die am Anfang des nächsten gesungen werden,
- * und geht dessen Text dahinter weiter, bekommt er deren Schläge; seine letzte Silbe trägt dann LYRICS_TAIL. Wörter,
- * die nur in den Abschnitt davor oder danach wandern (am Ende des einen, am Anfang des anderen), bleiben so auf ihren
+ * bleibt bei ihm, soweit sein Text noch damit beginnt; was er nicht mehr hat, bekommt der Abschnitt davor. Wörter, die
+ * nur in den Abschnitt davor oder danach wandern (am Ende des einen, am Anfang des anderen), bleiben so auf ihren
  * Schlägen: Die Noten, die ein Abschnitt hinter seinem Text nicht mehr braucht, bekommt der nächste mit ihren Silben
  * von vorher. Ein Abschnitt ohne Text bekommt davon nur die freien Noten am Ende des Takts davor (pickupBeats()).
  * Weitere Strophen bleiben.
  * @param {Track} track Spur
  * @param {string} text Liedtext
  * @param {{start: number, name: string, t?: number}[]} sections Abschnitte nach Zeit (lyricsSectionStarts() in
- *   textmodel.js): Anfang des Abschnitts und seines Texts (t, ohne: start; davor bei einem Auftakt, dahinter nach
- *   dem Nachlauf des Abschnitts davor)
+ *   textmodel.js): Anfang des Abschnitts und seines Texts (t, ohne: start)
  * @returns {{placed: number, left: number, lefts: number[], missing: boolean[], beats: Beat[][]}} gesetzte Silben,
  *   solche ohne Schlag; je Teil von splitLyricsBlocks(): Silben ohne Schlag, ob der Abschnitt in den Noten fehlt, und
  *   die Schläge seiner Silben (in der Reihenfolge der Silben ohne "_")
@@ -3168,19 +3139,14 @@ export function setLyricsText(track, text, sections) {
     const time = beat => beat.voice.bar.masterBar.start + beat.playbackStart;
     const blocks = splitLyricsBlocks(text);
     const matched = blockSections(blocks, sections);
-    // Je Abschnitt der Noten ein Teil, ab seinem Takt (nach einem Nachlauf des Abschnitts davor erst ab dessen Ende):
-    // mit dem Text seines Teils im Liedtext oder leer. pickup: Anfang des Auftakts des nächsten Abschnitts (Anfang
-    // seines Texts; ohne Auftakt das Ende des Teils); next: Anfang des nächsten Abschnitts.
-    const begin = s => s ? Math.max(s.start, s.t ?? s.start) : Infinity;
-    const pickupOf = s => s ? Math.min(s.t ?? s.start, begin(s)) : Infinity;
-    const parts = [{
-        block: 0, from: -Infinity, to: begin(sections[0]), pickup: pickupOf(sections[0]),
-        next: sections[0]?.start ?? Infinity,
-    }];
+    // Je Abschnitt der Noten ein Teil, ab seinem Takt: mit dem Text seines Teils im Liedtext oder leer. pickup: Anfang
+    // des Auftakts des nächsten Abschnitts (Anfang seines Texts).
+    const pickupOf = s => s ? Math.min(s.t ?? s.start, s.start) : Infinity;
+    const parts = [{block: 0, from: -Infinity, to: sections[0]?.start ?? Infinity, pickup: pickupOf(sections[0])}];
     sections.forEach((s, k) => {
         parts.push({
-            block: matched.indexOf(k), from: begin(s), to: begin(sections[k + 1]), pickup: pickupOf(sections[k + 1]),
-            next: sections[k + 1]?.start ?? Infinity,
+            block: matched.indexOf(k), from: s.start, to: sections[k + 1]?.start ?? Infinity,
+            pickup: pickupOf(sections[k + 1]),
         });
     });
     const lefts = blocks.map(() => 0);
@@ -3197,12 +3163,9 @@ export function setLyricsText(track, text, sections) {
 
     /** @type {Beat[]} */
     let carry = [];
-    // Schläge am Anfang eines Teils, die der Teil davor für seinen Nachlauf genommen hat.
-    /** @type {Set<Beat>} */
-    let taken = new Set();
     parts.forEach((part, k) => {
         const syllables = part.block >= 0 ? splitSyllables(blocks[part.block].text) : [];
-        const all = beats.filter(b => time(b) >= part.from && time(b) < part.to && !taken.has(b));
+        const all = beats.filter(b => time(b) >= part.from && time(b) < part.to);
         // Der Auftakt des nächsten Abschnitts (seine Silben ab dem Anfang seines Texts) bleibt bei ihm, soweit sein
         // Text noch damit beginnt; nur was er nicht mehr hat, darf dieser Teil nutzen ("Sing-in':" ans Ende des Verse).
         const next = parts[k + 1];
@@ -3217,19 +3180,6 @@ export function setLyricsText(track, text, sections) {
             && (firstOwn === undefined || nextText.length === m || nextText[m] === firstOwn);
         let claimed = Math.min(sungTail.length, nextText.length);
         while (claimed && !fits(claimed)) claimed--;
-        // Endet der Text dieses Teils aber mit dem ganzen Auftakt und den ersten Silben dahinter (Nachlauf, siehe
-        // unten), bleibt der Auftakt hier, auch wenn der Text des nächsten wieder so beginnt ("With or with-out |
-        // you." ans Ende des Verse, der Chorus singt danach noch einmal "With or with-out you.").
-        const ownText = syllables.map(x => x.trim()).filter(Boolean);
-        const nextAll = next ? beats.filter(b => time(b) >= next.from && time(b) < next.to) : [];
-        const nextSung = nextAll.filter(b => b.lyrics?.[0]?.trim());
-        const endsWith = list => list.length <= ownText.length
-            && list.every((x, i) => ownText[ownText.length - list.length + i] === x);
-        const pickupText = sungTail.map(b => b.lyrics[0].trim());
-        const keepsPickup = claimed > 0 && claimed === sungTail.length && nextSung.some((b, m) => endsWith(
-            [...pickupText, ...nextSung.slice(0, m + 1).map(x => x.lyrics[0].trim())])
-            && nextText[0] === nextSung[m + 1]?.lyrics[0].trim());
-        if (keepsPickup) claimed = 0;
         const cut = claimed ? all.indexOf(sungTail[sungTail.length - claimed]) : all.length;
         const own = all.slice(0, cut);
         // Vorn die Noten, die der Teil davor abgibt, mit ihren Silben von vorher: Stehen sie jetzt am Anfang dieses
@@ -3237,25 +3187,8 @@ export function setLyricsText(track, text, sections) {
         // Braucht er sie nicht (auch ohne Text, z. B. ein Zwischenspiel), gibt er sie weiter.
         const lead = carry;
         for (const b of lead) b.lyrics = original.get(b) ?? null;
-        // Nachlauf: Endet der Text mit Silben, die in den Schlägen dieses Teils nicht vorkommen (keiner gleich
-        // gebliebenen zugeordnet, commonPairs() wie in placeSyllables()), aber am Anfang des nächsten Teils gesungen
-        // werden, und geht der Text des nächsten dahinter weiter, nutzt dieser Teil auch deren Schläge ("ist." vom
-        // Anfang des nächsten Abschnitts ans Ende des Chorus).
-        const ownSung = [...lead, ...own].filter(b => b.lyrics?.[0]?.trim()).map(b => b.lyrics[0].trim());
-        const kept = commonPairs(withWords(ownSung), withWords(ownText)).at(-1)?.[1] ?? -1;
-        const tails = m => nextSung.slice(0, m).every((b, i) => b.lyrics[0].trim() === ownText[ownText.length - m + i])
-            && (!nextText.length || nextText[0] === nextSung[m]?.lyrics[0].trim());
-        let tail = part.block >= 0 ? Math.min(nextSung.length, ownText.length - 1 - kept) : 0;
-        while (tail && !tails(tail)) tail--;
-        const tailBeats = tail ? nextAll.filter(b => time(b) <= time(nextSung[tail - 1])) : [];
-        taken = new Set(tailBeats);
-        const partBeats = [...lead, ...own, ...tailBeats];
+        const partBeats = [...lead, ...own];
         const result = placeSyllables(partBeats, syllables);
-        // Liegt die letzte Silbe des Texts schon im nächsten Abschnitt, beendet sie einen Nachlauf.
-        const lastSung = part.block >= 0 ? partBeats.findLast(b => b.lyrics?.[0]?.trim()) : undefined;
-        if (lastSung && time(lastSung) >= part.next) {
-            lastSung.lyrics = [lastSung.lyrics[0].trim() + LYRICS_TAIL, ...lastSung.lyrics.slice(1)];
-        }
         placed += result.placed;
         if (part.block >= 0) {
             lefts[part.block] = result.left;
@@ -3981,7 +3914,7 @@ export function tieChain(alphaTab, beat, parts) {
 
 /**
  * Hängt eine Silbe an eine andere (beide landen auf einem Schlag): Silben eines Worts ("Frank-" "furt") ohne
- * Trennstrich zusammen, sonst mit Leerzeichen. Ein Zeilenumbruch (LYRICS_BREAK, LYRICS_TAIL) bleibt am Ende.
+ * Trennstrich zusammen, sonst mit Leerzeichen. Ein Zeilenumbruch (LYRICS_BREAK) bleibt am Ende.
  * @param {string} a erste Silbe
  * @param {string} b zweite Silbe
  * @returns {string}
@@ -3991,9 +3924,7 @@ export function joinSyllables(a, b) {
     const right = (b ?? '').trim();
     if (!left || !right) return left || right;
     const text = left.endsWith('-') ? left.slice(0, -1) + right : `${left} ${right}`;
-    // Der längere Umbruch bleibt (ein Nachlauf vor einem einfachen).
-    const end = [a, b].map(lyricsBreakOf).reduce((x, y) => (y.length > x.length ? y : x));
-    return end ? text.replace(/\s*\n\s*/g, ' ') + end : text;
+    return /\n\s*$/.test(a) || /\n\s*$/.test(b) ? text.replace(/\s*\n\s*/g, ' ') + LYRICS_BREAK : text;
 }
 
 /**
