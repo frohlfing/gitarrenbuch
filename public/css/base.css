@@ -585,7 +585,7 @@ kbd {
     white-space: nowrap;
 }
 
-/* Akkorde über dem Raster ("Rhythmus ableiten"): ab dem Rasterplatz, ohne die Spalte zu verbreitern. */
+/* Akkorde über dem Raster ("Rhythmus ableiten"): über dem Rasterplatz zentriert, ohne die Spalte zu verbreitern. */
 .pgrid-chord td {
     position: relative;
     height: 1.25em;
@@ -593,13 +593,19 @@ kbd {
 
 .pgrid-chord span {
     position: absolute;
-    left: .15rem;
+    left: 50%;
     bottom: 0;
+    transform: translateX(-50%);
     font-weight: 600;
 }
 
 .pgrid td.pgrid-beat {
     border-left: 1px solid var(--rule);
+}
+
+/* Taktstrich zwischen den Takten eines Patterns über zwei Takte, durch alle Zeilen (auch die Akkordzeilen) */
+.pgrid td.pgrid-bar {
+    border-left: 1.5px solid var(--ink-soft);
 }
 
 .pgrid-count td {

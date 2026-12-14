@@ -566,18 +566,60 @@
     visibility: hidden;
 }
 
-/* Takt ohne eigene Silbe: nur Taktstrich und Akkord, etwas Abstand zum nächsten */
+/* Takt ohne eigene Silbe: nur Taktstrich und Akkord, etwas Abstand zum nächsten (--tv-gap). Auch ohne Akkordname
+   (der Akkord klingt weiter) hat er eine Mindestbreite (--tv-min, plus Abstand). */
 .tv-empty .tv-chord {
-    padding-right: .8em;
+    --tv-gap: .8em;
+    --tv-min: 1em;
+    padding-right: var(--tv-gap);
 }
 
-/* Taktzeile (Abschnitt ohne Text): nur die Akkordzeile, die Takte weiter auseinander */
+.tv-empty[data-bar] .tv-chord {
+    min-width: calc(var(--tv-min) + var(--tv-gap));
+}
+
+/* Taktzeile (Abschnitt ohne Text): nur die Akkordzeile, jeder Takt mindestens so breit wie "|Am" */
 .tv-barrow .tv-syl {
     display: none;
 }
 
 .tv-barrow .tv-empty .tv-chord {
-    padding-right: 1.6em;
+    --tv-gap: 1em;
+    --tv-min: 2em;
+}
+
+/* Takt ohne Silbe mit Akkorden an ihrer Stelle im Takt (placedHtml() in ui/textview.js): "| C |", "|  C|". Der
+   Takt ist so breit wie die Namen hintereinander plus Abstand (tv-ghost, unsichtbar), mindestens 2em plus Abstand;
+   darüber liegen die Abschnitte der Akkorde (tv-at), je so breit wie ihr Anteil an der Zeit, bis kurz vor den
+   nächsten Taktstrich. */
+.tv-part.tv-placed .tv-chord {
+    display: flex;
+    padding-right: 0;
+    --tv-min: 2em;
+}
+
+.tv-place {
+    flex: 1;
+    display: inline-grid;
+}
+
+.tv-ghost,
+.tv-spots {
+    grid-area: 1 / 1;
+}
+
+.tv-ghost {
+    visibility: hidden;
+    padding-right: var(--tv-gap);
+}
+
+.tv-spots {
+    display: flex;
+    margin-right: .3em;
+}
+
+.tv-at:not(:last-child) {
+    padding-right: .25em;
 }
 
 .transport {
@@ -1023,7 +1065,7 @@
     flex: 1;
 }
 
-/* Einpassen (fitTextPages() in ui/sheetview.js): Hinweis auf die gekürzte Fassung, Strophen ohne Akkorde. */
+/* Einpassen (fitTextPages() in ui/sheetview.js): Hinweis auf die gekürzte Fassung, Abschnitte ohne Akkorde. */
 .ls-short {
     font-size: .5em;
     font-weight: 400;
@@ -1031,15 +1073,26 @@
 }
 
 .ls-nochords .tv-chord,
+.ls-nochords .tv-part.tv-placed .tv-chord,
 .ls-nochords .tv-barrow {
     display: none;
 }
 
-/* Fußzeile: Seite 2 links Titel und Interpret, letzte Seite rechts das Datum, klein und unauffällig. */
+/* Fußzeile: Seite 2 links Titel und Interpret, letzte Seite rechts das Datum, klein und unauffällig, durch eine
+   Linie vom Inhalt getrennt (der bei vollem Blatt bis an den unteren Rand reicht). */
+.ls-page:has(.ls-foot, > .ls-date)::before {
+    content: "";
+    position: absolute;
+    left: 7cqw;
+    right: 7cqw;
+    top: 136cqw;
+    border-top: 1px solid var(--rule);
+}
+
 .ls-foot,
 .ls-date {
     position: absolute;
-    top: 136.2cqw;
+    top: 136.5cqw;
     font-size: calc(9.5 * .168cqw);
     color: var(--ink-soft);
 }
@@ -1200,6 +1253,12 @@
     margin-top: auto;
 }
 
+/* Die Saitenbeschriftung eines Picking Patterns steht links über (Breite aus gridSvg() in ui/sheetview.js): Mittig
+   steht das Raster, so stehen die Zählzeiten von Strumming und Picking Patterns gleicher Länge untereinander. */
+.ls-patterns-row .pgrid-svg {
+    margin-left: calc(-1 * var(--pgrid-label, 0px));
+}
+
 /* Picking Pattern ohne eigene Überschrift: etwas Luft unter der gemeinsamen (die Saitenzeile e steht sonst knapp unter
    der Linie). Als Innenabstand, damit das Raster in einer Reihe trotzdem unten bündig bleibt. */
 .ls-pattern:not(:has(> h4.ls-pattern-h)):has(> .pgrid-pick) {
@@ -1338,8 +1397,9 @@
     padding: 0 .1em;
 }
 
-/* Spalten der Strumming Patterns so breit wie ein Plektrumzeichen, damit es sie nicht verbreitert */
-:is(.ls-page, .ls-size) .pgrid-strum td {
+/* Spalten so breit wie ein Plektrumzeichen, damit es sie nicht verbreitert; Picking Patterns im selben Maß, so stehen
+   die Zählzeiten aller Patterns gleich weit auseinander. */
+:is(.ls-page, .ls-size) .pgrid td:not(.pgrid-label) {
     min-width: 2.3em;
 }
 
@@ -1430,7 +1490,7 @@
     position: absolute;
     left: 7cqw;
     right: 7cqw;
-    top: 136.2cqw;
+    top: 136.5cqw;
     font-size: calc(9.5 * .168cqw);
 }
 

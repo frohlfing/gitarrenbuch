@@ -23,7 +23,16 @@ import {
     skippedSections,
     SheetTabs
 } from '../ui/sheetview.js';
-import {formatStep, parseStep, patternError, patternTokens, slotCount, withAccent} from '../lib/patterns.js';
+import {
+    formatStep,
+    parseStep,
+    patternBars,
+    patternError,
+    patternSlots,
+    patternTokens,
+    slotCount,
+    withAccent
+} from '../lib/patterns.js';
 import {coverUrl, loadChordCatalog} from '../lib/api.js';
 import {buildTextModel} from '../lib/textmodel.js';
 import {chordDiagramSvg} from '../ui/chorddiagram.js';
@@ -50,6 +59,62 @@ export const SECTION_NAMES = ['Intro', 'Verse', 'Pre-Chorus', 'Chorus', 'Bridge'
 /** Reihenfolge beim Klicken auf einen Rasterplatz eines Strumming Patterns. */
 const STROKE_CYCLE = ['.', 'd', 'u', 'x'];
 
+/** @typedef {import('./patternpick.js').PickedPattern} PickedPattern */
+
+/**
+ * Setzt einen gewählten Rhythmus (ein Takt, pickPattern()) in einen Takt eines Patterns über mehrere Takte; die
+ * übrigen Takte bleiben. Hat er eine andere Taktart, sind die übrigen Takte danach leer (ohne Akkorde). Bei anderem
+ * Raster kommt das Pattern ins feinere: Achtel werden Sechzehntel; Sechzehntel werden nur Achtel, wenn zwischen den
+ * Achteln nichts steht (auch kein Akkord), sonst bekommt der gewählte Takt Sechzehntel. Mit Akkorden gewählt, ersetzen
+ * sie in diesem Takt die bisherigen.
+ * @param {Pattern & {chords?: {slot: number, name: string}[][]}} p Pattern (wird geändert)
+ * @param {number} bar Takt im Pattern (0 = erster)
+ * @param {PickedPattern} chosen gewählter Rhythmus
+ * @returns {void}
+ */
+function pickIntoBar(p, bar, chosen) {
+    const bars = patternBars(p);
+    /** @type {(lines: {slot: number, name: string}[][], f: function(number): number) => {slot: number, name: string}[][]} */
+    const moveChords = (lines, f) => lines.map(line => line.map(c => ({slot: f(c.slot), name: c.name})));
+    let tokens = patternTokens(p);
+    let picked = chosen.tokens;
+    let pickedChords = chosen.chords ?? null;
+    if (chosen.timeSignature !== p.timeSignature) {
+        p.timeSignature = chosen.timeSignature;
+        p.grid = chosen.grid;
+        tokens = [];
+        delete p.chords;
+    } else if (chosen.grid > p.grid) {
+        tokens = tokens.flatMap(t => [t, '.']);
+        if (p.chords) p.chords = moveChords(p.chords, slot => slot * 2);
+        p.grid = chosen.grid;
+    } else if (chosen.grid < p.grid) {
+        const coarse = tokens.every((t, i) => i % 2 === 0 || t === '.')
+            && (p.chords ?? []).every(line => line.every(c => c.slot % 2 === 0));
+        if (coarse) {
+            tokens = tokens.filter((_, i) => i % 2 === 0);
+            if (p.chords) p.chords = moveChords(p.chords, slot => slot / 2);
+            p.grid = chosen.grid;
+        } else {
+            picked = picked.flatMap(t => [t, '.']);
+            if (pickedChords) pickedChords = moveChords(pickedChords, slot => slot * 2);
+        }
+    }
+    const per = slotCount(p.timeSignature, p.grid) ?? picked.length;
+    while (tokens.length < per * bars) tokens.push('.');
+    tokens.length = per * bars;
+    tokens.splice(bar * per, per, ...picked);
+    if (p.technique === 'strumming') p.strokes = tokens.join('');
+    else p.steps = tokens.join(' ');
+    if (!pickedChords) return;
+    const from = bar * per;
+    const lines = p.chords ?? [];
+    p.chords = Array.from({length: Math.max(lines.length, pickedChords.length)}, (_, n) => [
+        ...(lines[n] ?? []).filter(c => c.slot < from || c.slot >= from + per),
+        ...(pickedChords[n] ?? []).map(c => ({slot: c.slot + from, name: c.name})),
+    ].sort((x, y) => x.slot - y.slot));
+}
+
 /**
  * Spuren mit Saiten (für Tabs und Patterns).
  * @param {Score} score Noten
@@ -71,7 +136,7 @@ function stringedTracks(score, six = false) {
  * @returns {string} neuer Text für das Feld "Patterns"
  */
 export function editPattern(pattern, kind, slot) {
-    const slots = slotCount(pattern.timeSignature, pattern.grid) ?? 0;
+    const slots = patternSlots(pattern) ?? 0;
     const strum = pattern.technique === 'strumming';
     const tokens = patternTokens(pattern);
     while (tokens.length < slots) tokens.push(strum ? '.' : '.');
@@ -102,6 +167,47 @@ export function editPattern(pattern, kind, slot) {
         tokens[slot] = formatStep(notes);
     }
     return tokens.join(' ');
+}
+
+/**
+ * Rückt bei Patterns über mehrere Takte Feld und "…" jedes Takts unter seinen Takt: das erste an den ersten
+ * Rasterplatz, jedes weitere an den Taktstrich davor (pgrid-bar; gemessen, solange das Raster noch eine Tabelle ist).
+ * Reicht der Platz nicht, folgt es direkt auf das vorige.
+ * @param {HTMLElement} list Eingaben des Leadsheet-Editors
+ * @returns {void}
+ */
+function alignBarFields(list) {
+    for (const card of list.querySelectorAll('.els-pattern')) {
+        const pairs = /** @type {HTMLElement[]} */ ([...card.querySelectorAll('.els-pattern-bar')]);
+        if (pairs.length < 2) continue;
+        const counts = card.querySelector('table.pgrid .pgrid-count');
+        if (!counts) continue;
+        const starts = [counts.querySelector('td:not(.pgrid-label)'), ...counts.querySelectorAll('td.pgrid-bar')];
+        pairs.forEach((pair, b) => {
+            const start = starts[b];
+            if (!start) return;
+            const gap = start.getBoundingClientRect().left - pair.getBoundingClientRect().left;
+            if (gap > 0) pair.style.marginLeft = `${gap}px`;
+        });
+    }
+}
+
+/**
+ * Setzt den Mülleimer jeder Akkordzeile unter den Mülleimer des Patterns (mittig darunter), wie breit das Raster auch
+ * ist. Die Bedienelemente liegen nach gridToSvg() absolut über der SVG.
+ * @param {HTMLElement} list Eingaben des Leadsheet-Editors
+ * @returns {void}
+ */
+function alignChordRemove(list) {
+    for (const card of list.querySelectorAll('.els-pattern')) {
+        const remove = card.querySelector('[data-ls-action="patternRemove"]')?.getBoundingClientRect();
+        if (!remove) continue;
+        for (const button of /** @type {NodeListOf<HTMLElement>} */ (card.querySelectorAll('.pgrid-box [data-ls-action="patternChordRemove"]'))) {
+            const box = button.offsetParent?.getBoundingClientRect();
+            if (!box) continue;
+            button.style.left = `${remove.left + remove.width / 2 - box.left - button.offsetWidth / 2}px`;
+        }
+    }
 }
 
 /**
@@ -239,10 +345,32 @@ export class LeadsheetTab {
             </button>
         `;
         // Patterns als Karten zum direkten Bearbeiten (alle kommen aufs Blatt): Überschrift frei, Raster zum Anklicken,
-        // Akkordzeilen über dem Raster, Anschläge als Text; "…" wählt einen Rhythmus aus dem Song.
+        // Akkordzeilen über dem Raster, Anschläge als Text; "…" wählt einen Rhythmus aus dem Song, "+ Akkordzeile"
+        // steht rechts. Ein Pattern über zwei Takte hat je Takt ein Feld und ein "…" (data-ls-bar), jedes
+        // Paar unter seinem Takt (alignBarFields()).
         const patternsOf = technique => sheet.patterns.map((p, k) => {
             if (p.technique !== technique) return '';
             const strum = technique === 'strumming';
+            const bars = patternBars(p);
+            const per = slotCount(p.timeSignature, p.grid) ?? 0;
+            const tokens = patternTokens(p);
+            const help = strum ? 'Anschläge: d ab, u auf, x gedämpft, . nichts; groß = betont'
+                : 'Fingersatz: p, q Daumen, i, m, a; . klingen lassen, x Pause; groß = betont';
+            const fields = Array.from({length: bars}, (_, b) => {
+                const own = bars > 1 && per ? tokens.slice(b * per, (b + 1) * per) : tokens;
+                const of = bars > 1 ? ` (Takt ${b + 1})` : '';
+                return `
+                        <span class="els-pattern-bar">
+                          <input type="text" class="els-pattern-tokens els-tokens-${technique}${bars > 1 ? ' els-tokens-bar' : ''}"
+                            data-ls="patternTokens" data-ls-index="${k}" data-ls-bar="${b}"
+                            value="${escapeHtml(own.join(strum ? '' : ' '))}" spellcheck="false" aria-label="${help}${of}">
+                          <button type="button" class="ebtn" data-ls-action="patternPick" data-ls-index="${k}"
+                            data-ls-bar="${b}" title="Rhythmus aus dem Song wählen${of}"
+                            aria-label="Rhythmus aus dem Song wählen${of}">…</button>
+                        </span>`;
+            }).join('');
+            const chordLine = `<button type="button" class="ebtn ebtn-text els-chordline" data-ls-action="patternChordLine"
+                data-ls-index="${k}" title="Eine Zeile für Akkorde über dem Raster">+ Akkordzeile</button>`;
             return `
                 <div class="els-pattern" data-ls-pattern="${k}">
                     <div class="els-pattern-row">
@@ -253,32 +381,27 @@ export class LeadsheetTab {
                     </div>
                     <div class="els-grid">${patternGridHtml(p, true, false, p.chords ?? [], true)}</div>
                     <div class="els-pattern-row">
-                        <button type="button" class="ebtn ebtn-text" data-ls-action="patternChordLine" data-ls-index="${k}"
-                          title="Eine Zeile für Akkorde über dem Raster">+ Akkordzeile</button>
-                        <input type="text" class="els-pattern-tokens els-tokens-${technique}" data-ls="patternTokens"
-                          data-ls-index="${k}" value="${escapeHtml(patternTokens(p).join(strum ? '' : ' '))}" spellcheck="false"
-                          aria-label="${strum ? 'Anschläge: d ab, u auf, x gedämpft, . nichts; groß = betont'
-                : 'Fingersatz: p, q Daumen, i, m, a; . klingen lassen, x Pause; groß = betont'}">
-                        ${button('patternPick', k, '…', 'Rhythmus aus dem Song wählen')}
+                        ${fields}${chordLine}
                     </div>
                 </div>
             `;
         }).join('');
 
         /**
-         * Inhalt des Reiters Strumming bzw. Picking: die Patterns, darunter die Knöpfe für ein neues in Achteln bzw.
-         * Sechzehnteln.
+         * Inhalt des Reiters Strumming bzw. Picking: die Patterns, darunter die Knöpfe für ein neues in Achteln, über
+         * zwei Takte in Achteln oder in Sechzehnteln.
          * @param {'strumming'|'picking'} technique Technik
          * @returns {string} HTML
          */
         const patternPanel = technique => {
             const label = technique === 'strumming' ? 'Strumming' : 'Picking';
             const list = patternsOf(technique);
-            const add = (grid, text) => `<button type="button" class="ebtn ebtn-text" data-ls-action="patternAdd"
-                data-ls-technique="${technique}" data-ls-grid="${grid}" title="Neues ${label} Pattern in ${text}">+ ${text}</button>`;
+            const add = (grid, text, bars = 1) => `<button type="button" class="ebtn ebtn-text" data-ls-action="patternAdd"
+                data-ls-technique="${technique}" data-ls-grid="${grid}" data-ls-bars="${bars}"
+                title="Neues ${label} Pattern ${bars > 1 ? `über ${bars} Takte ` : ''}in ${text}">+ ${bars > 1 ? `${bars} ` : ''}${text}</button>`;
             return `
       ${list.trim() ? `<div class="els-patterns">${list}</div>` : ''}
-      <div class="ebar-actions">${add(8, 'Achteln')}${add(16, 'Sechzehnteln')}</div>`;
+      <div class="ebar-actions">${add(8, 'Achteln')}${add(8, 'Achteln', 2)}${add(16, 'Sechzehnteln')}</div>`;
         };
         const patternCount = technique => sheet.patterns.filter(p => p.technique === technique).length;
         const tracks = stringedTracks(score);
@@ -339,8 +462,7 @@ export class LeadsheetTab {
                 ${check('columns', 'Text zweispaltig', 'Text & Akkorde in zwei Spalten')}
                 ${check('mergeSections', 'Abschnitte mit "-/-" kürzen', 
                     'Bei Abschnitte mit gleichen Namen wird nur der erste vollständig gezeigt,\n' +
-                         'die restlichen werden mit -/- gekürzt. Hiervon ausgenommen sind durchnummerierte Verse.\n' +
-                         'Für durchnummerierte Abschnitte können Hinweise gesetzt werden.')}
+                         'die restlichen werden mit -/- gekürzt. Hiervon ausgenommen sind durchnummerierte Abschnitte.')}
             </div>
         `;
         // Kommentar zu jedem gekürzten Abschnitt, der anders heißt als der ausgeschriebene.
@@ -416,9 +538,11 @@ export class LeadsheetTab {
         <button type="button" role="tab" data-ls-action="listTab" data-ls-tab="${key}"
           aria-selected="${key === this.listTab}">${label}</button>`).join('')}</div>
       <div class="els-panel" role="tabpanel">${panels[this.listTab][1]()}</div>`;
+        alignBarFields(list);
         // Die Raster der Patterns als SVG wie auf dem Blatt, anklickbar über ihre Trefferflächen (gridClick()); die
         // Akkordfelder liegen darüber.
         gridToSvg(list.querySelectorAll('.els-pattern table.pgrid'));
+        alignChordRemove(list);
         (/** @type {HTMLElement} */ (list.querySelector('.els-panel'))).scrollTop = top;
         const instructions = /** @type {?HTMLTextAreaElement} */ (list.querySelector('[data-ls="instructions"]'));
         // Vorschau beim Tippen (übernommen wird beim Verlassen des Felds, ein Schritt für "Rückgängig").
@@ -741,12 +865,13 @@ export class LeadsheetTab {
             case 'patternAdd': {
                 const technique = /** @type {'strumming'|'picking'} */ (button.dataset.lsTechnique);
                 const grid = Number(button.dataset.lsGrid);
+                const bars = Number(button.dataset.lsBars) || 1;
                 const mb = ed.score.masterBars[0];
                 const timeSignature = mb ? `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}` : '4/4';
-                const slots = slotCount(timeSignature, grid) ?? 8;
+                const slots = (slotCount(timeSignature, grid) ?? 8) * bars;
                 this.change(sheet => {
                     sheet.patterns.push({
-                        technique, timeSignature, grid, when: '', shown: true,
+                        technique, timeSignature, grid, ...(bars > 1 ? {bars} : {}), when: '', shown: true,
                         ...(technique === 'strumming' ? {strokes: '.'.repeat(slots)}
                             : {steps: Array(slots).fill('.').join(' ')})
                     });
@@ -756,11 +881,16 @@ export class LeadsheetTab {
             case 'patternPick': {
                 const technique = this.draft?.patterns[k]?.technique;
                 if (!technique) return;
+                const bar = Number(button.dataset.lsBar) || 0;
                 void pickPattern(ed, technique).then(chosen => {
                     if (!chosen) return;
                     this.change(sheet => {
                         const p = sheet.patterns[k];
                         if (!p) return;
+                        if (patternBars(p) > 1) {
+                            pickIntoBar(p, bar, chosen);
+                            return;
+                        }
                         p.timeSignature = chosen.timeSignature;
                         p.grid = chosen.grid;
                         if (technique === 'strumming') p.strokes = chosen.tokens.join('');
@@ -855,7 +985,8 @@ export class LeadsheetTab {
 
     /**
      * Getippte Anschläge eines Patterns übernehmen: Strumming nur d, u, x (groß = betont) und Punkt, so viele wie
-     * Rasterplätze; Picking Schritte, wie patternError() sie erlaubt. Sonst bleibt der vorige Stand, mit Hinweis.
+     * Rasterplätze; Picking Schritte, wie patternError() sie erlaubt. Sonst bleibt der vorige Stand, mit Hinweis. Bei
+     * einem Pattern über zwei Takte gilt das Feld für einen Takt (data-ls-bar) und wird für sich geprüft.
      * @param {HTMLInputElement} input Feld
      * @param {number} k Pattern
      * @returns {void}
@@ -865,16 +996,26 @@ export class LeadsheetTab {
         if (!p) return;
         const strum = p.technique === 'strumming';
         const text = strum ? input.value.replace(/\s+/g, '') : input.value.trim().split(/\s+/).filter(Boolean).join(' ');
-        const error = patternError(/** @type {Pattern} */ (strum ? {...p, strokes: text} : {...p, steps: text}));
+        const one = /** @type {Pattern} */ ({...p, bars: 1, ...(strum ? {strokes: text} : {steps: text})});
+        const error = patternError(one);
         if (error) {
             this.editor.toast(error);
             input.blur();
             this.renderList();
             return;
         }
+        const bars = patternBars(p);
+        const per = slotCount(p.timeSignature, p.grid) ?? 0;
+        const tokens = patternTokens(p);
+        if (bars > 1) {
+            while (tokens.length < per * bars) tokens.push('.');
+            tokens.length = per * bars;
+            tokens.splice((Number(input.dataset.lsBar) || 0) * per, per, ...patternTokens(one));
+        }
+        const all = bars > 1 ? tokens.join(strum ? '' : ' ') : text;
         this.change(sheet => {
-            if (strum) sheet.patterns[k].strokes = text;
-            else sheet.patterns[k].steps = text;
+            if (strum) sheet.patterns[k].strokes = all;
+            else sheet.patterns[k].steps = all;
         });
     }
 

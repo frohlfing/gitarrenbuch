@@ -8,8 +8,8 @@
  * Jeder Takt des Songs kommt vor, wie in den handgebauten Leadsheets: In Abschnitten mit Text steht über der ersten
  * Silbe eines Takts ein Taktstrich "|" (mit Akkord, wenn dort einer angeschlagen wird; nicht im Auftakt, dessen
  * Silben wie auf dem Notenblatt vor dem ersten Taktstrich stehen: "Hap-py |Birth-day"), Takte ohne Silbe hängen als
- * "|Am |Asus2" an der Zeile. Abschnitte ganz ohne Text (Intro, Solo) stehen als Taktzeile "| G | % | C |" da, ein
- * Auftakt darin ebenfalls ohne Taktstrich.
+ * "|Am |Asus2" an der Zeile, ab einer vollen Taktzeile solcher Takte stehen sie als eigene Taktzeilen da. Abschnitte
+ * ganz ohne Text (Intro, Solo) stehen als Taktzeile "| G | % | C |" da, ein Auftakt darin ebenfalls ohne Taktstrich.
  * Zeilenumbrüche stehen als "\n" am Ende der letzten Silbe einer Zeile in den Noten (LYRICS_BREAK in notation.js,
  * gesetzt im Reiter "Liedtext"); hat eine Strophe keine, ergeben sie sich aus Satzzeichen, Pausen und Abschnitten.
  */
@@ -33,9 +33,10 @@ import {gripOf} from './chords.js';
 
 /**
  * Teil einer Textzeile: eine Silbe mit den Akkorden, die auf ihr (oder kurz davor) angeschlagen werden, oder ein Takt
- * ohne eigene Silbe (text leer).
- * @typedef {{t: number, text: string, bar: boolean, chords: string[]}} LinePart t Zeit in Ticks (Abspielreihenfolge),
- *   bar: Hier steht ein Taktstrich (Beginn eines Takts, nicht des Auftakts)
+ * ohne eigene Silbe (text leer, dann mit at und length wie BarCell).
+ * @typedef {{t: number, text: string, bar: boolean, chords: string[], at?: number[], length?: number}} LinePart t Zeit
+ *   in Ticks (Abspielreihenfolge), bar: Hier steht ein Taktstrich (Beginn eines Takts, nicht des Auftakts); at:
+ *   Zeitpunkt jedes Akkords in Ticks ab Taktanfang, length: Länge des Takts in Ticks (nur ohne Silbe)
  */
 
 /**
@@ -345,7 +346,8 @@ export function buildTextModel(score, barsPerRow = 0) {
     // 3. Jeder Takt kommt vor. In Abschnitten mit Text bekommt die erste Silbe des Takts den Taktstrich (im Auftakt
     // keinen: Seine Silben stehen vor dem ersten Taktstrich, sonst säße der Strich mitten in der Phrase); ein Takt ohne
     // eigene Silbe (oder deren erste erst in der zweiten Takthälfte beginnt, ein Auftakt) bekommt einen leeren Teil,
-    // der an die laufende Zeile angehängt wird. Abschnitte ganz ohne Text (Intro, Solo) werden zu Taktzeilen.
+    // der an die laufende Zeile angehängt wird. Abschnitte ganz ohne Text (Intro, Solo) und längere Folgen von Takten
+    // ohne Silbe (asRow) werden zu Taktzeilen.
     const textSections = new Set(phrases.map(p => p.section));
 
     /** @type {Map<Syllable, {syl: Syllable[], section: ?SectionMark}>} */
@@ -358,12 +360,23 @@ export function buildTextModel(score, barsPerRow = 0) {
      * @type {{t: number, section: ?SectionMark, syl?: Syllable, part?: LinePart, bar?: BarCell, leads?: boolean}[]}
      */
     const anchors = [];
-    for (const b of bars) {
-        // Ein Auftakt ohne eigenen Abschnitt gehört zum folgenden (sonst stünde er als leerer Abschnitt davor).
-        const section = b.anacrusis && !sections.some(s => s.t === b.t) ? sectionAt(b.end) : sectionAt(b.t);
-        const own = syllables.filter(s => s.t >= b.t && s.t < b.end);
+    // Ein Auftakt ohne eigenen Abschnitt gehört zum folgenden (sonst stünde er als leerer Abschnitt davor).
+    const sectionOf = b => b.anacrusis && !sections.some(s => s.t === b.t) ? sectionAt(b.end) : sectionAt(b.t);
+    const ownOf = b => syllables.filter(s => s.t >= b.t && s.t < b.end);
+    // Mindestens perLine Takte ohne Silbe hintereinander in einem Abschnitt mit Text (ein Zwischenspiel, z. B. ein Solo
+    // mitten im Text) werden zu Taktzeilen wie ein Abschnitt ohne Text; weniger hängen an der Zeile.
+    const asRow = bars.map(() => false);
+    for (let i = 0; i < bars.length;) {
+        let j = i;
+        while (j < bars.length && !ownOf(bars[j]).length && sectionOf(bars[j]) === sectionOf(bars[i])) j++;
+        if (j - i >= perLine) asRow.fill(true, i, j);
+        i = Math.max(j, i + 1);
+    }
+    for (const [i, b] of bars.entries()) {
+        const section = sectionOf(b);
+        const own = ownOf(b);
         const list = [];
-        if (!textSections.has(section)) {
+        if (!textSections.has(section) || asRow[i]) {
             list.push({t: b.t, section, bar: {t: b.t, chords: [], at: [], beats: b.beats, length: b.end - b.t,
                 anacrusis: b.anacrusis}});
         } else if (!own.length || own[0].t - b.t >= (b.end - b.t) / 2) {
@@ -371,7 +384,7 @@ export function buildTextModel(score, barsPerRow = 0) {
             const leads = own.length > 0 && phraseOf.get(own[0]).syl[0] === own[0];
             list.push({
                 t: b.t, section: leads ? phraseOf.get(own[0]).section : section, leads,
-                part: {t: b.t, text: '', bar: false, chords: []}
+                part: {t: b.t, text: '', bar: false, chords: [], at: [], length: b.end - b.t}
             });
         }
         for (const s of own) list.push({
@@ -387,8 +400,9 @@ export function buildTextModel(score, barsPerRow = 0) {
             const nextChord = chords.find(x => x.t > c.t);
             const ahead = list.find(a => a.t >= c.t);
             const target = ahead && !(nextChord && nextChord.t <= ahead.t) ? ahead : (list.filter(a => a.t <= c.t).at(-1) ?? list[0]);
-            (target.part ?? target.bar).chords.push(c.name);
-            target.bar?.at.push(c.t - b.t);
+            const cell = target.part ?? target.bar;
+            cell.chords.push(c.name);
+            cell.at?.push(c.t - b.t);
         }
         anchors.push(...list);
     }

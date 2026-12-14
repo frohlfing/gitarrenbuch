@@ -4,7 +4,7 @@
  * Patterns aller Songs: die Strumming und Picking Patterns aus den Leadsheets (score.json, Feld patterns), gleiche
  * zusammengefasst und nach der Zahl der Songs sortiert. Aufbau und Schreibweise der Patterns siehe js/lib/patterns.js.
  *
- * GET /api/patterns.php   -> {"patterns": [{technique, timeSignature, grid, strokes|steps, count, songs, genres}]}
+ * GET /api/patterns.php   -> {"patterns": [{technique, timeSignature, grid, bars?, strokes|steps, count, songs, genres}]}
  *                            count: Zahl der Songs; songs: deren Titel; genres: deren Tags. Kein Token nötig.
  */
 
@@ -37,13 +37,15 @@ function collect_patterns(): array
                 || !in_array($p['grid'] ?? null, [8, 16], true) || !is_string($p['timeSignature'] ?? null)) {
                 continue;
             }
-            $key = "$technique|{$p['timeSignature']}|{$p['grid']}|$tokens";
+            $bars = is_int($p['bars'] ?? null) && $p['bars'] > 1 ? $p['bars'] : 1;
+            $key = "$technique|{$p['timeSignature']}|{$p['grid']}|$bars|$tokens";
             if (isset($seen[$key])) {
                 continue;
             }
             $seen[$key] = true;
             $entry = $found[$key] ?? ['technique' => $technique, 'timeSignature' => $p['timeSignature'],
-                'grid' => $p['grid'], $field => $tokens, 'count' => 0, 'songs' => [], 'genres' => []];
+                'grid' => $p['grid']] + ($bars > 1 ? ['bars' => $bars] : [])
+                + [$field => $tokens, 'count' => 0, 'songs' => [], 'genres' => []];
             $entry['count']++;
             $entry['songs'][] = $title;
             $entry['genres'] = array_values(array_unique(array_merge($entry['genres'], $tags)));

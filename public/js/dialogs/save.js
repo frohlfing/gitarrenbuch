@@ -5,56 +5,43 @@
 
 import {closeOverlay, openOverlay} from '../ui/overlay.js';
 import {escapeHtml} from '../lib/format.js';
+import {loadScoreHistory} from '../lib/api.js';
 
 /** @typedef {import('../pages/editor.js').NoteEditor} NoteEditor */
 
 /** Höchstlänge der Notiz beim Speichern (wie NOTE_MAX in api/lib/file_store.php). */
 const NOTE_MAX = 200;
 
-/** Schlüssel im Browser für die letzten Änderungsnotizen: {slug: Notiz}. */
-const NOTES_KEY = 'gitarrenbuch_editor_notes';
-
 /**
- * Feld für die Änderungsnotiz (Dialoge "Speichern" und "Änderungen speichern?"), vorbelegt mit der letzten Notiz.
- * @param {string} slug Slug des Songs
+ * Feld für die Änderungsnotiz (Dialoge "Speichern" und "Änderungen speichern?"); vorbelegt wird es danach von
+ * fillLastNote().
  * @returns {string} HTML
  */
-function noteFieldHtml(slug) {
+function noteFieldHtml() {
     return `
         <div class="form-field">
-            <input type="text" id="saveNote" maxlength="${NOTE_MAX}" autocomplete="off" placeholder="Änderungsnotiz" aria-label="Änderungsnotiz" value="${escapeHtml(lastNote(slug))}">
+            <input type="text" id="saveNote" maxlength="${NOTE_MAX}" autocomplete="off" placeholder="Änderungsnotiz" aria-label="Änderungsnotiz">
         </div>
     `;
 }
 
 /**
- * Letzte Änderungsnotiz eines Songs (gemerkt bei Speichern und Verwerfen, keepLastNote()).
+ * Belegt das Feld noteFieldHtml() mit der letzten Notiz aus dem Verlauf des Songs vor, solange darin noch nichts
+ * steht. Ohne Verlauf oder wenn er nicht lädt, bleibt das Feld leer.
  * @param {string} slug Slug des Songs
- * @returns {string} leer ohne Notiz
+ * @returns {Promise<void>}
  */
-function lastNote(slug) {
+async function fillLastNote(slug) {
+    let note = '';
     try {
-        return String(JSON.parse(localStorage.getItem(NOTES_KEY) ?? '{}')?.[slug] ?? '');
+        note = (await loadScoreHistory(slug)).find(v => v.note)?.note ?? '';
     } catch (err) {
-        return '';
+        return;
     }
-}
-
-/**
- * Merkt sich die Änderungsnotiz eines Songs (überschreibt die vorige); leer vergisst sie.
- * @param {string} slug Slug des Songs
- * @param {string} note Notiz
- * @returns {void}
- */
-function keepLastNote(slug, note) {
-    try {
-        const notes = JSON.parse(localStorage.getItem(NOTES_KEY) ?? '{}') ?? {};
-        if (note) notes[slug] = note;
-        else delete notes[slug];
-        localStorage.setItem(NOTES_KEY, JSON.stringify(notes));
-    } catch (err) {
-        // Ohne Speicher im Browser bleibt die Notiz nur bis zum Schließen des Dialogs.
-    }
+    const input = /** @type {?HTMLInputElement} */ (document.getElementById('saveNote'));
+    if (!note || !input || input.value) return;
+    input.value = note;
+    input.select();
 }
 
 /**
@@ -92,7 +79,7 @@ export function askSave(editor) {
     }
     openOverlay(`
         <h2>Speichern</h2>
-        ${noteFieldHtml(editor.player.slug)}
+        ${noteFieldHtml()}
         <div class="struct-actions">
             <button class="btn btn-primary" type="button" id="saveOk">Speichern</button>
             <button class="btn" type="button" id="saveCancel">Abbrechen</button>
@@ -100,7 +87,6 @@ export function askSave(editor) {
     `, true);
     const ok = () => {
         const note = noteValue();
-        keepLastNote(editor.player.slug, note);
         closeOverlay();
         void editor.save(note);
     };
@@ -108,6 +94,7 @@ export function askSave(editor) {
     document.getElementById('saveCancel').addEventListener('click', closeOverlay);
     bindNoteField(ok);
     document.getElementById('saveNote').focus();
+    void fillLastNote(editor.player.slug);
 }
 
 /**
@@ -123,21 +110,19 @@ export function finish(editor) {
     openOverlay(`
         <h2>Änderungen speichern?</h2>
         <p>Möchtest du die Änderungen speichern?</p>
-        ${editor.keepsHistory() ? noteFieldHtml(editor.player.slug) : ''}
+        ${editor.keepsHistory() ? noteFieldHtml() : ''}
         <div class="struct-actions">
             <button class="btn btn-primary" type="button" id="finishSave">Ja, speichern</button>
             <button class="btn" type="button" id="finishDiscard">Nein, verwerfen</button>
         </div>
     `, true);
-    const slug = editor.player.slug;
+    if (editor.keepsHistory()) void fillLastNote(editor.player.slug);
     document.getElementById('finishDiscard').addEventListener('click', () => {
-        if (editor.keepsHistory()) keepLastNote(slug, noteValue());
         closeOverlay();
         editor.onClose(editor.saved);
     });
     const finishSave = async () => {
         const note = noteValue();
-        if (editor.keepsHistory()) keepLastNote(slug, note);
         closeOverlay();
         await editor.save(note);
         // Misslang das Speichern (Meldung unten), bleibt die Bearbeitungsseite offen.

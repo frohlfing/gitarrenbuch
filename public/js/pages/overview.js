@@ -2,7 +2,7 @@
  * Übersichtsseite: Kachelraster mit Suche, Filtern und Sortierung.
  */
 
-import {LEVELS, WIP_MARK, coverUrl, loadSongs, playedTimes} from '../lib/api.js';
+import {LEVELS, WIP_MARK, coverUrl, loadSongs} from '../lib/api.js';
 import {SONGS, onSongsChanged, setSongs} from '../lib/songs.js';
 import {escapeHtml} from '../lib/format.js';
 const list = document.getElementById('songList');
@@ -14,7 +14,7 @@ const resultCount = document.getElementById('resultCount');
 const subCount = document.getElementById('subCount');
 
 /** Schlüssel im `localStorage` für Suchbegriff, Genre- (Tags) und Auswahl-Filter und die Sortierung der Liste. */
-const VIEW_STATE_KEY = 'gitarrenbuch_view_state';
+const OVERVIEW_KEY = 'gitarrenbuch_overview';
 
 /**
  * Farbton des Platzhalters, aus dem Slug berechnet, damit jeder Song immer dieselbe Farbe hat.
@@ -183,12 +183,7 @@ function renderList() {
     }
 
     const byTitle = (a, b) => a.title.localeCompare(b.title, 'de');
-    const played = playedTimes();
     switch (sortSel.value) {
-        case 'played-desc':
-            // Nie gespielte ans Ende, nach Titel.
-            items.sort((a, b) => (played[b.slug] ?? 0) - (played[a.slug] ?? 0) || byTitle(a, b));
-            break;
         case 'artist':
             items.sort((a, b) => (a.artist || '￿').localeCompare(b.artist || '￿', 'de') || byTitle(a, b));
             break;
@@ -214,7 +209,7 @@ function renderList() {
  * @returns {void}
  */
 function saveViewState() {
-    localStorage.setItem(VIEW_STATE_KEY, JSON.stringify({
+    localStorage.setItem(OVERVIEW_KEY, JSON.stringify({
         search: searchInput.value, tag: tagSel.value, sort: sortSel.value, pick: pickSel.value,
     }));
 }
@@ -226,7 +221,7 @@ function saveViewState() {
  */
 function loadViewState() {
     try {
-        return JSON.parse(localStorage.getItem(VIEW_STATE_KEY) || '{}');
+        return JSON.parse(localStorage.getItem(OVERVIEW_KEY) || '{}');
     } catch (err) {
         return {};
     }

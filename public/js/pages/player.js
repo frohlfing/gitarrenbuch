@@ -8,7 +8,6 @@ import {escapeHtml, formatTime} from '../lib/format.js';
 import {
     loadAudio,
     loadScoreText,
-    markPlayed,
     WIP_MARK,
 } from '../lib/api.js';
 import {svgIcon} from '../ui/icons.js';
@@ -710,7 +709,7 @@ const VIEW_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="
  * @param {boolean} on angezeigt
  * @returns {string} SVG
  */
-export const eyeIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" '
+const eyeIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" '
     + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
     + '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'
     + (on ? '' : '<path d="M4 4l16 16"/>') + '</svg>';
@@ -720,7 +719,7 @@ export const eyeIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20" ar
  * @param {boolean} on zu hören
  * @returns {string} SVG
  */
-export const speakerIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" '
+const speakerIcon = on => '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" '
     + 'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
     + '<path d="M4 9v6h4l5 4V5L8 9H4z"/>'
     + '<path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>' + (on ? '' : '<path d="M4 4l16 16"/>') + '</svg>';
@@ -804,13 +803,6 @@ export class Player {
      * @type {{tracks: Object<string, {volume: number, mute: boolean}>, audio: {volume: number, mute: boolean}}}
      */
     mix = {tracks: {}, audio: {volume: 1, mute: false}};
-
-    /**
-     * Vorgaben des Songs je Spur (Index), ob sie angezeigt und gehört wird (Feld trackDefaults, gesetzt im Dialog
-     * "Spuren" des Editors). Gilt, solange das Gerät im Mixer nichts anderes eingestellt hat.
-     * @type {import('../lib/notation.js').TrackDefault[]}
-     */
-    defaults = [];
 
     /** Takte pro Zeile (Sheet.barsPerRow), 0 ohne. */
     barsPerRow = 0;
@@ -942,6 +934,13 @@ export class Player {
          * @type {?import('./editor.js').NoteEditor}
          */
         this.editor = null;
+
+        /**
+         * Ansicht der Playerseite (view und staves aus prefs), solange die Bearbeitungsseite ihre eigene zeigt;
+         * gespeichert wird dann diese (siehe storePrefs()).
+         * @type {?{view: string, staves: string}}
+         */
+        this.playerView = null;
         root.innerHTML = `
             <div class="score-status" data-ref="status" hidden></div>
             <div class="score-wrap score-pending" data-ref="wrap"><div data-ref="at"></div>${creditHtml('player-credit', 'Score')}</div>
@@ -1022,7 +1021,6 @@ export class Player {
     async load(song) {
         this.slug = song.slug;
         this.hasAudio = song.files.includes('audio');
-        this.defaults = song.trackDefaults ?? [];
         this.barsPerRow = song.leadsheet?.barsPerRow ?? 0;
         this.mix = this.loadMix();
         // Die Noten erscheinen erst fertig gezeichnet (score-pending); die Meldung nur, wenn es länger dauert.
@@ -1140,7 +1138,7 @@ export class Player {
             this.prefs.speed = Number(choice.dataset.speed);
             this.mixer?.setSpeed(this.prefs.speed);
             this.applySpeed(api.tickPosition, true);
-            savePrefs(this.prefs);
+            this.storePrefs();
             this.showSpeed();
             this.toggleSpeedMenu(false);
         });
@@ -1316,7 +1314,7 @@ export class Player {
      * @returns {{volume: number, mute: boolean}} Eintrag in this.mix, wird bei Bedarf angelegt
      */
     trackMix(index) {
-        return this.mix.tracks[index] ??= {volume: this.hasAudio ? 0.5 : 1, mute: this.defaults[index]?.mute ?? false};
+        return this.mix.tracks[index] ??= {volume: this.hasAudio ? 0.5 : 1, mute: false};
     }
 
     /**
@@ -1346,7 +1344,7 @@ export class Player {
      */
     saveLevels() {
         localStorage.setItem(MIX_KEY_PREFIX + this.slug, JSON.stringify(this.mix));
-        savePrefs(this.prefs);
+        this.storePrefs();
         this.applyLevels();
     }
 
@@ -1441,9 +1439,18 @@ export class Player {
                 this.api.render();
             }
         }
-        savePrefs(this.prefs);
+        this.storePrefs();
         this.showView();
         this.applyView();
+    }
+
+    /**
+     * Speichert die Player-Einstellungen; ist die Bearbeitungsseite offen, mit der Ansicht der Playerseite
+     * (playerView) statt der Ansicht der Bearbeitungsseite.
+     * @returns {void}
+     */
+    storePrefs() {
+        savePrefs(this.playerView ? {...this.prefs, ...this.playerView} : this.prefs);
     }
 
     /**
@@ -1546,7 +1553,7 @@ export class Player {
     setDisplay({scale}) {
         const rescale = scale !== this.prefs.scale;
         this.prefs.scale = scale;
-        savePrefs(this.prefs);
+        this.storePrefs();
         const api = this.api;
         if (rescale && api) {
             api.settings.display.scale = scale;
@@ -2058,7 +2065,6 @@ export class Player {
             indexes = JSON.parse(localStorage.getItem(TRACKS_KEY_PREFIX + this.slug) || '[]');
         } catch (err) { /* Standard verwenden */
         }
-        if (!indexes.length) indexes = this.defaults.flatMap((d, i) => d.show ? [i] : []);
         const tracks = indexes.map(i => score.tracks[i]).filter(Boolean);
         return tracks.length ? tracks : [score.tracks.find(t => !t.isPercussion) ?? score.tracks[0]].filter(Boolean);
     }
@@ -2078,7 +2084,6 @@ export class Player {
         if (playing) {
             // Manche Browser geben die Sperre erst nach einer Nutzeraktion; der Start ist eine.
             void this.requestWakeLock();
-            markPlayed(this.slug);
         } else {
             this.releaseWakeLock();
         }
@@ -2224,18 +2229,7 @@ export class Player {
     }
 
     /**
-     * Schaltet eine Spur zwischen hörbar und stumm um (Lautsprecher im Dialog "Spuren" des Editors).
-     * @param {number} index Index der Spur
-     * @returns {void}
-     */
-    toggleTrackMute(index) {
-        this.levelOf(`track:${index}`).toggleMute();
-        this.saveLevels();
-        this.renderMixerDialog();
-    }
-
-    /**
-     * Zieht Lautstärke, Stumm und Vorgaben je Spur nach, wenn sich im Editor Reihenfolge oder Zahl der Spuren ändert.
+     * Zieht Lautstärke und Stumm je Spur nach, wenn sich im Editor Reihenfolge oder Zahl der Spuren ändert.
      * @param {function(number): ?number} map alter Index → neuer Index (null: Spur gibt es nicht mehr)
      * @returns {void}
      */
@@ -2246,12 +2240,6 @@ export class Player {
             if (moved !== null) tracks[moved] = entry;
         }
         this.mix.tracks = tracks;
-        const defaults = [];
-        this.defaults.forEach((entry, index) => {
-            const moved = map(index);
-            if (moved !== null && entry) defaults[moved] = entry;
-        });
-        this.defaults = defaults;
         this.saveLevels();
         this.renderMixerDialog();
     }

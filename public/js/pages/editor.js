@@ -677,8 +677,8 @@ const TOAST_CHAR_MS = 70;
 /** So lange steht ein Hinweis höchstens (ms), außer die Maus steht darauf. */
 const TOAST_MAX_MS = 20000;
 
-/** Speicherschlüssel für eingeklappte Panels (gilt für alle Songs). */
-const PANELS_KEY = 'gitarrenbuch_editor_panels';
+/** Speicherschlüssel für eingeklappte Panels und die Ansicht der Bearbeitungsseite (gilt für alle Songs). */
+const EDITOR_KEY = 'gitarrenbuch_editor';
 
 /** Kleinste Höhe des Inhalts im unteren Panel (unter der Kopfzeile, px). */
 const BOTTOM_MIN_H = 60;
@@ -785,14 +785,15 @@ export function instrumentSelect(track) {
 const PANEL_KEYS = {F2: 'left', F4: 'right', F8: 'bottom'};
 
 /**
- * Eingeklappte Panels und Höhe des Textfelds im rechten Panel aus dem Browser.
- * @returns {{left?: boolean, right?: boolean, bottom?: boolean, bottomH?: number, lyricsH?: number, rightW?: number}}
- *   true = eingeklappt; bottomH: Höhe des Inhalts im unteren Panel in px; lyricsH: Höhe des Textfelds im rechten Panel
- *   in px (darunter die Vorschau); rightW: Breite des rechten Panels in px
+ * Eingeklappte Panels, ihre Maße und die Ansicht der Bearbeitungsseite aus dem Browser.
+ * @returns {{left?: boolean, right?: boolean, bottom?: boolean, bottomH?: number, lyricsH?: number, rightW?: number,
+ *   view?: string}} true = eingeklappt; bottomH: Höhe des Inhalts im unteren Panel in px; lyricsH: Höhe des Textfelds
+ *   im rechten Panel in px (darunter die Vorschau); rightW: Breite des rechten Panels in px; view: zuletzt gewählte
+ *   Ansicht ("tab" oder "both")
  */
 function loadCollapsed() {
     try {
-        return JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') ?? {};
+        return JSON.parse(localStorage.getItem(EDITOR_KEY) ?? '{}') ?? {};
     } catch (err) {
         return {};
     }
@@ -879,12 +880,6 @@ export class NoteEditor {
          * @type {string[]}
          */
         this.wipAtLoad = [];
-
-        /**
-         * Ob Auge oder Lautsprecher im Dialog "Spuren" seit dem Speichern geändert wurden (dann speichert
-         * "Speichern" auch die Vorgaben je Spur, siehe trackDefaults()).
-         */
-        this.viewChanged = false;
 
         /** Leadsheet-Editor. */
         this.leadsheetTab = new LeadsheetTab(this);
@@ -1070,17 +1065,7 @@ export class NoteEditor {
      * @returns {boolean}
      */
     get dirty() {
-        return !!this.score && (this.tex !== this.savedTex || this.sheetJson() !== this.savedSheet || this.viewChanged);
-    }
-
-    /**
-     * Vorgaben je Spur, wie sie jetzt eingestellt sind: angezeigt (Auge) und stumm (Lautsprecher).
-     * @returns {import('../lib/notation.js').TrackDefault[]} in der Reihenfolge der Spuren
-     */
-    trackDefaults() {
-        return this.score.tracks.map(t => ({
-            show: this.trackIndexes.includes(t.index), mute: this.player.trackMix(t.index).mute,
-        }));
+        return !!this.score && (this.tex !== this.savedTex || this.sheetJson() !== this.savedSheet);
     }
 
     /**
@@ -1126,15 +1111,17 @@ export class NoteEditor {
     /**
      * Schaltet auf die Bearbeitungsseite: Leisten und Panels einfügen (links "Am Cursor", rechts "Liedtext", unten
      * "Audio"; Spuren und Leadsheet öffnen als Dialoge aus der Werkzeugleiste). Die feste Leiste zeigt dann nur noch
-     * die Werkzeugleiste (Zurück, aktueller Akkord, Stift und Menü sind ausgeblendet). Bearbeitet wird mit Tabs: Aus
-     * "Noten" oder "Chords" geht es in "Noten + Tabs"; die Ansicht unten bietet nur "Tabs" und "Noten + Tabs".
+     * die Werkzeugleiste (Zurück, aktueller Akkord, Stift und Menü sind ausgeblendet). Bearbeitet wird mit Tabs: Die
+     * Ansicht unten bietet nur "Tabs" und "Noten + Tabs", es gilt die zuletzt hier gewählte (sonst "Noten + Tabs").
+     * Die Ansicht der Playerseite bleibt gespeichert und gilt beim Verlassen wieder (Player.playerView).
      * @returns {void}
      */
     open() {
         const player = this.player;
-        if (!['tab', 'both'].includes(player.prefs.view)) player.setView('both');
-        const songbar = this.songView.querySelector('.songbar');
         const collapsed = loadCollapsed();
+        player.playerView = {view: player.prefs.view, staves: player.prefs.staves};
+        player.setView(['tab', 'both'].includes(collapsed.view) ? collapsed.view : 'both');
+        const songbar = this.songView.querySelector('.songbar');
         // Auf schmalen Bildschirmen liegen die Seiten-Panels über den Noten und sind deshalb anfangs zu.
         const narrow = !matchMedia(WIDE_LAYOUT).matches;
 
@@ -1576,14 +1563,10 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     handleClick(target, alt = false) {
         const el =/** @type {?HTMLElement} */ (target.closest('[data-action], [data-collapse], '
             + '[data-duration], [data-cmd], [data-todo], [data-ls-action], '
-            + '[data-show-track], [data-track-audible], [data-clear-section]'));
+            + '[data-clear-section]'));
         if (!el) return;
         if (el.dataset.clearSection !== undefined) {
             this.change(() => edit.setSection(this.alphaTab, this.score, this.pos.bar, ''));
-        } else if (el.dataset.showTrack !== undefined) {
-            this.toggleTrackEye(Number(el.dataset.showTrack));
-        } else if (el.dataset.trackAudible !== undefined) {
-            this.toggleTrackAudible(Number(el.dataset.trackAudible));
         } else if (el.dataset.lsAction) {
             this.leadsheetTab.action(el);
         } else if (el.dataset.cmd) {
@@ -2459,8 +2442,8 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
 
     /**
      * Ändert die Spuren (verschieben, löschen, hinzufügen) und hält die Auswahl der gezeigten Spuren mit, ebenso
-     * Lautstärke, Stumm und die Vorgaben je Spur (Player.remapTracks()); die gehören dann zum nächsten Speichern, sie
-     * hängen am Index. (Baustellen und Tab-Stellen hängen am Namen, die zieht change() nach.)
+     * Lautstärke und Stumm (Player.remapTracks()), sie hängen am Index. (Baustellen und Tab-Stellen hängen am Namen,
+     * die zieht change() nach.)
      * @param {function(Score): *} fn Änderung an den Noten
      * @param {number} index betroffene Spur (beim Hinzufügen: Index der neuen)
      * @param {number} step Verschiebung (-1, +1), 0 beim Löschen bzw. Hinzufügen
@@ -2482,8 +2465,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         else if (after < before) map = i => i === index ? null : i > index ? i - 1 : i;
         else if (after > before) map = i => i >= index ? i + 1 : i;
         this.player.remapTracks(map);
-        // Die Vorgaben je Spur hängen am Index.
-        if (step || after !== before) this.viewChanged = true;
         const indexes = [...shown].map(map).filter(i => i !== null && i < after);
         if (after > before) indexes.push(index);
         this.trackIndexes = this.player.orderTracks(indexes.map(i => this.score.tracks[i])).map(t => t.index);
@@ -3292,7 +3273,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             const state = loadCollapsed();
             state.bottomH = height;
             try {
-                localStorage.setItem(PANELS_KEY, JSON.stringify(state));
+                localStorage.setItem(EDITOR_KEY, JSON.stringify(state));
             } catch (err) {
                 // Ohne Speicher (privates Fenster) gilt die Höhe nur bis zum Schließen.
             }
@@ -3354,7 +3335,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             const state = loadCollapsed();
             state.rightW = width;
             try {
-                localStorage.setItem(PANELS_KEY, JSON.stringify(state));
+                localStorage.setItem(EDITOR_KEY, JSON.stringify(state));
             } catch (err) {
                 // Ohne Speicher (privates Fenster) gilt die Breite nur bis zum Schließen.
             }
@@ -3386,7 +3367,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             const state = loadCollapsed();
             state.lyricsH = height;
             try {
-                localStorage.setItem(PANELS_KEY, JSON.stringify(state));
+                localStorage.setItem(EDITOR_KEY, JSON.stringify(state));
             } catch (err) {
                 // Ohne Speicher (privates Fenster) gilt die Höhe nur bis zum Schließen.
             }
@@ -3660,34 +3641,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Blendet eine Spur in den Noten ein oder aus (Auge im Dialog "Spuren"); mindestens eine bleibt angezeigt.
-     * @param {number} index Index der Spur
-     * @returns {void}
-     */
-    toggleTrackEye(index) {
-        const shown = new Set(this.trackIndexes);
-        if (!shown.delete(index)) shown.add(index);
-        if (!shown.size) return;
-        this.player.showTracks([...shown]);
-        this.viewChanged = true;
-        this.updateState();
-    }
-
-    /**
-     * Schaltet eine Spur zwischen hörbar und stumm um (Lautsprecher im Dialog "Spuren"). Wie im Mixer gilt es gleich
-     * für dieses Gerät, "Speichern" macht es zur Vorgabe des Songs.
-     * @param {number} index Index der Spur
-     * @returns {void}
-     */
-    toggleTrackAudible(index) {
-        this.player.toggleTrackMute(index);
-        this.viewChanged = true;
-        this.updateState();
-        this.renderSongPanels();
-    }
-
-    /**
-     * Zeigt andere Spuren (Augen im Dialog "Spuren", siehe Player.showTracks()).
+     * Zeigt andere Spuren (Augen im Mixer, siehe Player.showTracks()).
      * @param {number[]} indexes Indizes der Spuren
      * @returns {void}
      */
@@ -3825,11 +3779,6 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
                 song = await saveLeadsheet(this.player.slug, {...JSON.parse(sheet), wip: undefined}, !scoreSaved, note);
                 this.savedSheet = sheet;
             }
-            // Zuletzt: Die Vorgaben gelten für die Spuren, wie sie nach dem Speichern der Noten sind.
-            if (this.viewChanged) {
-                song = await saveSongFields(this.player.slug, {trackDefaults: this.trackDefaults()});
-                this.viewChanged = false;
-            }
             // Baustelle: umbenannte bzw. gelöschte Spuren in song.json nachtragen.
             const wip = findSong(this.player.slug)?.wip;
             if (wip && JSON.stringify(this.sheet.wip) !== JSON.stringify(this.wipAtLoad)) {
@@ -3910,7 +3859,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
             state.right = this.part('edit-right').classList.contains('collapsed');
         }
         try {
-            localStorage.setItem(PANELS_KEY, JSON.stringify(state));
+            localStorage.setItem(EDITOR_KEY, JSON.stringify(state));
         } catch (err) {
             // Ohne Speicher (privates Fenster) gilt die Wahl nur bis zum Schließen.
         }
@@ -3946,8 +3895,7 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
     }
 
     /**
-     * Ob Speichern einen Stand in den Verlauf legt (geänderte Noten oder Angaben für das Leadsheet; die Vorgaben der
-     * Ansicht allein nicht).
+     * Ob Speichern einen Stand in den Verlauf legt (geänderte Noten oder Angaben für das Leadsheet).
      * @returns {boolean}
      */
     keepsHistory() {
@@ -3982,6 +3930,21 @@ mir_zu setzt zwei Wörter auf einen Schlag. [Verse] usw. sind die Abschnitte."><
         this.sync = null;
         if (this.player.editor === this) this.player.editor = null;
         for (const b of /** @type {NodeListOf<HTMLElement>} */ (this.player.el.viewPop.querySelectorAll('[data-view]'))) b.hidden = false;
+        // Die Ansicht der Bearbeitungsseite merken, die der Playerseite gilt wieder (die Noten zeichnet der Teil
+        // darunter).
+        const before = this.player.playerView;
+        if (before) {
+            const state = loadCollapsed();
+            state.view = this.player.prefs.view;
+            try {
+                localStorage.setItem(EDITOR_KEY, JSON.stringify(state));
+            } catch (err) {
+                // Ohne Speicher (privates Fenster) gilt die Wahl nur bis zum Schließen.
+            }
+            this.player.playerView = null;
+            this.player.prefs.staves = before.staves;
+            this.player.setView(before.view);
+        }
         // Wieder die Ansicht des Players (nach dem Speichern lädt der Aufrufer den Song ohnehin neu).
         if (this.display && this.player.api && !this.saved) {
             this.player.applyStave(this.display.score);

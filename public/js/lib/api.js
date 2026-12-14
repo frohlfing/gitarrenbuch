@@ -1,6 +1,6 @@
 /**
  * Zugriff auf die API (api/*.php): Songs, Noten, Leadsheet, Patterns, Audio, Cover, Uploads, dazu das Token für
- * schreibende Aufrufe. Außerdem die Marken der Übersichtsseite (Einstufung, zuletzt gespielt).
+ * schreibende Aufrufe. Außerdem die Marken der Übersichtsseite (Einstufung, Favorit, Baustelle).
  * Lesen geht ohne Token, Schreiben mit X-API-Token aus dem localStorage (beim ersten Schreibzugriff per prompt()
  * abgefragt, bei Ablehnung durch den Server vergessen).
  */
@@ -45,9 +45,6 @@ import {parseChord} from './chordtheory.js';
  *   Spuren und ob die Audiospur dazugehört; fehlt ohne. Wirkung: 🚧 an der Kachel (Tooltip: der Grund) und am Spurnamen
  *   (Editor, Player, Mixer), 🚧 hinter dem Datum auf dem Leadsheet, Filter "Mit Baustelle" in der Bibliothek. Benennt
  *   der Editor eine dieser Spuren um oder löscht sie, trägt er das beim Speichern nach (Sheet.wip).
- * @property {{show: boolean, mute: boolean}[]} [trackDefaults] Vorgaben je Spur (in der Reihenfolge der Spuren), ob sie
- *   in den Noten angezeigt und gehört wird; gesetzt im Dialog "Spuren" des Editors. Was ein Gerät im Mixer einstellt,
- *   hat dort Vorrang. Fehlt, wenn nie gesetzt.
  */
 
 /** Schlüssel des API-Tokens im localStorage. */
@@ -548,14 +545,12 @@ export function deleteUpload(slug, file) {
 
 
 // --------------------------------------------------------------------------------------------------------------------
-// Einstufung, Favorit, zuletzt gespielt
+// Einstufung, Favorit
 // --------------------------------------------------------------------------------------------------------------------
 //
 // - Einstufung: wie gut ich den Song spielen kann: "Kann ich", "Übe ich gerade", "Kann ich nicht" (Feld level in
 //   song.json), dazu der Favorit (Feld favorite). Beides gehört zum Song und wird im Dialog "Stammdaten" gesetzt
 //   (Menü ⋮ der Playerseite, dialogs/songform.js); die Übersichtsseite zeigt es auf der Kachel und filtert danach.
-// - Zuletzt gespielt: je Gerät im localStorage (wann ein Song zuletzt abgespielt wurde); das ist keine Angabe zum
-//   Song, sondern zur Nutzung, und soll ohne Token und ohne Schreiben auf dem Server gehen.
 //
 // --------------------------------------------------------------------------------------------------------------------
 
@@ -568,31 +563,3 @@ export const LEVELS = [
     {value: 'practice', label: 'Übe ich gerade', short: 'übe ich'},
     {value: 'cannot', label: 'Kann ich nicht', short: 'kann ich nicht'},
 ];
-
-/** Schlüssel im localStorage: wann welcher Song zuletzt abgespielt wurde ({slug: Zeit in ms}). */
-const PLAYED_KEY = 'gitarrenbuch_played';
-
-/**
- * Wann die Songs zuletzt abgespielt wurden (auf diesem Gerät).
- * @returns {Object<string, number>} Slug → Zeit in ms; leer, wenn nichts (Gültiges) gespeichert ist
- */
-export function playedTimes() {
-    try {
-        /** @type {?Object<string, number>} */
-        const times = JSON.parse(localStorage.getItem(PLAYED_KEY) || '{}');
-        return times ?? {};
-    } catch (err) {
-        return {};
-    }
-}
-
-/**
- * Merkt sich, dass ein Song jetzt abgespielt wird.
- * @param {string} slug Song
- * @returns {void}
- */
-export function markPlayed(slug) {
-    const times = playedTimes();
-    times[slug] = Date.now();
-    localStorage.setItem(PLAYED_KEY, JSON.stringify(times));
-}

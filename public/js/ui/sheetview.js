@@ -8,8 +8,17 @@ import qrcode from '../../vendor/qrcode/qrcode.mjs';
 import {ATTRIBUTION_TEXT, creditHtml, useCreditLogos} from './credit.js';
 import {VERSE_GROUPS, isNumbered, normalizeSheet, sectionGroup, tabPieces, tabTrack} from '../lib/sheetmodel.js';
 import {GLYPHS, glyph, svgIcon} from './icons.js';
-import {TECHNIQUES, countLabels, parseStep, patternAccents, patternNotation, patternTokens} from '../lib/patterns.js';
-import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, setRowBreaks, stringedStaves, trackName, writeScore} from '../lib/notation.js';
+import {
+    TECHNIQUES,
+    countLabels,
+    parseStep,
+    patternAccents,
+    patternBars,
+    patternCounts,
+    patternNotation,
+    patternTokens
+} from '../lib/patterns.js';
+import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, setRowBreaks, stringedStaves, timeSignatures, trackName, writeScore} from '../lib/notation.js';
 import {buildTextModel, playTimeline} from '../lib/textmodel.js';
 import {renderTextView} from './textview.js';
 import {chordDiagramSvg} from './chorddiagram.js';
@@ -53,7 +62,8 @@ const STROKE_SIGNS = {
 const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B', 'p'], ['q', 'B', 'p']];
 
 /**
- * Patterns als kleines Raster, ganz unten die Zählzeiten (aus Taktart und Raster berechnet).
+ * Patterns als kleines Raster, ganz unten die Zählzeiten (aus Taktart und Raster berechnet). Ein Pattern über zwei
+ * Takte steht als ein Raster da, mit einem Taktstrich zwischen den Takten (pgrid-bar).
  * - Strumming Patterns: eine Zeile mit Plektrumzeichen (gedämpft ×), Betonungen zusätzlich als ">" darüber.
  * - Picking Patterns: wie eine kleine Tab, je Saite eine Zeile (e, b, g, Bass; zwei Bass-Zeilen nur, wenn beide Bässe benutzt werden), darauf der
  *   Finger. Eine Pause steht als x auf den Saiten, die zuletzt angeschlagen wurden (sie werden abgedämpft).
@@ -73,7 +83,7 @@ const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B',
  * @returns {string} HTML; ohne passendes Raster die Kurzschreibweise
  */
 export function patternGridHtml(pattern, editable = false, uniform = false, chords = [], chordInputs = false) {
-    const counts = 'counts' in pattern ? pattern.counts : countLabels(pattern.timeSignature, pattern.grid);
+    const counts = 'counts' in pattern ? pattern.counts : patternCounts(pattern);
     const triplets = 'triplets' in pattern ? pattern.triplets : [];
     const tokens = 'tokens' in pattern ? pattern.tokens : patternTokens(pattern);
     if (!counts.length || tokens.length !== counts.length) return `<code>${escapeHtml(patternNotation(pattern))}</code>`;
@@ -89,7 +99,7 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
         return parseStep(token)?.length ? 'Klicken zum Betonen' : 'Klicken für Pause';
     };
     const cell = (html, kind, slot, cls = '', titled = true) => {
-        const classes = [cls, beats[slot] ? 'pgrid-beat' : ''].filter(Boolean).join(' ');
+        const classes = [cls, barStarts[slot] ? 'pgrid-bar' : beats[slot] ? 'pgrid-beat' : ''].filter(Boolean).join(' ');
         const title = kind === 'count' && titled ? countTitle(slot) : '';
         return editable
             ? `<td data-cell="${kind}" data-slot="${slot}"${classes ? ` class="${classes}"` : ''}${
@@ -103,6 +113,9 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
     // Senkrechte Linie vor jedem Schlag, damit die Taktart zu sehen ist; in 6/8, 9/8, 12/8 je drei Achtel.
     const compound = /^(6|9|12)\/8$/.test(pattern.timeSignature);
     const beats = counts.map(c => /^\d+$/.test(c) && c !== '1' && (!compound || (Number(c) - 1) % 3 === 0));
+    // Taktstrich vor dem zweiten Takt eines Patterns über zwei Takte (auch in den Akkordzeilen).
+    const perBar = counts.length / patternBars(pattern);
+    const barStarts = counts.map((_, k) => k > 0 && k % perBar === 0);
     // Klammer mit "3" über einer ternären Zählzeit, je Zählzeit eine Zelle
     const starts = triplets.length ? counts.map((c, k) => /^\d+$/.test(c) ? k : -1).filter(k => k >= 0) : [];
     const tripletCells = starts.map((k, i) => `<td colspan="${(starts[i + 1] ?? counts.length) - k}"${k ? ' class="pgrid-beat"' : ''}>${
@@ -139,12 +152,13 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
         <table class="pgrid${strum ? ' pgrid-strum' : ' pgrid-pick'}${editable ? ' pgrid-edit' : ''}">
             ${chords.map((line, n) => row('pgrid-chord', [...counts.map((c, k) => {
                 const names = line.filter(m => m.slot === k).map(m => m.name).join(' ');
+                const td = `<td${barStarts[k] ? ' class="pgrid-bar"' : ''}>`;
                 if (chordInputs) {
-                    return `<td><input type="text" class="pgrid-chord-input" data-ls="patternChord" data-ls-line="${n}"
+                    return `${td}<input type="text" class="pgrid-chord-input" data-ls="patternChord" data-ls-line="${n}"
                         data-ls-slot="${k}" value="${escapeHtml(names)}" spellcheck="false"
                         aria-label="Akkord auf ${escapeHtml(c)} (Zeile ${n + 1})"></td>`;
                 }
-                return `<td>${names ? `<span>${escapeHtml(names)}</span>` : ''}</td>`;
+                return `${td}${names ? `<span>${escapeHtml(names)}</span>` : ''}</td>`;
             }), chordInputs ? `<td class="pgrid-chord-remove"><button type="button" class="ebtn"
                 data-ls-action="patternChordRemove" data-ls-line="${n}" title="Akkordzeile entfernen"
                 aria-label="Akkordzeile entfernen">${svgIcon('trash')}</button></td>` : ''])).join('')}
@@ -343,9 +357,8 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
     // Den Capo übersieht man leicht, deshalb fett.
     const facts = [
         escapeHtml(`Tonart ${key}`),
-        // Die Taktart nur, wenn sie nicht 4/4 ist (wie im Kopf der Playerseite).
-        `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}` === '4/4' ? ''
-            : `Taktart ${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`,
+        // Die Taktarten nur, wenn der Song nicht durchgehend im 4/4 steht (wie im Kopf der Playerseite).
+        timeSignatures(score) === '4/4' ? '' : `Taktart ${timeSignatures(score)}`,
         tempo,
         staff.capo ? `<strong>Capo ${staff.capo}</strong>` : '',
         tuning,
@@ -449,8 +462,9 @@ export function capoMismatch(score) {
 /**
  * Gleiche Abschnittsnamen nur einmal: Ein Abschnitt, dessen Name ohne Nummer einem früheren gleicht (sectionGroup():
  * "Chorus 2" wie "Chorus", "Refrain" wie "Chorus", ohne Rücksicht auf Groß- und Kleinschreibung), steht nur mit Namen
- * und "-/-" da, egal was in Noten und Text steht. Durchnummerierte Strophen ("Verse 1", "Strophe 2") bleiben immer
- * stehen (isNumbered()), ebenso Abschnitte ohne Namen; "Verse" ohne Nummer wird gekürzt wie die anderen. Hinter "-/-" steht der Kommentar zum Abschnitt, wenn es einen gibt (Sheet.sectionNotes).
+ * und "-/-" da, egal was in Noten und Text steht. Durchnummerierte Abschnitte ("Verse 1", "Chorus 2", "Verse A2")
+ * bleiben immer stehen (isNumbered()), ebenso Abschnitte ohne Namen. Hinter "-/-" steht der Kommentar zum Abschnitt,
+ * wenn es einen gibt (Sheet.sectionNotes).
  * Folgen gleiche Wiederholungen ohne Kommentar direkt aufeinander, stehen sie als eine Zeile da ("Chord -/- ×2").
  * @param {import('../lib/textmodel.js').TextSection[]} list Abschnitte aus buildTextModel()
  * @param {Object<string, string>} [notes] Kommentar je vollem Abschnittsnamen
@@ -466,7 +480,7 @@ export function collapseSections(list, notes = {}) {
     const skipped = [];
     const sections = list.map(s => {
         const key = sectionGroup(s.name);
-        if (!key || (VERSE_GROUPS.test(key) && isNumbered(s.name)) || !s.lines.length) return {...s};
+        if (!key || isNumbered(s.name) || !s.lines.length) return {...s};
         const seen = written.get(key);
         if (!seen) {
             written.set(key, {name: s.name, count: 1});
@@ -496,8 +510,9 @@ export function collapseSections(list, notes = {}) {
 }
 
 /**
- * Abschnitte, die auf dem Blatt nicht ausgeschrieben werden und anders heißen als der ausgeschriebene ("Chorus 3"
- * nach "Chorus 1"): Für sie bietet der Leadsheet-Editor einen Kommentar an (Sheet.sectionNotes).
+ * Abschnitte, die auf dem Blatt nicht ausgeschrieben werden und anders heißen als der ausgeschriebene ("Chorus
+ * (leise)" nach "Chorus"): Für sie bietet der Leadsheet-Editor einen Kommentar an (Sheet.sectionNotes).
+ * Durchnummerierte Abschnitte werden immer ausgeschrieben, für sie gibt es keinen.
  * @param {Score} score Noten
  * @param {Sheet} sheet Angaben für das Leadsheet
  * @returns {{name: string, like: string}[]}
@@ -1232,29 +1247,31 @@ function gridMarks(table) {
 const CHORD_GAP = 4;
 
 /**
- * Akkordzeilen über dem Raster ohne Überlappung (gridSvgs()): Ein Akkordname steht ab seinem Rasterplatz und darf
- * breiter sein als die Spalte (css/base.css .pgrid-chord). Ragte er rechts über das Raster hinaus, rückt er nach links,
- * bis er mit ihm abschließt. Stößt er an den Namen davor, rückt er in eine eigene Zeile darüber, an denselben
- * Rasterplatz; dort wieder der erste, an dem er vorbeipasst. Erst wird alles gemessen, dann umgestellt (die Namen
- * liegen absolut, die Spalten ändern sich dadurch nicht).
+ * Akkordzeilen über dem Raster ohne Überlappung (gridSvgs()): Ein Akkordname steht über seinem Rasterplatz zentriert
+ * und darf breiter sein als die Spalte (css/base.css .pgrid-chord). Ragte er links oder rechts über das Raster hinaus,
+ * rückt er nach innen, bis er mit ihm abschließt. Stößt er an den Namen davor, rückt er in eine eigene Zeile darüber,
+ * an denselben Rasterplatz; dort wieder der erste, an dem er vorbeipasst. Erst wird alles gemessen, dann umgestellt
+ * (die Namen liegen absolut, die Spalten ändern sich dadurch nicht).
  * @param {HTMLTableElement[]} tables gesetzte Raster
  * @returns {void}
  */
 function staggerChords(tables) {
     const lines = tables.flatMap(table => {
-        const edge = table.getBoundingClientRect().right;
+        const box = table.getBoundingClientRect();
         return [...table.querySelectorAll('tr.pgrid-chord')].map(tr => ({
             tr: /** @type {HTMLTableRowElement} */ (tr),
             names: [...tr.querySelectorAll(':scope > td > span')].map(span => {
                 const r = span.getBoundingClientRect();
-                const over = Math.max(0, r.right - edge);
-                return {span: /** @type {HTMLElement} */ (span), over, r: {left: r.left - over, right: r.right - over}};
+                // Verschiebung nach rechts (> 0) bzw. links (< 0), damit der Name im Raster bleibt.
+                const shift = Math.max(0, box.left - r.left) - Math.max(0, r.right - box.right);
+                return {span: /** @type {HTMLElement} */ (span), shift,
+                    r: {left: r.left + shift, right: r.right + shift}};
             }),
         }));
     });
     for (const {tr, names} of lines) {
-        for (const {span, over} of names) {
-            if (over) span.style.left = `calc(${getComputedStyle(span).left} - ${over}px)`;
+        for (const {span, shift} of names) {
+            if (shift) span.style.left = `calc(${getComputedStyle(span).left} + ${shift}px)`;
         }
         // Rechter Rand je Zeile (0 = die eigene, 1 = die darüber …).
         /** @type {number[]} */
@@ -1398,9 +1415,13 @@ function gridSvg(table, marks, pageWidth) {
             escapeHtml(style.fontFamily)}" font-size="${style.fontSize}" font-weight="${style.fontWeight}" font-style="${
             style.fontStyle}" fill="${style.color}" xml:space="preserve">${escapeHtml(text)}</text>`);
     }
-    const width = pageWidth ? `${num(box.width / pageWidth * 100)}cqw` : `${num(box.width)}px`;
+    const size = px => pageWidth ? `${num(px / pageWidth * 100)}cqw` : `${num(px)}px`;
+    // Breite der Saitenbeschriftung (Picking Patterns): Auf dem Blatt steht sie links über, zentriert wird das Raster
+    // (css/player.css .ls-patterns-row .pgrid-svg).
+    const label = table.querySelector('td.pgrid-label')?.getBoundingClientRect().width ?? 0;
     return `<svg class="pgrid-svg ${escapeHtml(table.className)}" viewBox="0 0 ${num(box.width)} ${num(box.height)
-        }" style="display:block; width:${width}; height:auto; overflow:visible" role="img"${data(table)
+        }" style="display:block; width:${size(box.width)}; height:auto; overflow:visible${
+        label ? `; --pgrid-label:${size(label)}` : ''}" role="img"${data(table)
         } xmlns="http://www.w3.org/2000/svg">${hits.join('')}<g pointer-events="none">${parts.join('')}</g></svg>`;
 }
 
@@ -1549,7 +1570,9 @@ function cutEdgeArcs(score, track, from, to) {
 /**
  * Holt Akkorde und Liedtext in die gezeichnete Spur, denn alphaTab zeigt nur die der Spur selbst: je Akkord (aus
  * allen Spuren, mergeChords()) bzw. Silbe (aus der Textspur, lyricsTrack()) der Schlag der Tab-Spur, der an dieser
- * Stelle klingt (der letzte bis dahin im Takt). Was nicht gewünscht ist, fällt in der Spur weg.
+ * Stelle klingt (der letzte bis dahin im Takt). Fallen mehrere Akkorde auf denselben Schlag (z. B. eine ganze Pause
+ * in der Tab-Spur, Am auf 1 und C auf 4+ in der Rhythmus-Spur), steht dort der erste. Was nicht gewünscht ist, fällt
+ * in der Spur weg.
  * @param {Score} score Noten (eine Kopie nur fürs Zeichnen)
  * @param {Track} track gezeichnete Spur
  * @param {number} from erster gezeichneter Takt
@@ -1580,7 +1603,7 @@ function borrowChordsAndLyrics(score, track, from, to, chords, lyrics) {
         const mb = score.masterBars.find(m => m.index >= from && m.index <= to && m.start <= tick
             && tick < m.start + m.calculateDuration());
         const beat = mb ? beatAt(mb.index, tick - mb.start) : null;
-        if (!beat) continue;
+        if (!beat || beat.chordId) continue;
         const id = `sheet${n++}`;
         staff.addChord(id, chord);
         beat.chordId = id;

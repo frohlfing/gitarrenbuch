@@ -34,6 +34,9 @@ Ausnahme: Instrumentalstücke (z. B. Für Elise) haben nur eine Spur, "Fingersty
 Ein Akkord steht dort, wo er wechselt. Einzige Wiederholung: Am ersten Schlag im ersten Takt jedes Abschnitts steht
 der Akkord, der dort klingt.
 
+In "Text & Akkorde" steht in einem Takt ohne Text jeder Akkord etwa an seiner Stelle im Takt: `|C  |` am Taktanfang,
+`| C |` in der Mitte, `|  C|` am Taktende. Der Takt wird dafür nicht breiter.
+
 ### Leadsheet
 
 Das Leadsheet (DIN A4) zeigt, was man zum Spielen braucht und sich nicht merken kann:
@@ -406,7 +409,6 @@ Dokumentation siehe https://alphatab.net/docs/alphatex/syntax.
   "updated": "2026-10-26T15:01:03+01:00",
   "favorite": true,
   "level": "practice",
-  "trackDefaults": [{ "show": true, "mute": false }],
   "wip": { 
     "reason": "Bass fehlt noch", 
     "tracks": ["Bass"], 
@@ -438,15 +440,13 @@ Dokumentation siehe https://alphatab.net/docs/alphatex/syntax.
 - `favorite`: `true`, wenn der Song Favorit ist (siehe "Übersichtsseite") (Standard: fehlt, kein Favorit).
 - `level`: Einstufung `"can"`, `"practice"` oder `"cannot"` (kann ich, übe ich gerade, kann ich nicht) (Standard:
   fehlt, nicht eingestuft).
-- `trackDefaults`: Vorgaben für "Spur anzeigen" und "Lautsprecher aus" je Spur in der Reihenfolge der Spuren. 
 - `wip`: Schalter "Baustelle" (Standard: fehlt, keine Baustelle).
 - `uploads`: Quelle und Beschreibung der Dateien im Ordner `upload/`. Die API liefert das Feld nicht mit dem Song aus, 
   sondern über `api/uploads.php` (Standard: fehlt, keine Uploads).
 
-`favorite`, `level`, `trackDefaults`, `wip` und `uploads` stehen nur da, wenn es welche gibt. 
+`favorite`, `level`, `wip` und `uploads` stehen nur da, wenn es welche gibt. 
 
-Fehlen `favorite`, `level`, `trackDefaults` oder `wip` in einem Request, bleiben die gespeicherten; `false`, `null` 
-bzw. eine leere Liste löscht sie.
+Fehlen `favorite`, `level` oder `wip` in einem Request, bleiben die gespeicherten; `false` bzw. `null` löscht sie.
 
 Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht gespeichert werden:
 
@@ -473,7 +473,7 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   "chords": { "G": false },
   "links": [{ "label": "Original", "url": "https://www.youtube.com/watch?v=…" }],
   "instructions": "Markdown",
-  "sectionNotes": { "Chorus 3": "…Oh my little sister…" },
+  "sectionNotes": { "Chorus (leise)": "…Oh my little sister…" },
   "layout": {
     "twoPages": true,
     "columns": false,
@@ -492,6 +492,8 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
   - `technique`: `"strumming"` (Strumming Pattern) oder `"picking"` (Picking Pattern)
   - `timeSignature`: Taktart, z. B. `"4/4"` oder `"6/8"`; bestimmt zusammen mit `grid` die Zählzeiten
   - `grid`: Raster, `8` (Achtel) oder `16` (Sechzehntel)
+  - `bars`: `2` bei einem Pattern über zwei Takte (z. B. `|C F C| G |`), sonst entfällt es; `strokes` bzw. `steps`
+    und die Plätze der Akkorde laufen dann über beide Takte
   - `strokes`: nur Strumming, ein Zeichen je Rasterplatz (`dux.DUX`)
   - `steps`: nur Picking, ein Schritt je Rasterplatz, durch Leerzeichen getrennt (`p q i m a x . P Q I M A X`)
   - `when`: Überschrift des Patterns auf dem Blatt, frei (z. B. `"Verse, Chorus"`; Standard: leer)
@@ -512,17 +514,18 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
    - `twoPages`: zwei Seiten (Standard: `false`)
    - `columns`: Text zweispaltig (Standard: `false`)
    - `mergeSections`: gleiche Abschnittsnamen nur einmal, die übrigen als "Name -/-" mit `sectionNotes`,
-     durchnummerierte Verse ausgenommen (Standard: `true`)
+     durchnummerierte Abschnitte ausgenommen (Standard: `true`)
    - `compactTabs`: Tabs zusammenfassen (Standard: `false`)
    - `tabCounts`: Zählzeiten unter den Tabs (Standard: `false`)
    - `tabChords`: Akkordnamen über den Tabs (Standard: `true`)
    - `tabLyrics`: Liedtext unter den Tabs (Standard: `false`)
-- `barsPerRow`: Takte pro Zeile in den Noten, in den Tabs des Leadsheets und in den Taktzeilen (Abschnitte ohne
-  Text) von "Text & Akkorde" (Leadsheet ohne `textBarsPerRow`, Chord-Ansicht im Player, Vorschau im Liedtext-Editor),
-  gezählt ab jedem Abschnitt, ein Auftakt zählt nicht mit (1 bis 12) (Standard: `0`, in den Noten Umbruch nur an den
-  Abschnitten, in den Taktzeilen 8 Takte). In einer Tab zählen die Zeilen ab ihrem ersten Takt; passen sie nicht in
-  die Breite, wird die Tab bis auf 70 % verkleinert, und alle Tabs des Blatts stehen dann in derselben Größe.
-- `textBarsPerRow`: Takte pro Taktzeile (Abschnitte ohne Text) in "Text & Akkorde" auf dem Leadsheet ("Takte ohne
+- `barsPerRow`: Takte pro Zeile in den Noten, in den Tabs des Leadsheets und in den Taktzeilen (Abschnitte ohne Text
+  und mindestens so viele Takte ohne Text hintereinander) von "Text & Akkorde" (Leadsheet ohne `textBarsPerRow`,
+  Chord-Ansicht im Player, Vorschau im Liedtext-Editor), gezählt ab jedem Abschnitt, ein Auftakt zählt nicht mit (1
+  bis 12) (Standard: `0`, in den Noten Umbruch nur an den Abschnitten, in den Taktzeilen 8 Takte). In einer Tab zählen
+  die Zeilen ab ihrem ersten Takt; passen sie nicht in die Breite, wird die Tab bis auf 70 % verkleinert, und alle
+  Tabs des Blatts stehen dann in derselben Größe.
+- `textBarsPerRow`: Takte pro Taktzeile (wie bei `barsPerRow`) in "Text & Akkorde" auf dem Leadsheet ("Takte ohne
   Text pro Zeile", Reiter "Seite"), ein Auftakt zählt nicht mit (1 bis 32) (Standard: `0`, wie `barsPerRow`).
 
 `cuts`, `layout`, `barsPerRow` und `textBarsPerRow` stehen nur da, wenn es welche gibt bzw. das Layout
@@ -683,8 +686,8 @@ Der Katalog zeigt alle vewendeten Akkorde des Giarrenbuchs. Der Katalog wird aut
 
 Der Katalog zeigt alle vewendeten Pattern des Giarrenbuchs.
 
-Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz.
-Großbuchstabe = betont.
+Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz;
+wahlweise zwei Takte nebeneinander, mit Taktstrich dazwischen. Großbuchstabe = betont.
 
 - **Strumming Patterns:** \
   `d` = Plektrum abwärts, `u` =  Plektrum aufwärts, `x` = gedämpft, `.` = klingen lassen, Großbuchstabe = betont. \    
@@ -1012,9 +1015,10 @@ JavaScript ohne Bibliothek; die MP3 wird dazu in Mono mit 16 kHz dekodiert.
 #### Leadsheet-Editor (Toolbar)
 
 Ist "Abschnitte mit "-/-" kürzen" (Reiter "Seite") aktiviert, wird von Abschnitten mit gleichem Namen (Nummer nicht
-berücksichtigt) nur der erste ganz gezeigt, die übrigen gekürzt als "Name -/-", durchnummerierte Verse ("Verse 1",
-"Verse 2") ausgenommen; "Verse" ohne Nummer wird gekürzt wie die anderen. Bei Abschnitten, die durchnummeriert sind
-("Chorus 1", "Chorus 2"), steht dahinter wahlweise ein Hinweis.
+berücksichtigt) nur der erste ganz gezeigt, die übrigen gekürzt als "Name -/-".
+Durchnummerierte Abschnitte ("Verse 1", "Chorus 2", "Verse A1") sind ausgenommen, sie stehen immer ganz da. Heißt
+ein gekürzter Abschnitt anders als der ganz gezeigte ("Chorus (leise)" nach "Chorus"), steht hinter "-/-" wahlweise
+ein Hinweis.
 
 Damit alles passt, greifen diese Maßnahmen der Reihe nach, jede nur, solange es nötig ist (fitTextPages() in
 `ui/sheetview.js`):

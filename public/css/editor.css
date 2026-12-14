@@ -2205,8 +2205,10 @@ div.rh-where {
     border-bottom: 1px solid var(--rule);
 }
 
+/* Zeile mit Feldern und Knöpfen; was nicht passt, bricht um statt zu scrollen */
 .els-pattern-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: .4rem;
 }
@@ -2235,14 +2237,42 @@ div.rh-where {
     width: 16rem;
 }
 
+/* "+ Akkordzeile" immer rechts in der Zeile */
+.els-pattern-row .els-chordline {
+    margin-left: auto;
+}
+
+/* Pattern über zwei Takte: je Takt ein Feld mit "…" unter seinem Takt (alignBarFields() in dialogs/leadsheet.js);
+   beim Picking schmaler, damit beides unter seinen Takt passt */
+.els-pattern-bar {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.els-pattern-tokens.els-tokens-picking.els-tokens-bar {
+    width: 9.5rem;
+}
+
 .els-pattern.els-off .els-grid {
     opacity: .35;
 }
 
-/* Akkordzeile über dem Raster: ein Feld je Rasterplatz, darf breiter als die Spalte sein */
+/* Im Leadsheet-Editor ist jede Spalte des Rasters so breit wie ein Akkordfeld (2.2em bei .72rem Schrift, dazu der
+   Rand der Zelle), mit und ohne Akkordzeile gleich */
+.els-grid .pgrid td:not(.pgrid-label, .pgrid-chord-remove) {
+    min-width: calc(1.584rem + .1rem);
+}
+
+/* Akkordzeile über dem Raster: ein Feld je Rasterplatz, darf breiter als die Spalte sein; die Felder dicht an dicht
+   (nur im Leadsheet-Editor, pgrid-edit; die Vorschau rückt die Akkorde wie das Blatt) */
+.pgrid-edit .pgrid-chord td {
+    padding-inline: .05rem;
+}
+
 .pgrid .pgrid-chord-input {
-    width: 2.6em;
-    padding: 0 .15em;
+    width: 2.2em;
+    padding: 0 .1em;
     font: inherit;
     font-size: .9em;
     border: 1px dashed var(--rule);
@@ -2349,7 +2379,7 @@ div.rh-where {
 
 .etrack {
     display: grid;
-    grid-template-columns:4.1rem 14rem 3.6rem 2.6rem 12rem auto;
+    grid-template-columns:14rem 3.6rem 2.6rem 12rem auto;
     gap: .4rem;
     align-items: center;
 }
@@ -2359,17 +2389,7 @@ div.rh-where {
     margin: 0;
 }
 
-.etrack-vis {
-    display: flex;
-    gap: .25rem;
-}
-
-.etrack .mix-icon {
-    width: 34px;
-    height: 34px;
-}
-
-.etrack-head span:nth-child(3), .etrack-head span:nth-child(4), .etrack-head span:nth-child(5) {
+.etrack-head span:nth-child(2), .etrack-head span:nth-child(3), .etrack-head span:nth-child(4) {
     text-align: center;
 }
 

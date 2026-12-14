@@ -3,7 +3,8 @@
  * Prüfen gegen die Akkordwechsel. Die Patterns stehen im Leadsheet des Songs (score.json, SheetPattern in
  * sheetmodel.js); api/patterns.php sammelt sie aus allen Songs für den Dialog "Patterns".
  *
- * Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz. Die
+ * Ein Pattern beschreibt einen Takt im Raster (Achtel oder Sechzehntel), ein Zeichen bzw. Schritt je Rasterplatz; mit
+ * bars: 2 zwei Takte hintereinander (z. B. |C F C| G |), die Zeichen beider Takte in einem Feld. Die
  * Zählzeiten werden nicht eingegeben, sondern aus Taktart und Raster berechnet (countLabels()). Betont wird mit
  * Großbuchstaben: So steht alles in einem Feld und kann nicht auseinanderlaufen (üblich wäre ein ">" über dem Schlag,
  * so zeigt es das Raster).
@@ -31,13 +32,14 @@ import {chordKey, parseGrip} from './chords.js';
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
 
 /**
- * Ein Pattern: ein Takt im Raster.
+ * Ein Pattern: ein Takt im Raster, wahlweise zwei.
  * @typedef {Object} Pattern
  * @property {'strumming'|'picking'} technique Strumming oder Picking Pattern
  * @property {string} timeSignature Taktart, z. B. "4/4"
  * @property {number} grid Raster: 8 (Achtel) oder 16 (Sechzehntel)
- * @property {string} [strokes] Strumming Patterns, ein Zeichen je Rasterplatz
- * @property {string} [steps] Picking Patterns, ein Schritt je Rasterplatz
+ * @property {number} [bars] Zahl der Takte (2); fehlt bei einem Takt
+ * @property {string} [strokes] Strumming Patterns, ein Zeichen je Rasterplatz (aller Takte)
+ * @property {string} [steps] Picking Patterns, ein Schritt je Rasterplatz (aller Takte)
  */
 
 /**
@@ -119,6 +121,36 @@ export function slotCount(timeSignature, grid) {
 }
 
 /**
+ * Zahl der Takte eines Patterns.
+ * @param {Pattern|DerivedPattern} pattern Pattern
+ * @returns {number} 1 oder mehr
+ */
+export function patternBars(pattern) {
+    const bars = 'bars' in pattern ? pattern.bars : 1;
+    return Number.isInteger(bars) && bars > 1 ? bars : 1;
+}
+
+/**
+ * Anzahl der Rasterplätze eines Patterns (aller Takte).
+ * @param {Pattern} pattern Pattern
+ * @returns {?number} null, wenn das Raster nicht zur Taktart passt
+ */
+export function patternSlots(pattern) {
+    const slots = slotCount(pattern.timeSignature, pattern.grid);
+    return slots && slots * patternBars(pattern);
+}
+
+/**
+ * Zählzeiten eines Patterns: die des Takts (countLabels()), je Takt einmal.
+ * @param {Pattern|DerivedPattern} pattern Pattern
+ * @returns {string[]} leer, wenn das Raster nicht passt
+ */
+export function patternCounts(pattern) {
+    const counts = countLabels(pattern.timeSignature, pattern.grid);
+    return Array.from({length: patternBars(pattern)}, () => counts).flat();
+}
+
+/**
  * Zeichen bzw. Schritte eines Patterns.
  * @param {Pattern} pattern Pattern
  * @returns {string[]} je Rasterplatz eins
@@ -196,7 +228,7 @@ export function patternAccents(pattern) {
 export function patternError(pattern) {
     if (!TECHNIQUES[pattern.technique]) return 'Technik fehlt (Strumming oder Picking Pattern).';
     if (!parseTimeSignature(pattern.timeSignature)) return 'Taktart ungültig, z. B. 4/4.';
-    const slots = slotCount(pattern.timeSignature, pattern.grid);
+    const slots = patternSlots(pattern);
     if (!GRIDS.includes(pattern.grid) || !slots) return 'Raster passt nicht zur Taktart.';
     const tokens = patternTokens(pattern);
     if (tokens.length !== slots) return `${slots} Rasterplätze nötig, ${tokens.length} angegeben.`;
@@ -253,13 +285,14 @@ function slotSimilarity(a, b, picking) {
 /**
  * Wie gut zwei Patterns übereinstimmen: Mittel der Plätze (slotSimilarity(), ohne Betonung) im gröbsten gemeinsamen
  * Raster. So zählen bei zwei Achtel-Patterns nur die acht echten Plätze, nicht die leeren Sechzehntel dazwischen;
- * nur wenn eins Sechzehntel braucht, wird das andere darauf gebracht. Andere Technik oder Taktart ergibt 0.
+ * nur wenn eins Sechzehntel braucht, wird das andere darauf gebracht. Andere Technik, Taktart oder Zahl der Takte
+ * ergibt 0.
  * @param {Pattern|DerivedPattern} a Pattern
  * @param {Pattern|DerivedPattern} b Pattern
  * @returns {number} 0 … 1
  */
 export function similarity(a, b) {
-    if (a.technique !== b.technique || a.timeSignature !== b.timeSignature) return 0;
+    if (a.technique !== b.technique || a.timeSignature !== b.timeSignature || patternBars(a) !== patternBars(b)) return 0;
     // Ohne Betonung verglichen: Sie ist Ausdruck, kein anderes Pattern.
     const plain = p => coarsest(('tokens' in p ? p.tokens : patternTokens(p)).map(t => t.toLowerCase()), p.grid);
     const pa = plain(a);

@@ -74,7 +74,7 @@ export function findSong(slug) {
  * Ändert einzelne Angaben eines Songs und lässt die übrigen, wie sie sind (der Server ersetzt sonst alle Felder, die
  * der Request nennt). Der Stand kommt aus der Liste, ein im Dialog "Stammdaten" geänderter Song gilt also schon.
  * @param {string} slug Slug des Songs
- * @param {Object<string, *>} changes zu ändernde Felder der API (z. B. sources, youtubeSeconds, trackDefaults)
+ * @param {Object<string, *>} changes zu ändernde Felder der API (z. B. sources, youtubeSeconds, wip)
  * @returns {Promise<Song>} der gespeicherte Song (auch schon in der Liste)
  */
 export async function saveSongFields(slug, changes) {

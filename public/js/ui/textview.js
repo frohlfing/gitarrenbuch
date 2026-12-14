@@ -27,8 +27,10 @@ export function renderChordDiagrams(model) {
  * Proportionalschrift genau über ihr, und lange Zeilen brechen auf schmalen Bildschirmen zwischen den Silben um. Jeder
  * Teil trägt seine Zeit (data-t, Ticks in Abspielreihenfolge), ein Taktanfang zusätzlich data-bar; daran hebt der
  * Player beim Abspielen den aktuellen Takt und die aktuelle Silbe hervor. Taktzeilen sehen aus wie die
- * Akkordzeile einer Textzeile, nur ohne Text. Ein Abschnitt kann einen Zusatz neben dem Namen tragen (note, z. B.
- * "-/-" auf dem Leadsheet für einen Abschnitt, der schon da war, siehe collapseSections() in js/ui/sheetview.js).
+ * Akkordzeile einer Textzeile, nur ohne Text. In einem Takt ohne Silbe steht jeder Akkord an seiner Stelle im Takt
+ * (placedHtml()): "|C  |" am Taktanfang, "| C |" in der Mitte, "|  C|" am Ende; der Takt bleibt so breit wie mit den
+ * Namen hintereinander. Ein Abschnitt kann einen Zusatz neben dem Namen tragen (note, z. B. "-/-" auf dem Leadsheet für einen
+ * Abschnitt, der schon da war, siehe collapseSections() in js/ui/sheetview.js).
  * @param {{sections: {name: string, lines: TextLine[], note?: string}[]}} model Inhalt aus buildTextModel()
  * @returns {string} HTML
  */
@@ -38,12 +40,37 @@ export function renderTextView(model) {
     // Platzhalter so breit wie ein Taktstrich: Ein Auftakt ohne Akkord in einer Taktzeile behält seinen Platz.
     const spacer = '<span class="tv-barline tv-nobar">|</span>';
 
+    /**
+     * Ob die Akkorde eines Takts ohne Silbe an ihre Stelle im Takt rücken: sobald einer nicht am Taktanfang steht
+     * (der erste später oder mehrere im Takt). Ein Akkord allein am Taktanfang steht wie gewohnt hinter dem Strich.
+     * @type {(p: LinePart) => boolean}
+     */
+    const placed = p => !p.text && !!p.length && !!p.at?.length && (p.at[0] > 0 || p.at.length > 1);
+
+    /**
+     * Akkorde an ihrer Stelle im Takt. Die Breite gibt eine unsichtbare Kopie der Namen hintereinander vor (tv-ghost,
+     * mit dem Abstand zum nächsten Takt), so bleibt der Takt so breit wie ohne Platzierung. Darüber liegt je Akkord
+     * ein Abschnitt bis zum nächsten bzw. bis zum Taktende, so breit wie sein Anteil an der Zeit (flex-grow bei
+     * Breite 0, aber nie schmaler als der Name), davor ein leerer bis zum ersten.
+     * @type {(p: LinePart) => string} HTML
+     */
+    const placedHtml = p => {
+        const shares = [...p.at.map(at => at / p.length), 1];
+        const segment = (grow, html = '') => `<span class="tv-at" style="flex: ${Number(grow.toFixed(3))} 1 0">${html}</span>`;
+        const spots = (shares[0] > 0 ? segment(shares[0]) : '')
+            + p.chords.map((name, k) => segment(shares[k + 1] - shares[k], escapeHtml(name))).join('');
+        return `<span class="tv-place"><span class="tv-ghost">${escapeHtml(p.chords.join(' '))}</span>`
+            + `<span class="tv-spots">${spots}</span></span>`;
+    };
+
     /** @type {(p: LinePart, keep: boolean) => string} keep: ohne Strich und Akkord den Platz des Strichs freihalten */
     const chordHtml = (p, keep) => (p.bar ? barline : keep && !p.chords.length ? spacer : '')
-        + escapeHtml(p.chords.join(' '));
+        + (placed(p) ? placedHtml(p) : escapeHtml(p.chords.join(' ')));
     const line = l => {
         if (l.hint !== undefined) return `<div class="tv-line tv-hint">${escapeHtml(l.hint)}</div>`;
-        const parts = l.bars ? l.bars.map(b => ({t: b.t, text: '', bar: !b.anacrusis, chords: b.chords})) : l.parts;
+        const parts = l.bars ? l.bars.map(b => ({
+            t: b.t, text: '', bar: !b.anacrusis, chords: b.chords, at: b.at, length: b.length,
+        })) : l.parts;
         // Ein Strich schließt die Zeile, wenn mit ihr ein Takt endet.
         const close = l.closed ? `<span class="tv-part tv-empty"><span class="tv-chord">${barline}</span><span class="tv-syl"> </span></span>` : '';
         return `<div class="tv-line${l.bars ? ' tv-barrow' : ''}">${parts.map(p => {
@@ -52,7 +79,8 @@ export function renderTextView(model) {
             const joined = p.text.endsWith('-');
             // Ein Takt ohne Silbe braucht trotzdem die Höhe einer Textzeile, sonst rutscht sein Akkord nach unten.
             const word = joined ? p.text.slice(0, -1) : p.text ? p.text + ' ' : ' ';
-            const classes = ['tv-part', joined && (p.chords.length || p.bar) ? 'tv-stretch' : '', p.text ? '' : 'tv-empty'];
+            const classes = ['tv-part', joined && (p.chords.length || p.bar) ? 'tv-stretch' : '', p.text ? '' : 'tv-empty',
+                placed(p) ? 'tv-placed' : ''];
             return `<span class="${classes.filter(Boolean).join(' ')}" data-t="${p.t}"${p.bar ? ' data-bar' : ''}>`
                 + `<span class="tv-chord">${chordHtml(p, !!l.bars)}</span>`
                 + `<span class="tv-syl">${escapeHtml(word)}</span></span>`;

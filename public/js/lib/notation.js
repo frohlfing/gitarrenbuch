@@ -183,14 +183,6 @@ export function trackName(track) {
     return track.name.trim() || `Spur ${track.index + 1}`;
 }
 
-/**
- * Vorgaben des Songs je Spur (Feld trackDefaults in song.json, gesetzt im Dialog "Spuren" des Editors), in der
- * Reihenfolge der Spuren.
- * @typedef {Object} TrackDefault
- * @property {boolean} show in den Noten angezeigt (Auge)
- * @property {boolean} mute stumm (Lautsprecher)
- */
-
 
 /** Spuren, die Baustelle sind (markWip()). */
 const WIP_TRACKS = new WeakSet();
@@ -585,7 +577,7 @@ const INFO_FIELDS = {
  *   Saiten); true ohne Saiten
  * @property {{name: string, changed: boolean}[]} tuningStrings Saiten von tief nach hoch: Ton ("D") und ob er von der
  *   Standard-Tuning abweicht; mit Oktave ("E3"), wenn sich nur die Oktaven unterscheiden
- * @property {string} timeSignature Taktart des ersten Takts, z. B. "3/4"
+ * @property {string} timeSignature Taktarten des Songs (timeSignatures()), z. B. "3/4" oder "4/4, 2/4"
  * @property {number} tempo Anfangstempo in BPM
  * @property {number} tempoMin niedrigstes Tempo im Song (Anfangstempo und alle Tempowechsel), in BPM
  * @property {number} tempoMax höchstes Tempo im Song, in BPM
@@ -678,8 +670,7 @@ export function readScoreInfo(alphaTab, score) {
         tuning,
         standardTuning: !stringed || Boolean(preset?.isStandard),
         tuningStrings,
-        timeSignature: score.masterBars[0]
-            ? `${score.masterBars[0].timeSignatureNumerator}/${score.masterBars[0].timeSignatureDenominator}` : '',
+        timeSignature: timeSignatures(score),
         tempo: score.tempo,
         tempoMin: Math.min(...tempos),
         tempoMax: Math.max(...tempos),
@@ -716,9 +707,20 @@ export function shapeKey(key, capo) {
 }
 
 /**
+ * Taktarten eines Songs in der Reihenfolge, in der sie zuerst vorkommen (ein Auftakt hat die Taktart des Songs und
+ * das Flag \ac).
+ * @param {Score} score Noten
+ * @returns {string} z. B. "3/4" oder "4/4, 2/4"; leer ohne Takte
+ */
+export function timeSignatures(score) {
+    return [...new Set(score.masterBars.map(mb => `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`))]
+        .join(', ');
+}
+
+/**
  * Eckdaten eines Songs für den Kopf der Playerseite als eine Zeile, wie im Kopf des Leadsheets ("Tonart Db · Taktart
- * 3/4 · 78 BPM · Capo 1 · Tuning E A D G B D"; die Taktart nur, wenn sie nicht 4/4 ist, Capo und Tuning siehe
- * capoTuningParts()). Kurz (wenn die Zeile nicht passt, z. B. auf dem Handy) ohne die Wörter "Tonart", "Taktart" und
+ * 3/4 · 78 BPM · Capo 1 · Tuning E A D G B D"; die Taktarten (timeSignatures()) nur, wenn der Song nicht durchgehend
+ * im 4/4 steht, Capo und Tuning siehe capoTuningParts()). Kurz (wenn die Zeile nicht passt, z. B. auf dem Handy) ohne die Wörter "Tonart", "Taktart" und
  * "Tuning": "Db · 3/4 · 78 BPM · Capo 1 · E A D G B D".
  * @param {ScoreInfo} info Eckdaten aus den Noten
  * @param {boolean} [short] kurze Form

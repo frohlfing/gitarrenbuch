@@ -1,9 +1,8 @@
 /**
- * Dialog "Spuren" der Bearbeitungsseite: je Spur Zeigen, Hören, Name, Akkorde und Text, Instrument und Knöpfe.
+ * Dialog "Spuren" der Bearbeitungsseite: je Spur Name, Akkorde und Text, Instrument und Knöpfe.
  */
 
 import {escapeHtml} from '../lib/format.js';
-import {eyeIcon, speakerIcon} from '../pages/player.js';
 import {instrumentSelect, todoButton} from '../pages/editor.js';
 import {svgIcon} from '../ui/icons.js';
 import {TRACK_NAMES, trackName} from '../lib/notation.js';
@@ -12,7 +11,7 @@ import {knownTracks} from '../pages/overview.js';
 /** @typedef {import('../pages/editor.js').NoteEditor} NoteEditor */
 
 /**
- * Dialog "Spuren": je Spur Zeigen, Hören, Name, Akkorde und Text, Instrument und Knöpfe (renderTracks()).
+ * Dialog "Spuren": je Spur Name, Akkorde und Text, Instrument und Knöpfe (renderTracks()).
  * @param {NoteEditor} editor Bearbeitungsseite
  * @returns {void}
  */
@@ -34,7 +33,6 @@ export function openTracksDialog(editor) {
 export function renderTracks(editor) {
     const list = document.querySelector('.dialog .etrack-list');
     if (!editor.score || !list || list.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return;
-    const shown = new Set(editor.trackIndexes);
     // Namensliste: die üblichen Namen, dazu alle aus der Bibliothek und dem Song (unübersetzt, siehe notation.js).
     const names = [...new Set([...TRACK_NAMES, ...knownTracks(), ...editor.score.tracks.map(t => t.name.trim())])]
         .filter(Boolean);
@@ -43,7 +41,7 @@ export function renderTracks(editor) {
     const last = editor.score.tracks.length - 1;
     list.innerHTML = `
         <datalist id="etrackNames">${names.map(n => `<option value="${escapeHtml(n)}">`).join('')}</datalist>
-        <div class="etrack etrack-head"><span></span><span>Name</span>
+        <div class="etrack etrack-head"><span>Name</span>
             <span title="Spur, in der die Akkorde stehen">Akkorde</span>
             <span title="Spur, in der der Liedtext steht">Text</span>
             <span title="Klang der Spur">Instrument</span><span></span>
@@ -52,10 +50,6 @@ export function renderTracks(editor) {
             const i = track.index;
             return `
                 <div class="etrack">
-                    <span class="etrack-vis">
-                        <button type="button" class="mix-icon" data-show-track="${i}" aria-pressed="${shown.has(i)}" aria-label="Spur ${i + 1} anzeigen" title="Spur in den Noten anzeigen">${eyeIcon(shown.has(i))}</button>
-                        <button type="button" class="mix-icon" data-track-audible="${i}" aria-pressed="${!editor.player.trackMix(i).mute}" aria-label="Spur ${i + 1} hören" title="Spur hören (sonst stumm)">${speakerIcon(!editor.player.trackMix(i).mute)}</button>
-                    </span>
                     <input type="text" data-track-field="name" data-track="${i}" list="etrackNames" value="${escapeHtml(track.name)}" placeholder="${escapeHtml(trackName(track))}" aria-label="Name der Spur ${i + 1}">
                     <input type="radio" name="etrackChords" data-content="chords" data-track="${i}" ${i === chordsAt ? ' checked' : ''} aria-label="Akkorde in Spur ${i + 1}" title="Akkorde in dieser Spur speichern">
                     <input type="radio" name="etrackLyrics" data-content="lyrics" data-track="${i}" ${i === lyricsAt ? ' checked' : ''} aria-label="Liedtext in Spur ${i + 1}" title="Liedtext in dieser Spur speichern">

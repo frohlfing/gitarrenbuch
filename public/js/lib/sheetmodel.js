@@ -27,8 +27,9 @@ import {chordsTrack, hasStrings} from './notation.js';
  * @property {'strumming'|'picking'} technique Strumming oder Picking Pattern
  * @property {string} timeSignature Taktart, z. B. "4/4"
  * @property {number} grid Raster: 8 (Achtel) oder 16 (Sechzehntel)
- * @property {string} [strokes] Strumming Pattern: ein Zeichen je Rasterplatz (siehe lib/patterns.js)
- * @property {string} [steps] Picking Pattern: Schritte je Rasterplatz
+ * @property {number} [bars] Zahl der Takte (2: zwei Takte nebeneinander); fehlt bei einem Takt
+ * @property {string} [strokes] Strumming Pattern: ein Zeichen je Rasterplatz aller Takte (siehe lib/patterns.js)
+ * @property {string} [steps] Picking Pattern: Schritte je Rasterplatz aller Takte
  * @property {string} when Überschrift auf dem Blatt, frei eingegeben (z. B. "Verse, Chorus")
  * @property {boolean} shown auf dem Blatt
  * @property {{slot: number, name: string}[][]} [chords] Akkordzeilen über dem Raster, je Zeile die Akkorde mit ihrem
@@ -71,7 +72,7 @@ import {chordsTrack, hasStrings} from './notation.js';
  * @property {string} instructions Hinweise zur Spielweise (Markdown)
  * @property {?SheetImage} image Bild als Lückenfüller auf Seite 1; null ohne
  * @property {Object<string, string>} sectionNotes Kommentar je Abschnitt, der nicht ausgeschrieben wird (voller
- *   Name → Text, z. B. "Chorus 3" → "…Oh my little sister…"; collapseSections() in ui/sheetview.js)
+ *   Name → Text, z. B. "Chorus (leise)" → "…Oh my little sister…"; collapseSections() in ui/sheetview.js)
  * @property {SheetLayout} layout wie das Blatt gesetzt wird
  * @property {number} barsPerRow Takte pro Zeile in den Noten und in den Taktzeilen von "Text & Akkorde" (Abschnitte
  *   ohne Text), gezählt ab jedem Abschnitt, ohne Auftakt (rowBreaks(), buildTextModel()); 0 ohne
@@ -122,6 +123,7 @@ export function normalizeSheet(data) {
             && typeof p.timeSignature === 'string')
         .map(p => ({
             technique: p.technique, timeSignature: p.timeSignature, grid: p.grid,
+            ...(Number.isInteger(p.bars) && p.bars > 1 ? {bars: p.bars} : {}),
             ...(p.technique === 'strumming' ? {strokes: p.strokes} : {steps: p.steps}),
             when: String(p.when ?? ''), shown: p.shown !== false,
             ...(Array.isArray(p.chords) && p.chords.length ? {
@@ -273,7 +275,7 @@ export function sectionGroup(name) {
     return /^(chorus|refrain)$/.test(base) ? 'chorus' : base;
 }
 
-/** Gruppen der Strophen: Durchnummeriert stehen sie auf dem Blatt immer ganz da (verschiedener Text, isNumbered()). */
+/** Gruppen der Verse: In der gekürzten Fassung fallen nur sie weg (fitTextPages() in ui/sheetview.js). */
 export const VERSE_GROUPS = /^(verse|strophe)$/;
 
 /**

@@ -354,9 +354,6 @@ function validate_song_input(array $data): array
     if (isset($data['level']) && !in_array($data['level'], SONG_LEVELS, true)) {
         $errors[] = 'level muss ' . implode(', ', SONG_LEVELS) . ' oder null sein';
     }
-    if (isset($data['trackDefaults']) && !array_is_list((array)$data['trackDefaults'])) {
-        $errors[] = 'trackDefaults muss eine Liste sein';
-    }
     if (isset($data['wip'])) {
         $wip = $data['wip'];
         if (!is_array($wip) || !is_string($wip['reason'] ?? '') || mb_strlen($wip['reason'] ?? '') > SONG_WIP_REASON_MAX
@@ -570,19 +567,6 @@ function update_song(string $slug, array $data): array
             $song['level'] = $data['level'];
         } else {
             unset($song['level']);
-        }
-    }
-    // Vorgaben je Spur für Anzeigen und Hören (Reiter "Spuren" im Editor): je Spur show und mute, in der Reihenfolge
-    // der Spuren. Fehlt das Feld im Request, bleiben die gespeicherten; eine leere Liste löscht sie.
-    if (array_key_exists('trackDefaults', $data)) {
-        $defaults = array_map(
-            fn($t) => ['show' => (bool)($t['show'] ?? true), 'mute' => (bool)($t['mute'] ?? false)],
-            array_values((array)$data['trackDefaults'])
-        );
-        if ($defaults) {
-            $song['trackDefaults'] = $defaults;
-        } else {
-            unset($song['trackDefaults']);
         }
     }
     $song = apply_song_wip($song, $data);

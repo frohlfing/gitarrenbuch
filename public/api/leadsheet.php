@@ -65,8 +65,8 @@ function leadsheet_text(mixed $value, string $what, int $max = 200): string
  * Schreibweise der Anschläge prüft der Editor (patternError() in js/lib/patterns.js).
  * @param mixed $pattern Eintrag aus dem Request
  * @param string $what Bezeichnung für Fehlermeldungen
- * @return array{technique: string, timeSignature: string, grid: int, strokes?: string, steps?: string, when: string,
- *               shown: bool, chords?: array<int, array>}
+ * @return array{technique: string, timeSignature: string, grid: int, bars?: int, strokes?: string, steps?: string,
+ *               when: string, shown: bool, chords?: array<int, array>}
  */
 function leadsheet_pattern(mixed $pattern, string $what): array
 {
@@ -84,6 +84,11 @@ function leadsheet_pattern(mixed $pattern, string $what): array
     $timeSignature = $pattern['timeSignature'] ?? null;
     if (!is_string($timeSignature) || !preg_match('#^\d{1,2}/\d{1,2}$#', $timeSignature)) {
         json_error(400, "$what: timeSignature ungültig");
+    }
+    // Zahl der Takte (zwei Takte nebeneinander), wahlweise; gespeichert nur, wenn es mehr als einer ist.
+    $bars = $pattern['bars'] ?? 1;
+    if (!is_int($bars) || $bars < 1 || $bars > 4) {
+        json_error(400, "$what: bars muss 1 bis 4 sein");
     }
     // Akkordzeilen über dem Raster (je Zeile {slot, name}), wahlweise.
     $chords = $pattern['chords'] ?? [];
@@ -103,8 +108,9 @@ function leadsheet_pattern(mixed $pattern, string $what): array
         }, $line);
     }
     $field = $technique === 'strumming' ? 'strokes' : 'steps';
-    return ['technique' => $technique, 'timeSignature' => $timeSignature, 'grid' => $grid,
-            $field => leadsheet_text($pattern[$field] ?? '', "$what: $field", 400),
+    return ['technique' => $technique, 'timeSignature' => $timeSignature, 'grid' => $grid]
+        + ($bars > 1 ? ['bars' => $bars] : [])
+        + [$field => leadsheet_text($pattern[$field] ?? '', "$what: $field", 400),
             'when' => leadsheet_text($pattern['when'] ?? '', "$what: when"), 'shown' => ($pattern['shown'] ?? true) !== false]
         + ($cleanChords ? ['chords' => $cleanChords] : []);
 }
