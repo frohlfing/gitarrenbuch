@@ -28,9 +28,27 @@ function unique_filename(string $dir, string $baseName, string $ext): string
 }
 
 /**
+ * Dateiname ohne Endung, wie er im Upload-Ordner stehen darf: der ursprüngliche (Groß- und Kleinschreibung,
+ * Leerzeichen, Umlaute bleiben), nur ohne Pfad, Steuerzeichen und die unter Windows verbotenen Zeichen
+ * (\ / : * ? " < > |, jeweils durch ein Leerzeichen ersetzt), ohne Leerzeichen und Punkte an den Enden (Windows) und
+ * höchstens 150 Zeichen lang. Die unter Windows reservierten Namen (CON, NUL, COM1 …) bekommen " Datei" angehängt.
+ * @param string $baseName ursprünglicher Dateiname ohne Endung
+ * @return string zulässiger Name; leer, wenn nichts übrig bleibt
+ */
+function safe_basename(string $baseName): string
+{
+    $name = mb_check_encoding($baseName, 'UTF-8') ? $baseName : mb_convert_encoding($baseName, 'UTF-8', 'Windows-1252');
+    $name = (string)preg_replace('/[\x00-\x1f\x7f\\\\\/:*?"<>|]+/u', ' ', $name);
+    $name = trim((string)preg_replace('/ {2,}/', ' ', $name), ' .');
+    $name = rtrim(mb_substr($name, 0, 150), ' .');
+    return preg_match('/^(con|prn|aux|nul|com\d|lpt\d)$/i', $name) ? "$name Datei" : $name;
+}
+
+/**
  * Legt eine hochgeladene Datei als Rohmaterial unter data/songs/<slug>/upload/ ab (siehe upload_dir()). Liegt dort
- * schon eine Datei mit gleichem Inhalt (MD5), wird nichts abgelegt. Ist der Name belegt, wird ein Zähler angehängt
- * (siehe unique_filename()): Im Upload-Ordner wird nie etwas überschrieben oder verändert.
+ * schon eine Datei mit gleichem Inhalt (MD5), wird nichts abgelegt. Die Datei behält ihren Namen (safe_basename());
+ * ist er belegt, wird ein Zähler angehängt (siehe unique_filename()): Im Upload-Ordner wird nie etwas überschrieben
+ * oder verändert.
  * @param string $slug Song, zu dem die Datei gehört (der Ordner muss existieren)
  * @param string $localPath lokale Datei; wird nur gelesen
  * @param string $originalName ursprünglicher Dateiname, daraus wird der Name im Upload-Ordner gebildet
@@ -50,8 +68,11 @@ function store_original(string $slug, string $localPath, string $originalName, ?
             return basename($existing);
         }
     }
-    $ext ??= strtolower(pathinfo($originalName, PATHINFO_EXTENSION)) ?: 'bin';
-    $baseName = slugify(pathinfo($originalName, PATHINFO_FILENAME)) ?: 'datei';
+    // Name und Endung ohne pathinfo(): Das hängt vom Gebietsschema ab und kann Umlaute am Anfang verschlucken.
+    $name = (string)preg_replace('#^.*[\\\\/]#', '', $originalName);
+    $dot = strrpos($name, '.');
+    $ext ??= strtolower($dot !== false ? substr($name, $dot + 1) : '') ?: 'bin';
+    $baseName = safe_basename($dot !== false ? substr($name, 0, $dot) : $name) ?: 'Datei';
     $name = unique_filename($origDir, $baseName, $ext);
     if (!copy($localPath, "$origDir/$name")) {
         throw new RuntimeException("$originalName konnte nicht im Upload-Ordner gespeichert werden");

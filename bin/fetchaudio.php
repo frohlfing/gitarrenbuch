@@ -4,9 +4,11 @@
  * Holt für Songs mit YouTube-URL und ohne audio.mp3 die Audiospur und lädt sie hoch (Optionen: --help). Läuft lokal,
  * weil dem Server yt-dlp und ffmpeg fehlen.
  *
- * Ablauf je Song: yt-dlp lädt nach <data>/backup/<slug>/ (das Original bleibt dort, auf dem Server gibt es kein
- * Backup), ffmpeg gleicht die Lautheit als Ganzes an (TARGET_LUFS, die Dynamik bleibt) und wandelt in MP3 um
- * (AUDIO_ARGS), PUT api/audio.php lädt hoch. Eine vorhandene audio.mp3 wird nur mit --override ersetzt.
+ * Ablauf je Song: Das Original der Audiospur liegt als Upload beim Song (youtube-<ID>.<ext>, siehe find_original()).
+ * Fehlt es dort, lädt yt-dlp es in einen temporären Ordner, und POST api/uploads.php legt es ab (Quelle: die URL);
+ * lokal bleibt nichts liegen. ffmpeg gleicht die Lautheit als Ganzes an (TARGET_LUFS, die Dynamik bleibt) und
+ * wandelt in MP3 um (AUDIO_ARGS), PUT api/audio.php lädt hoch. Eine vorhandene audio.mp3 wird nur mit --override
+ * ersetzt.
  * --transponieren braucht den ffmpeg-Filter rubberband, sonst klingt der Ersatz (asetrate+atempo) schlechter.
  */
 
@@ -23,7 +25,7 @@ if (function_exists('sapi_windows_cp_set')) {
  * Projektordner.
  */
 $root = dirname(__DIR__);
-// config.php (API_TOKEN, DATA_DIR) nur, wenn vorhanden; im portablen Paket ist sie optional
+// config.php (API_TOKEN) nur, wenn vorhanden; im portablen Paket ist sie optional
 if (is_file("$root/config.php")) {
     require_once "$root/config.php";
 }
@@ -33,8 +35,10 @@ require_once "$root/public/api/lib/youtubeinfo.php"; // youtube_id()
  * Adresse des Gitarrenbuchs (ohne "/" am Ende); mit --remote=… abweichend.
  * @var string
  */
+// Lokaler Test-Server bewusst über `http`:
+// Das Zertifikat des Test-Servers ist selbst signiert und für PHP auf der Kommandozeile nicht eingerichtet.
+const REMOTE_URL = 'http://gitarrenbuch.test'; // Test-Server
 // const REMOTE_URL = 'https://gitarrenbuch.frank-rohlfing.de'; // Hetzner-Server
-const REMOTE_URL = 'http://gitarrenbuch.test';
 
 /**
  * Basic-Auth-Benutzer, wenn --user fehlt.
@@ -43,11 +47,17 @@ const REMOTE_URL = 'http://gitarrenbuch.test';
 const REMOTE_DEFAULT_USER = 'frank';
 
 /**
- * Anfang des Dateinamens der Audiospur, wie yt-dlp sie lädt; dahinter folgen "-<Video-ID>" und die Endung (die
- * bestimmt das Format auf YouTube, meist .webm).
+ * Anfang des Dateinamens der Audiospur, wie yt-dlp sie lädt und wie sie als Upload abgelegt wird; dahinter folgen
+ * "-<Video-ID>" und die Endung (die bestimmt das Format auf YouTube, meist .webm).
  * @var string
  */
 const DOWNLOAD_NAME = 'youtube';
+
+/**
+ * Beschreibung des Originals in den Uploads des Songs.
+ * @var string
+ */
+const UPLOAD_DESCRIPTION = 'YouTube-Clip, Quelle für Audio';
 
 /**
  * Lautheit, auf die jede Audiospur gebracht wird (wie Streamingdienste).
@@ -89,22 +99,20 @@ Audiospuren von YouTube holen und ins Gitarrenbuch laden
 
   Bearbeitet alle Songs mit YouTube-URL ("Quelle für Audio-Datei"), die noch keine audio.mp3 haben (nach dem
   Eintragen eines anderen Clips hat der Server die alte entfernt):
-  YouTube -> DATA\backup\<slug>\youtube-<ID>.<ext> -> MP3 -> Upload (DATA: --data).
+  Upload des Songs youtube-<ID>.<ext> (fehlt er, lädt yt-dlp ihn von YouTube und legt ihn ab) -> MP3 -> audio.mp3.
 
     php bin/fetchaudio.php --password=… --dry-run     nur zeigen, was zu tun ist
     php bin/fetchaudio.php --password=…               holen, umwandeln, hochladen
     php bin/fetchaudio.php --update                   yt-dlp aktualisieren (YouTube ändert sich häufig)
     php bin/fetchaudio.php --password=… --only=SLUG --transponieren=+2
-                                                 Audiospur um 2 Halbtöne höher (0 = Original); hat das
+                                                 Audiospur um 2 Halbtöne höher (0 = Original); hat der
                                                  Song schon eine, nur zusammen mit --override
 
   Optionen
     --user=NAME     Basic-Auth-Benutzer, Vorgabe "frank"
     --password=…    Basic-Auth-Passwort des Servers (oder Umgebungsvariable GITARRENBUCH_PASSWORD)
     --api-token=…   API-Token des Servers (oder GITARRENBUCH_API_TOKEN; Vorgabe: API_TOKEN aus config.php)
-    --remote=URL    Adresse des Gitarrenbuchs, Vorgabe https://gitarrenbuch.frank-rohlfing.de
-    --data=DIR      Datenordner für backup\, wird bei Bedarf angelegt (Vorgabe: DATA_DIR aus config.php, sonst der
-                    Ordner data\ neben bin\)
+    --remote=URL    Adresse des Gitarrenbuchs, Vorgabe: REMOTE_URL im Kopf des Skripts
     --only=a,b      nur Songs, deren Slug so anfängt
     --transponieren=N  Audiospur um N Halbtöne verschieben (-11 … +11, 0 = Original), Tempo und Länge bleiben;
                     verlangt --only
@@ -125,7 +133,7 @@ TXT;
  */
 $opt = ['remote' => REMOTE_URL, 'user' => REMOTE_DEFAULT_USER, 'password' => (string) getenv('GITARRENBUCH_PASSWORD'),
     'api-token' => (string) getenv('GITARRENBUCH_API_TOKEN') ?: (defined('API_TOKEN') ? API_TOKEN : ''),
-    'data' => defined('DATA_DIR') ? DATA_DIR : "$root/data", 'only' => '', 'transponieren' => '', 'override' => false, 'dry-run' => false, 'yes' => false,
+    'only' => '', 'transponieren' => '', 'override' => false, 'dry-run' => false, 'yes' => false,
     'update' => false];
 
 /**
@@ -181,11 +189,6 @@ if ($opt['update']) {
 $REMOTE = rtrim($opt['remote'], '/');
 
 /**
- * Datenordner (--data) ohne abschließenden Slash.
- */
-$DATA = rtrim($opt['data'], '\\/');
-
-/**
  * Slug-Anfänge aus --only; leer = alle Songs.
  * @var string[] $ONLY
  */
@@ -238,10 +241,12 @@ function last_line(string $stderr): string
  * @param string $endpoint Datei unter api/ samt Query, z. B. "songs.php"
  * @param string|null $body Body (z. B. eine MP3), null = ohne
  * @param string $type Content-Type des Bodys
- * @return array Die dekodierte JSON-Antwort
+ * @param bool $raw Antwort unverändert liefern (z. B. eine Datei) statt als JSON
+ * @return array|string Die dekodierte JSON-Antwort; mit $raw die Antwort selbst
  * @throws RuntimeException wenn der Server nicht erreichbar ist, die Anmeldung scheitert oder er einen Fehler meldet
  */
-function api(string $method, string $endpoint, ?string $body = null, string $type = 'application/json'): array
+function api(string $method, string $endpoint, ?string $body = null, string $type = 'application/json',
+             bool $raw = false): array|string
 {
     global $REMOTE, $opt;
     $url = "$REMOTE/api/$endpoint";
@@ -267,6 +272,9 @@ function api(string $method, string $endpoint, ?string $body = null, string $typ
         throw new RuntimeException(str_contains($response, 'Token')
             ? 'Token abgelehnt: Das API-Token stimmt nicht mit dem des Servers überein.'
             : "Anmeldung abgelehnt: Benutzer '{$opt['user']}' bzw. Passwort stimmt nicht.");
+    }
+    if ($raw && $status < 400) {
+        return $response;
     }
     $data = json_decode($response, true);
     if ($status >= 400 || !is_array($data)) {
@@ -309,45 +317,92 @@ function loudness_gain(string $file): float
 }
 
 /**
- * Fertig geladene Audiospur eines Clips im Backup-Ordner eines Songs (ohne Reste eines abgebrochenen Downloads).
- * @param string $dir Backup-Ordner des Songs
+ * Das Original eines Clips in den Uploads eines Songs, erkannt am Dateinamen: "youtube-<ID>.<ext>" (DOWNLOAD_NAME),
+ * die ID in ihrer Schreibung (die Upload-Ablage behält den Namen). War der Name mit anderem Inhalt schon belegt, steht
+ * ein Zähler dahinter ("youtube-<ID>-2.webm"). Bei mehreren das älteste.
+ * @param string $slug Slug des Songs
  * @param string $id Video-ID (siehe youtube_id())
- * @return string|null Pfad; null, wenn dieser Clip noch nicht geladen ist
+ * @return array|null Upload (file, size, source, description, added); null, wenn er noch nicht abgelegt ist
+ * @throws RuntimeException wenn der Server nicht antwortet
  */
-function downloaded(string $dir, string $id): ?string
+function find_original(string $slug, string $id): ?array
 {
-    $files = glob("$dir/" . DOWNLOAD_NAME . "-$id.*") ?: [];
-    $files = array_filter($files, fn($f) => !preg_match('/\.(part|ytdl|temp)$|\.part-/', $f));
-    return $files ? reset($files) : null;
+    $pattern = '/^' . preg_quote(DOWNLOAD_NAME . "-$id", '/') . '(-\d+)?\.[a-z0-9]+$/';
+    $found = array_filter(api('GET', 'uploads.php?slug=' . rawurlencode($slug))['uploads'],
+        fn(array $upload) => preg_match($pattern, (string) $upload['file']));
+    usort($found, fn(array $a, array $b) => $a['added'] <=> $b['added']);
+    return $found[0] ?? null;
 }
 
 /**
- * Lädt die Audiospur eines Videos, falls sie noch nicht im Backup-Ordner liegt.
- * @param string $url YouTube-URL
- * @param string $dir Backup-Ordner des Songs
- * @return string Pfad der geladenen Datei
- * @throws RuntimeException wenn yt-dlp scheitert
+ * Body für ein Formular mit Datei (multipart/form-data).
+ * @param array<string, string> $fields Textfelder
+ * @param string $name Dateiname
+ * @param string $content Inhalt der Datei (Feld "file")
+ * @return array{string, string} Body und Content-Type
  */
-function download(string $url, string $dir): string
+function multipart(array $fields, string $name, string $content): array
+{
+    $boundary = 'gitarrenbuch' . bin2hex(random_bytes(12));
+    $body = '';
+    foreach ($fields as $field => $value) {
+        $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$field\"\r\n\r\n$value\r\n";
+    }
+    $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$name\"\r\n"
+        . "Content-Type: application/octet-stream\r\n\r\n$content\r\n--$boundary--\r\n";
+    return [$body, "multipart/form-data; boundary=$boundary"];
+}
+
+/**
+ * Holt das Original eines Clips in einen lokalen Ordner: aus den Uploads des Songs (find_original()); liegt es dort
+ * noch nicht, lädt yt-dlp es von YouTube, und es wird als Upload abgelegt (Quelle: die YouTube-URL).
+ * @param string $slug Slug des Songs
+ * @param string $url YouTube-URL
+ * @param string $dir lokaler Arbeitsordner (existiert, leer)
+ * @return array{string, bool} Pfad der Datei und ob sie neu von YouTube geladen wurde
+ * @throws RuntimeException wenn yt-dlp scheitert oder der Server die Datei nicht liefert oder annimmt
+ */
+function fetch_original(string $slug, string $url, string $dir): array
 {
     $id = youtube_id($url);
     if ($id === null) {
         throw new RuntimeException("Keine YouTube-URL: $url");
     }
-    $existing = downloaded($dir, $id);
-    if ($existing !== null) {
-        return $existing;
-    }
-    if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
-        throw new RuntimeException("Ordner $dir konnte nicht angelegt werden");
+    $upload = find_original($slug, $id);
+    if ($upload !== null) {
+        $path = "$dir/" . basename($upload['file']);
+        $content = api('GET', 'uploads.php?slug=' . rawurlencode($slug) . '&file=' . rawurlencode($upload['file']),
+            raw: true);
+        if (file_put_contents($path, $content) === false) {
+            throw new RuntimeException("$path konnte nicht geschrieben werden");
+        }
+        return [$path, false];
     }
     [$rc, , $err] = run(['yt-dlp', '--quiet', '--no-warnings', '--no-playlist', '-f', 'bestaudio',
         '-o', "$dir/" . DOWNLOAD_NAME . "-$id.%(ext)s", $url]);
-    $file = downloaded($dir, $id);
-    if ($rc !== 0 || $file === null) {
+    $files = array_filter(glob("$dir/" . DOWNLOAD_NAME . "-$id.*") ?: [],
+        fn($f) => !preg_match('/\.(part|ytdl|temp)$|\.part-/', $f));
+    if ($rc !== 0 || !$files) {
         throw new RuntimeException('yt-dlp: ' . last_line($err));
     }
-    return $file;
+    $path = reset($files);
+    [$body, $type] = multipart(['source' => youtube_watch_url($url), 'description' => UPLOAD_DESCRIPTION],
+        basename($path), (string) file_get_contents($path));
+    api('POST', 'uploads.php?slug=' . rawurlencode($slug), $body, $type);
+    return [$path, true];
+}
+
+/**
+ * Löscht einen Arbeitsordner samt Inhalt (nur Dateien, keine Unterordner).
+ * @param string $dir Ordner
+ * @return void
+ */
+function remove_dir(string $dir): void
+{
+    foreach (glob("$dir/*") ?: [] as $file) {
+        @unlink($file);
+    }
+    @rmdir($dir);
 }
 
 /**
@@ -417,10 +472,15 @@ foreach ($songs as $song) {
     $todo[] = $song;
 }
 
-foreach ($todo as $song) {
-    $id = youtube_id($song['sources']['youtube']);
-    $loaded = $id !== null && downloaded("$DATA/backup/{$song['slug']}", $id) !== null ? ' (schon geladen)' : '';
-    echo "  {$song['slug']}  <=  {$song['sources']['youtube']}$loaded\n";
+try {
+    foreach ($todo as $song) {
+        $id = youtube_id($song['sources']['youtube']);
+        $loaded = $id !== null && find_original($song['slug'], $id) !== null ? ' (Original liegt als Upload vor)' : '';
+        echo "  {$song['slug']}  <=  {$song['sources']['youtube']}$loaded\n";
+    }
+} catch (RuntimeException $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
 }
 if ($noUrl) {
     echo "\nOhne Audio und ohne YouTube-URL (" . count($noUrl) . '): ' . implode(', ', $noUrl) . "\n";
@@ -445,8 +505,16 @@ $warnings = [];
 foreach ($todo as $song) {
     $slug = $song['slug'];
     $target = (string) tempnam(sys_get_temp_dir(), 'gitarrenbuch-audio');
+    // Arbeitsordner für das Original, danach wieder weg: Es liegt als Upload beim Song.
+    $work = sys_get_temp_dir() . '/gitarrenbuch-original-' . bin2hex(random_bytes(6));
     try {
-        $src = download($song['sources']['youtube'], "$DATA/backup/$slug");
+        if (!mkdir($work, 0775, true)) {
+            throw new RuntimeException("Arbeitsordner $work konnte nicht angelegt werden");
+        }
+        [$src, $fresh] = fetch_original($slug, $song['sources']['youtube'], $work);
+        if ($fresh) {
+            echo '  ↑ ' . basename($src) . " als Upload abgelegt\n";
+        }
         $gain = loudness_gain($src);
         encode($src, $target, $gain, $SHIFT ?? 0);
         $length = duration($target);
@@ -464,6 +532,7 @@ foreach ($todo as $song) {
         $failed++;
     } finally {
         @unlink($target);
+        remove_dir($work);
     }
 }
 

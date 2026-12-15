@@ -1,20 +1,19 @@
 @echo off
 rem Stellt bin\fetchaudio.php als portables Paket zusammen: PHP-Minimum aus XAMPP (mit openssl für HTTPS), yt-dlp und
 rem Deno, ffmpeg/ffprobe, bin\fetchaudio.php, public\api\lib (youtube_id() usw.) und start.cmd (mit der Beschreibung
-rem des Aufrufs). Ohne config.php gibt man das API-Token beim Aufruf an (--api-token=…), die Daten landen dann im
-rem Ordner data\ des Pakets.
+rem des Aufrufs). Ohne config.php gibt man das API-Token beim Aufruf an (--api-token=…). Lokal bleibt nichts liegen:
+rem Das Original der Audiospur legt fetchaudio.php als Upload beim Song auf dem Server ab.
 rem
-rem   bin\build_fetchaudio_portable.cmd D:\gitarrenbuch-audio [--with-config]
+rem   bin\build_fetchaudio_portable.cmd D:\gitarrenbuch-fetchaudio [--with-config]
 rem
-rem   --with-config: zusätzlich eine config.php nur mit API_TOKEN und DATA_DIR (absoluter Pfad zum data-Ordner) aus
-rem                  der eigenen, dann entfallen --api-token und --data beim Aufruf (das Paket enthält dann das Token:
-rem                  nicht weitergeben)
+rem   --with-config: zusätzlich eine config.php nur mit API_TOKEN aus der eigenen, dann entfällt --api-token beim
+rem                  Aufruf (das Paket enthält dann das Token: nicht weitergeben)
 rem
-rem Nach Änderungen an bin\fetchaudio.php oder public\api\lib erneut ausführen (überschreibt alles im Ziel außer data\).
+rem Nach Änderungen an bin\fetchaudio.php oder public\api\lib erneut ausführen (überschreibt alles im Ziel).
 setlocal
 chcp 65001 >nul
 if "%~1"=="" (
-    echo Aufruf: %~nx0 ^<Zielordner^> [--with-config]   z. B. %~nx0 D:\gitarrenbuch-audio
+    echo Aufruf: %~nx0 ^<Zielordner^> [--with-config]   z. B. %~nx0 D:\gitarrenbuch-fetchaudio
     exit /b 1
 )
 set "WITHCONFIG="
@@ -48,14 +47,13 @@ copy /y "%SRC%\bin\fetchaudio.php" "%DEST%\bin\" >nul || goto :error
 copy /y "%SRC%\public\api\lib\youtubeinfo.php" "%DEST%\public\api\lib\" >nul || goto :error
 copy /y "%SRC%\public\api\lib\fetch.php" "%DEST%\public\api\lib\" >nul || goto :error
 
-rem config.php nur auf Wunsch, und dann nur mit API_TOKEN und DATA_DIR (kein Basic-Auth-Passwort usw.); ohne: eine
-rem alte aus einem früheren Lauf entfernen. DATA_DIR steht als absoluter Pfad drin (in der eigenen config.php ist er
-rem relativ zu ihr angegeben).
+rem config.php nur auf Wunsch, und dann nur mit API_TOKEN (kein Basic-Auth-Passwort usw.); ohne: eine alte aus einem
+rem früheren Lauf entfernen.
 if not defined WITHCONFIG (
     if exist "%DEST%\config.php" del "%DEST%\config.php" || goto :error
     goto :configdone
 )
-"%PHPSRC%\php.exe" -r "require $argv[1]; file_put_contents($argv[2], sprintf('<?php // nur für bin/fetchaudio.php (build_fetchaudio_portable.cmd)%%sconst API_TOKEN = %%s;%%sconst DATA_DIR = %%s;%%s', PHP_EOL, var_export(API_TOKEN, true), PHP_EOL, var_export(str_replace('\\', '/', realpath(DATA_DIR) ?: DATA_DIR), true), PHP_EOL));" "%SRC%\config.php" "%DEST%\config.php" || goto :error
+"%PHPSRC%\php.exe" -r "require $argv[1]; file_put_contents($argv[2], sprintf('<?php // nur für bin/fetchaudio.php (build_fetchaudio_portable.cmd)%%sconst API_TOKEN = %%s;%%s', PHP_EOL, var_export(API_TOKEN, true), PHP_EOL));" "%SRC%\config.php" "%DEST%\config.php" || goto :error
 :configdone
 
 (
@@ -76,12 +74,11 @@ if not defined WITHCONFIG (
     echo rem   start.cmd --password=... --api-token=...
     echo rem   start.cmd --update   ^(yt-dlp aktualisieren, YouTube ändert sich häufig^)
     echo rem
-    echo rem Weitere Optionen: --only=a,b ^(nur diese Slugs^), --data=DIR, --yes, --user=frank, --remote=https://...
+    echo rem Weitere Optionen: --only=a,b ^(nur diese Slugs^), --yes, --user=frank, --remote=https://...
     echo rem Passwort und Token auch als Umgebungsvariablen statt in der Befehlszeile:
     echo rem   set GITARRENBUCH_PASSWORD=...
     echo rem   set GITARRENBUCH_API_TOKEN=...
-    echo rem Mit config.php in diesem Ordner ^(Paket mit --with-config gebaut^) entfallen --api-token und --data;
-    echo rem ohne sie landen die Daten im Ordner data\ dieses Pakets.
+    echo rem Mit config.php in diesem Ordner ^(Paket mit --with-config gebaut^) entfällt --api-token.
     echo rem Braucht nur die "Microsoft Visual C++ Redistributable" ^(x64^); fehlt sie, meldet Windows vcruntime140.dll.
     echo setlocal
     echo set PATH=%%~dp0php;%%~dp0ffmpeg;%%~dp0yt-dlp;%%SystemRoot%%\system32;%%SystemRoot%%

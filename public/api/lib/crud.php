@@ -576,8 +576,8 @@ function update_song(string $slug, array $data): array
 
 /**
  * Entfernt audio.mp3 eines Songs, z. B. weil ein anderer YouTube-Clip eingetragen wurde. Danach hat der Song keine
- * Audiospur mehr, und bin/fetchaudio.php holt die neue. Ein Backup auf dem Server gibt es nicht: Das YouTube-Original
- * liegt bei bin/fetchaudio.php (data/backup/<slug>/youtube-<Video-ID>.<ext>). Ohne audio.mp3 passiert nichts.
+ * Audiospur mehr, und bin/fetchaudio.php holt die neue. Das Original des bisherigen Clips bleibt als Upload beim Song
+ * (upload/youtube-<Video-ID>.<ext>, Quelle: die YouTube-URL). Ohne audio.mp3 passiert nichts.
  * @param string $slug Slug des Songs
  * @return void
  * @throws RuntimeException wenn die Datei nicht gelöscht werden kann

@@ -218,9 +218,9 @@ gitarrenbuch/                         # Projektroot
  │    │         ├── score.json        # Ergänzende Angaben, die alphaTex nicht kennt
  │    │         ├── audio.mp3         # Audiospur
  │    │         ├── cover.jpg         # Albumcover (500 px)
- │    │         ├── upload/           # Hochgeladenes Rohmaterial (GP-, ChordPro-, Textdateien, PDFs)
+ │    │         ├── upload/           # Hochgeladenes Rohmaterial (GP-, ChordPro-, Textdateien, PDFs, YouTube-Original)
  │    │         └── history/          # Speicherhistorie (Backup beim Speichern)
- │    └── backup/                     # Nur lokal: Die von bin/fetchaudio.php heruntergeladenen YouTube-Dateien
+ │    └── backup/                     # Nur lokal: Material und Sicherungen von Hand, die App nutzt den Ordner nicht
  ├── bin/                             # Skripte für die Kommandozeile (lokal, php bin/…)
  │    ├── build_fetchaudio_portable.cmd # fetchaudio.php samt PHP, yt-dlp, Deno und ffmpeg als Paket
  │    └── fetchaudio.php              # YouTube → audio.mp3, lädt per API auf den Server hoch (läuft lokal)
@@ -376,7 +376,7 @@ abdeckt.
 | DELETE  | `/api/cover.php?slug=xyz`             | Cover entfernen                                                                                                                              |
 | GET     | `/api/youtube.php?url=…`              | Titel und Länge eines YouTube-Videos (`{"id", "title", "seconds"}`, gelesen aus der Videoseite)                                              |
 | GET     | `/api/uploads.php?slug=xyz`           | Uploads des Songs (`{"uploads": [{file, size, source, description, added}]}`)                                                                |
-| GET     | `/api/uploads.php?slug=xyz&file=name` | Eine hochgeladene Datei (PDF und Text im Browser, sonst Download)                                                                            |
+| GET     | `/api/uploads.php?slug=xyz&file=name` | Eine hochgeladene Datei (PDF, Text, Audio und Bilder im Browser, sonst Download)                                                             |
 | POST    | `/api/uploads.php?slug=xyz`           | Datei ablegen (`multipart/form-data`: `file` oder `url` für einen Direktlink, dazu `source`, `description`)                                  |
 | PUT     | `/api/uploads.php?slug=xyz&file=name` | Quelle und Beschreibung ändern (Body: `{"source": "…", "description": "…"}`)                                                                 |
 | DELETE  | `/api/uploads.php?slug=xyz&file=name` | Datei samt Angaben löschen (Papierkorb im Dialog "Uploads"); Antwort: die übrigen Uploads                                                    |
@@ -792,12 +792,16 @@ Zusammenfassen im Takt und Leeren nach dem Speichern halten die Stapel meist deu
 
 #### Upload-Dialog (Toolbar)
 
-Alles, was hochgeladen wird (GP-Datei beim Import und Dateien aus dem Dialog "Uploads"), landet unverändert unter 
-`data/songs/<slug>/upload/`.
+Alles, was hochgeladen wird (GP-Datei beim Import, Dateien aus dem Dialog "Uploads" und das YouTube-Original von
+`bin/fetchaudio.php`), landet mit unverändertem Inhalt unter `data/songs/<slug>/upload/`.
 
 - Liegt dort schon eine Datei mit gleichem Inhalt (MD5-Hash), wird nichts abgelegt.
 - Ist der Name schon vergeben, bekommt die neue Datei einen Zähler (`text.cho`, `text-2.cho`, …).
-- Akzeptiert werden GP-Dateien, `.ptb`, MusicXML, MIDI, ChordPro, Text, PDF und Bilder. 
+- Die Datei behält ihren Namen. Entfernt werden nur Pfadangaben, Steuerzeichen und die unter Windows verbotenen
+  Zeichen (`\ / : * ? " < > |`).
+- Akzeptiert werden GP-Dateien, `.ptb`, MusicXML, MIDI, ChordPro, Text, PDF, Audio (`.webm`, `.m4a`, `.opus`) und
+  Bilder.
+- Die Liste zeigt erst Noten, Akkorddateien, Text und PDF, dann Audio, zuletzt Bilder; darin die ältesten zuerst.
 
 Eigene Cover gehören nicht dazu: Hochgeladen wird nur die im Browser verkleinerte JPEG, und die ist `cover.jpg`.
 
@@ -1257,6 +1261,10 @@ schneller oder langsamer.
 lädt sie per `PUT api/audio.php` hoch. Ablauf, Optionen, Transponieren der Audiospur und das Verhalten bei einem
 anderen Clip stehen im Kopf von `bin/fetchaudio.php` und in `php bin/fetchaudio.php --help`; das portable Paket für einen anderen
 PC baut `bin/build_fetchaudio_portable.cmd` (Beschreibung im Kopf der Datei).
+
+Das Original des Clips liegt als Upload beim Song (`youtube-<ID>.<ext>`, erkannt am Dateinamen). Fehlt es dort, lädt
+yt-dlp es von YouTube, und fetchaudio legt es ab; spätere Läufe (`--override`, `--transponieren`) nehmen es von dort.
+Lokal bleibt nichts liegen.
 
 ```
 php bin/fetchaudio.php --password=… --dry-run    # nur zeigen, was zu tun ist

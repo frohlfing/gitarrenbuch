@@ -4,13 +4,21 @@ require_once __DIR__ . '/file_store.php';
 
 /**
  * Endungen, die als Upload angenommen werden: Noten (Guitar Pro, Power Tab, MusicXML, MIDI), Akkorddateien (ChordPro,
- * Text), PDF und Bilder.
+ * Text), PDF, Audio (die Audiospur eines YouTube-Clips im Original, wie yt-dlp sie lädt; bin/fetchaudio.php) und
+ * Bilder.
  * @var string[]
  */
 const UPLOAD_EXTENSIONS = [
     'gp', 'gp3', 'gp4', 'gp5', 'gp7', 'gp8', 'gpx', 'ptb', 'musicxml', 'mxl', 'xml', 'mid', 'midi',
-    'cho', 'chopro', 'crd', 'pro', 'txt', 'pdf', 'png', 'jpg', 'jpeg',
+    'cho', 'chopro', 'crd', 'pro', 'txt', 'pdf', 'webm', 'm4a', 'opus', 'png', 'jpg', 'jpeg',
 ];
+
+/**
+ * Reihenfolge der Uploads in der Liste nach Art (list_uploads()): erst Noten, Akkorddateien, Text und PDF, dann Audio,
+ * zuletzt Bilder. Endung → Rang; was hier fehlt, hat Rang 0.
+ * @var array<string, int>
+ */
+const UPLOAD_ORDER = ['webm' => 1, 'm4a' => 1, 'opus' => 1, 'png' => 2, 'jpg' => 2, 'jpeg' => 2];
 
 /**
  * Höchstlänge der Quelle und der Beschreibung eines Uploads.
@@ -98,7 +106,8 @@ function record_upload(string $slug, string $file, ?string $source = null, ?stri
 /**
  * Listet die Uploads eines Songs: alle Dateien im Upload-Ordner, auch solche ohne Angaben.
  * @param string $slug Slug des Songs
- * @return array[] file, size (Bytes), source, description, added (ISO 8601); die ältesten zuerst
+ * @return array[] file, size (Bytes), source, description, added (ISO 8601); nach Art (UPLOAD_ORDER), darin die
+ *   ältesten zuerst
  */
 function list_uploads(string $slug): array
 {
@@ -117,7 +126,9 @@ function list_uploads(string $slug): array
             'added' => (string)($index[$name]['added'] ?? date('c', (int)filemtime($path))),
         ];
     }
-    usort($uploads, fn(array $a, array $b) => [$a['added'], $a['file']] <=> [$b['added'], $b['file']]);
+    $rank = fn(array $u): int => UPLOAD_ORDER[strtolower(pathinfo($u['file'], PATHINFO_EXTENSION))] ?? 0;
+    usort($uploads, fn(array $a, array $b) => [$rank($a), $a['added'], $a['file']]
+        <=> [$rank($b), $b['added'], $b['file']]);
     return $uploads;
 }
 
