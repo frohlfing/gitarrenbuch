@@ -872,25 +872,13 @@ Diese Bedingungen müssen erfüllt sein:
 - **Keine Schläge kürzer als 32tel:** Kürzere (64tel, 128tel …), die der Song schon hat, rücken auf die nächste
   passende Stelle.
 
-**Zielkriterien:**
+**Auswahl:**
 
-Ausgezählt wird nur die gewählte Rhythmus-Spur (Vorgabe: die Spur mit den Akkorden). Schläge kürzer als 32tel nennt der
-Dialog auch, wenn sie in anderen Spuren stehen. Die Vorschau zeigt die betonten Zählzeiten der Taktart fett (siehe
+Der Dialog gibt keine Empfehlung; man vergleicht selbst. Zur Wahl stehen das jetzige Metrum (zum Vergleich, nicht
+anwendbar) und alle Varianten, die gleich klingen, sortiert nach Taktart, Notenwerten und Tempo. Varianten, die die
+Voraussetzung nicht erfüllen, lassen sich nicht anwenden. Die Vorschau zeigt die Rhythmen der gewählten Rhythmus-Spur
+(Vorgabe: die Spur mit den Akkorden) vorher und nachher, die betonten Zählzeiten der Taktart fett (siehe
 `docs/Musiktheorie.md`) und Triolen als ternäre Unterteilung (`1 + +`); eingeben lassen sich solche Patterns nirgends.
-
-Die ersten drei gelten je Takt: Häkchen, wenn mindestens 90 % der Takte sie erfüllen, Kreuz bei weniger als 50 %,
-dazwischen ein Kreis. Die letzten beiden gelten für den ganzen Song.
-
-- **Ohne Triolen:** Keine Triolen im Takt.
-- **Ohne Sechzehntel:** Die Rhythmus-Spur schlägt nicht zwischen den Achteln an. Auch punktierte Achtel zählen dazu.
-- **Pattern passt:** Es passt genau in einen Takt, wiederholt sich nicht im Takt und verteilt sich nicht auf mehrere.
-  Spielt die Spur kaum Akkorde, wird es nicht geprüft.
-- **Tempo zählbar:** 40 bis 240 BPM.
-- **Metronomklick unverändert:** Das Metronom klickt auf jedem Wert des Nenners, auch bei Dreiergruppen (12/8: zwölf
-  Achtel). Aus 3/4 wird so z. B. 6/4, nicht 12/8.
-
-Alle Varianten, die die Voraussetzung und alle Kriterien erfüllen, werden empfohlen und grün hervorgehoben. Erfüllt es 
-schon beides, gibt keine Empfehlung.
 
 **Maßnahmen,** um das Ziel-Metrum zu erreichen:
 - Notenwerte verlängern oder kürzen und das Tempo im gleichen Verhältnis ändern. Um die Hälfte verlängert, werden aus
@@ -904,6 +892,9 @@ schon beides, gibt keine Empfehlung.
   Sechzehntel rücken, höchstens um eine Zweiunddreißigstel.
 - Abschnitte, die mitten in einem zusammengefassten Takt beginnen, an dessen Anfang setzen.
 - Den letzten Takt mit Pausen auffüllen, wenn er nicht voll wird.
+
+Ausgeschriebenen Shuffle, gerückte Noten, verschobene Abschnitte und einen aufgefüllten letzten Takt meldet der Dialog
+als Warnung; anwenden lässt sich die Variante trotzdem.
 
 #### Spuren-Dialog (Toolbar)
 

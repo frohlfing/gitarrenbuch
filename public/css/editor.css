@@ -674,16 +674,35 @@ div.rh-where {
     color: var(--ink);
 }
 
-/* Dialog "Metrum umschreiben" (js/timingdialog.js): Aufbau wie "Transponieren"; feste Breite, damit er beim Rechnen der
-   Vorschau nicht springt. Rechts die Tabelle jetzt/danach und je Rhythmus "Jetzt" über "Danach": Takte so breit wie
-   ihre Dauer, gleiche Zeit untereinander. */
+/* Dialog "Metrum umschreiben" (js/dialogs/timing.js): Aufbau wie "Transponieren"; feste Höhe (so hoch wie
+   "Transponieren", in kleineren Fenstern so hoch wie das Fenster) und so breit wie Liste und Vorschau (feste Breite,
+   siehe unten), damit er beim Rechnen der Vorschau und beim Wechsel der Variante nicht springt. Rechts die Tabelle
+   jetzt/danach und je Rhythmus "Jetzt" über "Danach": Takte so breit wie ihre Dauer, gleiche Zeit untereinander. */
 .dialog:has(.tm) {
-    width: min(1100px, 100%);
+    display: flex;
+    flex-direction: column;
+    width: fit-content;
+    max-width: min(1100px, 100%);
+    height: min(620px, 94vh);
+}
+
+/* Beide Spalten so hoch wie der Platz zwischen Überschrift und Knöpfen */
+.tp.tm {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+}
+
+.tm .tp-inputs {
+    min-height: 0;
+    overflow: hidden;
 }
 
 /* Links: alle Varianten, die gleich klingen (Zeile anklicken, Überschrift sortiert); lang, darum mit eigenem
-   Rollbalken (Höhe: cutList() in js/dialogs/timing.js) */
+   Rollbalken, so hoch wie die Spalte (cutList() in js/dialogs/timing.js) */
 .tm-list {
+    overflow-x: hidden; /* sonst ein waagerechter Rollbalken, wenn die Spaltenbreite auf Bruchteile eines Pixels rundet */
     overflow-y: auto;
 }
 
@@ -702,23 +721,17 @@ div.rh-where {
     color: var(--ink);
 }
 
-/* Analyse des jetzigen Metrums, rechts daneben die Auswahl der Rhythmus-Spur */
-.tm-top {
+/* Rechts über der Vorschau: Auswahl der Rhythmus-Spur, rechtsbündig der Knopf für das Metronom */
+.tm-head {
     display: flex;
-    gap: 1.6rem;
-    align-items: flex-start;
-    margin-bottom: .8rem;
-}
-
-.tm-verdict {
-    flex: 1;
-    margin: 0;
-    font-size: .9rem;
+    gap: .8rem;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: .7rem;
 }
 
 .tm-track {
     display: flex;
-    flex: none;
     gap: .5rem;
     align-items: center;
     font-size: .85rem;
@@ -735,30 +748,11 @@ div.rh-where {
     border-radius: 6px;
 }
 
-/* Kriterien: je eins ein Häkchen, Kreis oder Kreuz */
-.tm-goals {
-    white-space: nowrap;
-}
-
-.tm-goals span {
-    display: inline-block;
-    width: 1.1em;
-    text-align: center;
-}
-
-.tm-ok {
-    color: var(--good);
-}
-
-.tm-miss, .tm-part {
-    color: var(--ink-soft);
-}
-
 .tm-summary td {
     white-space: nowrap;
 }
 
-/* Zum Vergleich das jetzige Metrum */
+/* Das jetzige Metrum (lässt sich nicht anwenden) */
 .tm-variants .tm-current td {
     font-weight: 600;
 }
@@ -771,13 +765,8 @@ div.rh-where {
     background: var(--accent-soft);
 }
 
-/* Empfohlen: grüne Schrift */
-.tm-variants tr.tm-best {
-    color: var(--good);
-}
-
 /* Nicht anwendbar: dunkelrote Schrift (anklickbar, um den Grund zu lesen) */
-.tm-variants tr.tm-impossible, .tm-impossible :is(.tm-ok, .tm-miss, .tm-part) {
+.tm-variants tr.tm-impossible {
     color: var(--danger-dark);
 }
 
@@ -811,13 +800,25 @@ div.rh-where {
     grid-template-columns: max-content minmax(0, 1fr);
 }
 
+/* Fest so breit wie die Zeilen "Jetzt" und "Danach" höchstens werden (Beschriftung, Abstand und LANE_WIDTH in
+   js/dialogs/timing.js). Reicht die Höhe nicht, scrollen nur die Warnungen; Vorschau und Spurauswahl bleiben stehen. */
 .tm .tp-preview {
+    display: flex;
+    flex-direction: column;
+    width: calc(3.2rem + .6rem + 480px);
     min-width: 0;
+    min-height: 0;
+}
+
+.tm .tp-preview > :not(.tm-warn) {
+    flex: none;
 }
 
 /* Hinweise unter der Vorschau */
 .tm-warn {
+    min-height: 0;
     margin-top: .8rem;
+    overflow-y: auto;
 }
 
 .tp-preview .tm-warn .hint {
@@ -858,7 +859,7 @@ div.rh-where {
 /* Notenwerte jetzt und danach: je Spalte, was sich entspricht, alle auf einer Grundlinie (die "3" der Triolennote zählt für
    die Höhe nicht) */
 .tm-summary td.tm-value {
-    padding-inline: 0 .75rem;
+    padding-inline: 0 .5rem;
 }
 
 .tm-summary tr:has(.tm-value) > * {
@@ -869,17 +870,16 @@ div.rh-where {
     line-height: 0;
 }
 
-/* Rhythmen als Reiter, rechts daneben der Knopf für das Metronom; darunter der gewählte, "Jetzt" über "Danach" */
-.tm-rhythm-bar {
-    display: flex;
-    align-items: flex-end;
-    gap: .8rem;
+/* Rhythmen als Reiter; darunter der gewählte, "Jetzt" über "Danach" */
+.tabs.tm-rhythms {
     margin: .7rem 0 .5rem;
 }
 
+/* Beschriftung fest breit (Breite der Vorschau oben); ein ausnahmsweise breiterer Rhythmus scrollt */
 .tm-lanes {
     display: grid;
-    grid-template-columns: max-content max-content;
+    grid-template-columns: 3.2rem max-content;
+    overflow-x: auto;
     gap: .4rem .6rem;
     align-items: start;
 }
@@ -2738,15 +2738,10 @@ div.rh-where {
     color: var(--ink);
 }
 
-.tm-rhythm-bar .tabs .efield-hint {
+.tm-rhythms .efield-hint {
     display: inline-block;
     margin-left: .5rem;
     white-space: nowrap;
-}
-
-.tm-rhythm-bar .tabs {
-    flex: 1;
-    margin: 0;
 }
 
 .tabs + .upl-card {
