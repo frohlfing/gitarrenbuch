@@ -2210,7 +2210,7 @@ div.rh-where {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: .4rem;
+    gap: .2rem;
 }
 
 .els-pattern-row input[type=text] {
@@ -2423,6 +2423,15 @@ div.rh-where {
     min-width: 34px;
     height: 34px;
     font-size: 1.05rem;
+}
+
+/* Pfeile zum Verschieben eines Patterns (Leadsheet-Editor) wie die der Spuren */
+.els-pattern-row [data-ls-action="patternUp"],
+.els-pattern-row [data-ls-action="patternDown"] {
+    min-width: 34px;
+    height: 34px;
+    font-size: 1.05rem;
+    padding-bottom: 3px;
 }
 
 /* Pfeile und × sitzen in der Schrift etwas tief: angehoben, damit sie mittig stehen (die Icons sind es schon) */

@@ -40,8 +40,10 @@ import {loadChordCatalog, uploadUrl, WIP_MARK} from '../lib/api.js';
 /** @typedef {typeof import('../../../types/alphatab')} AlphaTabModule */
 /**
  * Titel, Interpret und Cover für den Kopf des Blatts (cover: URL, leer ohne Cover); slug: der Song, aus dessen Uploads
- * das Bild kommt (Sheet.image, ohne Slug kein Bild); wip: ob der Song Baustelle ist (Zeichen hinter dem Datum).
- * @typedef {{title: string, artist?: ?string, cover?: string, slug?: string, wip?: boolean}} SongHead
+ * das Bild kommt (Sheet.image, ohne Slug kein Bild); wip: ob der Song Baustelle ist (Zeichen hinter dem Datum);
+ * saved: wann die aktuelle Fassung gespeichert wurde (Song.saved, z. B. "2026-10-31 22:42:55"; daraus das Datum in
+ * der Fußzeile, ohne Angabe das heutige).
+ * @typedef {{title: string, artist?: ?string, cover?: string, slug?: string, wip?: boolean, saved?: string}} SongHead
  */
 
 /**
@@ -681,9 +683,11 @@ export function generateLeadsheet(alphaTab, score, sheet, chordCatalog, head = {
     const lyrics = !!lyricsTrack(score);
     const text = lyrics ? renderLyricsPage(score, layout.twoPages, layout.mergeSections, sheet.cuts, sheet.sectionNotes,
         head, sheet.textBarsPerRow || sheet.barsPerRow) : {html: '', merged: []};
-    // Datum klein unten rechts auf der letzten Seite, bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch
-    // nicht alles.
-    const date = `<div class="ls-date">${formatDate(new Date())}${head.wip ? ` ${WIP_MARK}` : ''}</div>`;
+    // Datum der gespeicherten Fassung klein unten rechts auf der letzten Seite (so passt ein Ausdruck erkennbar zu einer
+    // Fassung im Verlauf), bei einer Baustelle mit ihrem Zeichen: Dann stimmt vielleicht noch nicht alles.
+    const [y, m, d] = (head.saved ?? '').split(/\D/).map(Number);
+    const date = `<div class="ls-date">${formatDate(d ? new Date(y, m - 1, d) : new Date())}${
+        head.wip ? ` ${WIP_MARK}` : ''}</div>`;
     // Der Text steht unter einer Überschrift; auf Seite 2 entfällt sie, wenn der Text den Platz braucht
     // (fitTextPages()).
     const wrap = `<div class="ls-text-wrap">${lyrics ? TEXT_HEAD : ''}${text.html}</div>${date}`;

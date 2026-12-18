@@ -34,16 +34,20 @@ import {gripOf} from './chords.js';
 /**
  * Teil einer Textzeile: eine Silbe mit den Akkorden, die auf ihr (oder kurz davor) angeschlagen werden, oder ein Takt
  * ohne eigene Silbe (text leer, dann mit at und length wie BarCell).
- * @typedef {{t: number, text: string, bar: boolean, chords: string[], at?: number[], length?: number}} LinePart t Zeit
- *   in Ticks (Abspielreihenfolge), bar: Hier steht ein Taktstrich (Beginn eines Takts, nicht des Auftakts); at:
- *   Zeitpunkt jedes Akkords in Ticks ab Taktanfang, length: Länge des Takts in Ticks (nur ohne Silbe)
+ * @typedef {{t: number, text: string, bar: boolean, chords: string[], at?: number[], length?: number, ts?: string}}
+ *   LinePart t Zeit in Ticks (Abspielreihenfolge), bar: Hier steht ein Taktstrich (Beginn eines Takts, nicht des
+ *   Auftakts); at: Zeitpunkt jedes Akkords in Ticks ab Taktanfang, length: Länge des Takts in Ticks (nur ohne Silbe);
+ *   ts: Taktart, z. B. "3/4", wenn sie sich mit diesem Takt ändert, in Songs mit mehreren Taktarten auch am ersten
+ *   Takt jedes Abschnitts (nur am Taktstrich)
  */
 
 /**
  * Takt einer Taktzeile mit seinen Akkorden (leer: kein neuer Akkord, angezeigt als leerer Taktstrich), at: Zeitpunkt
  * jedes Akkords in Ticks ab Taktanfang, beats: Schläge des Takts (Zähler der Taktart), length: Länge in Ticks,
- * anacrusis: der Auftakt (ohne Taktstrich angezeigt).
- * @typedef {{t: number, chords: string[], at: number[], beats: number, length: number, anacrusis: boolean}} BarCell
+ * anacrusis: der Auftakt (ohne Taktstrich angezeigt), ts: Taktart, wenn sie sich mit diesem Takt ändert, in Songs mit
+ * mehreren Taktarten auch am ersten Takt jedes Abschnitts.
+ * @typedef {{t: number, chords: string[], at: number[], beats: number, length: number, anacrusis: boolean, ts?: string}}
+ *   BarCell
  */
 
 /**
@@ -307,15 +311,29 @@ export function buildTextModel(score, barsPerRow = 0) {
     /** @type {SectionMark[]} */
     const sections = [];
 
-    /** @type {{t: number, end: number, beats: number, anacrusis: boolean}[]} */
+    /**
+     * Takte in Abspielreihenfolge; ts: die Taktart, wenn sie sich gegenüber dem zuvor gespielten Takt ändert. In Songs
+     * mit mehreren Taktarten steht sie außerdem am ersten Takt jedes Abschnitts (nach einem Auftakt am Takt danach),
+     * auch wenn sie sich nicht ändert; in Songs mit einer Taktart steht sie nur im Kopf.
+     * @type {{t: number, end: number, beats: number, anacrusis: boolean, ts?: string}[]}
+     */
     const bars = [];
 
     /** @type {Map<string, string>} */
     const grips = new Map();
     const explicit = versesWithBreaks(textTrack);
     const timeline = playTimeline(score);
+    const tsOf = mb => `${mb.timeSignatureNumerator}/${mb.timeSignatureDenominator}`;
+    const mixed = new Set(timeline.map(({mb}) => tsOf(mb))).size > 1;
+    let lastTs = '';
+    let sectionStart = false;
     for (const {mb, pass, t: time, end} of timeline) {
-        bars.push({t: time, end, beats: mb.timeSignatureNumerator, anacrusis: mb.isAnacrusis});
+        const ts = tsOf(mb);
+        sectionStart ||= mixed && !!mb.section;
+        bars.push({t: time, end, beats: mb.timeSignatureNumerator, anacrusis: mb.isAnacrusis,
+            ...((lastTs ? ts !== lastTs : mixed) || (sectionStart && !mb.isAnacrusis) ? {ts} : {})});
+        if (!mb.isAnacrusis) sectionStart = false;
+        lastTs = ts;
         if (mb.section) sections.push({
             t: time,
             name: (mb.section.text || mb.section.marker || '').replace(/^\[|]$/g, '')
@@ -346,8 +364,11 @@ export function buildTextModel(score, barsPerRow = 0) {
     // 3. Jeder Takt kommt vor. In Abschnitten mit Text bekommt die erste Silbe des Takts den Taktstrich (im Auftakt
     // keinen: Seine Silben stehen vor dem ersten Taktstrich, sonst säße der Strich mitten in der Phrase); ein Takt ohne
     // eigene Silbe (oder deren erste erst in der zweiten Takthälfte beginnt, ein Auftakt) bekommt einen leeren Teil,
-    // der an die laufende Zeile angehängt wird. Abschnitte ganz ohne Text (Intro, Solo) und längere Folgen von Takten
-    // ohne Silbe (asRow) werden zu Taktzeilen.
+    // der an die laufende Zeile angehängt wird. Der letzte Takt eines Abschnitts bleibt mit Strich und dem Akkord am
+    // Strich immer in ihm: Beginnt in ihm schon eine Zeile des nächsten Abschnitts (Auftakt), bekommt er auch einen
+    // leeren Teil, und nur die Silben wandern (ohne Strich, mit den Akkorden, die im Auftakt wechseln) an den Anfang
+    // dieser Zeile. Beginnt der Auftakt schon früher, wandern die Takte mit. Abschnitte ganz ohne Text (Intro, Solo)
+    // und längere Folgen von Takten ohne Silbe (asRow) werden zu Taktzeilen.
     const textSections = new Set(phrases.map(p => p.section));
 
     /** @type {Map<Syllable, {syl: Syllable[], section: ?SectionMark}>} */
@@ -363,25 +384,40 @@ export function buildTextModel(score, barsPerRow = 0) {
     // Ein Auftakt ohne eigenen Abschnitt gehört zum folgenden (sonst stünde er als leerer Abschnitt davor).
     const sectionOf = b => b.anacrusis && !sections.some(s => s.t === b.t) ? sectionAt(b.end) : sectionAt(b.t);
     const ownOf = b => syllables.filter(s => s.t >= b.t && s.t < b.end);
+    /**
+     * Prüft, ob eine Silbe im Takt i zu einer Zeile gehört, die in diesem Takt beginnt und schon zum Abschnitt des
+     * nächsten Takts gehört (Auftakt im letzten Takt eines Abschnitts).
+     * @param {number} i Index des Takts
+     * @param {Syllable} s Silbe im Takt
+     * @returns {boolean}
+     */
+    const isPickup = (i, s) => {
+        const p = phraseOf.get(s);
+        return p.syl[0].t >= bars[i].t && i + 1 < bars.length && p.section !== sectionOf(bars[i])
+            && p.section === sectionOf(bars[i + 1]);
+    };
     // Mindestens perLine Takte ohne Silbe hintereinander in einem Abschnitt mit Text (ein Zwischenspiel, z. B. ein Solo
-    // mitten im Text) werden zu Taktzeilen wie ein Abschnitt ohne Text; weniger hängen an der Zeile.
+    // mitten im Text) werden zu Taktzeilen wie ein Abschnitt ohne Text; weniger hängen an der Zeile. Silben eines
+    // Auftakts zum nächsten Abschnitt zählen dabei nicht.
     const asRow = bars.map(() => false);
+    const textless = k => ownOf(bars[k]).every(s => isPickup(k, s));
     for (let i = 0; i < bars.length;) {
         let j = i;
-        while (j < bars.length && !ownOf(bars[j]).length && sectionOf(bars[j]) === sectionOf(bars[i])) j++;
+        while (j < bars.length && textless(j) && sectionOf(bars[j]) === sectionOf(bars[i])) j++;
         if (j - i >= perLine) asRow.fill(true, i, j);
         i = Math.max(j, i + 1);
     }
     for (const [i, b] of bars.entries()) {
         const section = sectionOf(b);
         const own = ownOf(b);
+        const foreign = s => isPickup(i, s);
         const list = [];
         if (!textSections.has(section) || asRow[i]) {
             list.push({t: b.t, section, bar: {t: b.t, chords: [], at: [], beats: b.beats, length: b.end - b.t,
-                anacrusis: b.anacrusis}});
-        } else if (!own.length || own[0].t - b.t >= (b.end - b.t) / 2) {
-            // Beginnt im Takt eine Zeile (Auftakt), gehört der leere Teil schon zu ihr.
-            const leads = own.length > 0 && phraseOf.get(own[0]).syl[0] === own[0];
+                anacrusis: b.anacrusis, ...(b.ts ? {ts: b.ts} : {})}});
+        } else if (!own.length || own[0].t - b.t >= (b.end - b.t) / 2 || foreign(own[0])) {
+            // Beginnt im Takt eine Zeile (Auftakt) desselben Abschnitts, gehört der leere Teil schon zu ihr.
+            const leads = own.length > 0 && phraseOf.get(own[0]).syl[0] === own[0] && !foreign(own[0]);
             list.push({
                 t: b.t, section: leads ? phraseOf.get(own[0]).section : section, leads,
                 part: {t: b.t, text: '', bar: false, chords: [], at: [], length: b.end - b.t}
@@ -393,13 +429,19 @@ export function buildTextModel(score, barsPerRow = 0) {
             syl: s,
             part: {t: s.t, text: s.text, bar: false, chords: []}
         });
-        if (list[0].part) list[0].part.bar = !b.anacrusis;
+        if (list[0].part) {
+            list[0].part.bar = !b.anacrusis;
+            if (b.ts && !b.anacrusis) list[0].part.ts = b.ts;
+        }
         // Ein Akkord gehört an die nächste Stelle im Takt, wenn bis dahin kein anderer angeschlagen wird (Akkord kurz
-        // vor der Silbe), sonst an die Stelle, die gerade klingt.
+        // vor der Silbe), sonst an die Stelle, die gerade klingt. Der Akkord am Taktstrich bleibt beim Takt, auch wenn
+        // dort schon der Auftakt des nächsten Abschnitts beginnt.
         for (const c of chords.filter(x => x.t >= b.t && x.t < b.end)) {
             const nextChord = chords.find(x => x.t > c.t);
             const ahead = list.find(a => a.t >= c.t);
-            const target = ahead && !(nextChord && nextChord.t <= ahead.t) ? ahead : (list.filter(a => a.t <= c.t).at(-1) ?? list[0]);
+            let target = ahead && !(nextChord && nextChord.t <= ahead.t) ? ahead
+                : (list.filter(a => a.t <= c.t).at(-1) ?? list[0]);
+            if (target.syl && foreign(target.syl) && c.t <= b.t) target = list[0];
             const cell = target.part ?? target.bar;
             cell.chords.push(c.name);
             cell.at?.push(c.t - b.t);
@@ -430,10 +472,24 @@ export function buildTextModel(score, barsPerRow = 0) {
         }
     }
 
-    // Eine Zeile endet mit einem Takt, wenn die nächste mit einem Takt beginnt (sonst geht der Takt dort weiter).
+    // Eine Zeile endet mit einem Takt, wenn die nächste mit einem Takt beginnt (sonst geht der Takt dort weiter, z. B.
+    // im Auftakt des nächsten Abschnitts).
     items.forEach((it, i) => {
         const next = items[i + 1]?.line;
         it.line.closed = !next || !!next.bars || next.parts[0].bar;
+    });
+    // Bleibt der letzte Takt eines Abschnitts offen (der nächste beginnt mit einem Auftakt), steht an seinem Strich der
+    // Akkord, der dort klingt, auch wenn er schon früher angeschlagen wurde: Sonst sähe man nicht, dass der Takt offen
+    // ist.
+    items.forEach((it, i) => {
+        if (it.line.closed || items[i + 1].section === it.section) return;
+        const cells = it.line.bars ?? it.line.parts;
+        const at = cells.findLastIndex(c => it.line.bars || c.bar);
+        if (at < 0 || cells.slice(at).some(c => c.chords.length)) return;
+        const sounding = chords.findLast(c => c.t <= cells[at].t);
+        if (!sounding) return;
+        cells[at].chords.push(sounding.name);
+        cells[at].at?.push(0);
     });
     const out = [];
     for (const item of items) {

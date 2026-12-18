@@ -128,7 +128,7 @@ function read_song_json(string $slug): ?array
  */
 function write_song_json(string $slug, array $song): void
 {
-    unset($song['files'], $song['tracks'], $song['lyrics'], $song['leadsheet']);
+    unset($song['files'], $song['tracks'], $song['lyrics'], $song['saved'], $song['leadsheet']);
     // Leeres sources muss als {} statt [] gespeichert werden (json_decode() liefert dafür ein leeres Array).
     $song['sources'] = (object)($song['sources'] ?? []);
     file_put_contents(
@@ -235,12 +235,53 @@ function score_has_lyrics(string $slug): bool
 }
 
 /**
- * Ergänzt $song um die berechneten Felder files (welche Dateien im Songordner vorhanden sind), tracks und lyrics.
+ * Muster einer Kennung im Verlauf: "score-" und der Zeitpunkt des Speicherns, z. B. "score-20261031-224255".
+ * @var string
+ */
+const HISTORY_ID_PATTERN = '/^score-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?$/';
+
+/**
+ * Kennung der aktuellen Fassung im Verlauf: die neueste Notiz ohne Noten daneben (siehe keep_score_history()). Ohne
+ * eine (importierte Noten, noch nie gespeichert) der Zeitpunkt der letzten Änderung von score.atex.
+ * @param string $slug Slug des Songs
+ * @return string Kennung, z. B. "score-20261031-224255"
+ */
+function current_history_id(string $slug): string
+{
+    $dir = song_dir($slug) . '/history';
+    $notes = glob("$dir/score-*.txt") ?: [];
+    rsort($notes);
+    foreach ($notes as $note) {
+        if (!is_file(substr($note, 0, -4) . '.atex')) {
+            return basename($note, '.txt');
+        }
+    }
+    return 'score-' . date('Ymd-His', (int)filemtime(song_dir($slug) . '/' . SONG_FILES['score']));
+}
+
+/**
+ * Zeitpunkt, zu dem die aktuelle Fassung der Noten gespeichert wurde (wie im Verlauf, aus current_history_id()).
+ * @param string $slug Slug des Songs
+ * @return string|null z. B. "2026-10-31 22:42:55"; null ohne score.atex
+ */
+function score_saved_time(string $slug): ?string
+{
+    if (!is_file(song_dir($slug) . '/' . SONG_FILES['score'])
+        || !preg_match(HISTORY_ID_PATTERN, current_history_id($slug), $m)) {
+        return null;
+    }
+    return "$m[1]-$m[2]-$m[3] $m[4]:$m[5]:$m[6]";
+}
+
+/**
+ * Ergänzt $song um die berechneten Felder files (welche Dateien im Songordner vorhanden sind), tracks, lyrics und
+ * saved.
  * @param string $slug Slug des Songs
  * @param array $song Inhalt von song.json
  * @return array $song mit files (Liste der Schlüssel aus SONG_FILES, deren Datei vorhanden ist, z. B.
  *               ["score", "audio", "cover"]), tracks (Spurnamen, siehe read_track_names()), lyrics (ob es Liedtext
- *               gibt, siehe score_has_lyrics()) und sources als Objekt
+ *               gibt, siehe score_has_lyrics()), saved (Zeitpunkt der aktuellen Fassung der Noten, siehe
+ *               score_saved_time(); fehlt ohne Noten) und sources als Objekt
  */
 function with_file_flags(string $slug, array $song): array
 {
@@ -249,6 +290,12 @@ function with_file_flags(string $slug, array $song): array
     $song['files'] = array_keys(array_filter(SONG_FILES, fn(string $name) => is_file($dir . '/' . $name)));
     $song['tracks'] = read_track_names($slug);
     $song['lyrics'] = score_has_lyrics($slug);
+    $saved = score_saved_time($slug);
+    if ($saved !== null) {
+        $song['saved'] = $saved;
+    } else {
+        unset($song['saved']);
+    }
     // Die Angaben für das Leadsheet aus score.json, z. B. die Takte pro Zeile für den Player.
     $leadsheet = read_leadsheet($slug);
     if ($leadsheet) {

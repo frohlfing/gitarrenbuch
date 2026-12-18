@@ -344,12 +344,15 @@ export class LeadsheetTab {
                 ${label}
             </button>
         `;
-        // Patterns als Karten zum direkten Bearbeiten (alle kommen aufs Blatt): Überschrift frei, Raster zum Anklicken,
-        // Akkordzeilen über dem Raster, Anschläge als Text; "…" wählt einen Rhythmus aus dem Song, "+ Akkordzeile"
-        // steht rechts. Ein Pattern über zwei Takte hat je Takt ein Feld und ein "…" (data-ls-bar), jedes
+        // Patterns als Karten zum direkten Bearbeiten (alle kommen aufs Blatt, in dieser Reihenfolge): Überschrift frei,
+        // daneben ↑/↓ (Reihenfolge innerhalb der Technik) und Entfernen, Raster zum Anklicken, Akkordzeilen über dem
+        // Raster, Anschläge als Text; "…" wählt einen Rhythmus aus dem Song, "+ Akkordzeile" steht rechts. Ein Pattern über zwei Takte hat je Takt ein Feld und ein "…" (data-ls-bar), jedes
         // Paar unter seinem Takt (alignBarFields()).
         const patternsOf = technique => sheet.patterns.map((p, k) => {
             if (p.technique !== technique) return '';
+            // Stelle unter den Patterns derselben Technik (für ↑/↓).
+            const same = sheet.patterns.flatMap((q, i) => q.technique === technique ? [i] : []);
+            const at = same.indexOf(k);
             const strum = technique === 'strumming';
             const bars = patternBars(p);
             const per = slotCount(p.timeSignature, p.grid) ?? 0;
@@ -377,6 +380,8 @@ export class LeadsheetTab {
                         <input type="text" class="els-pattern-when" data-ls="patternWhen" data-ls-index="${k}"
                           value="${escapeHtml(p.when)}" placeholder="Überschrift"
                           aria-label="Überschrift auf dem Blatt">
+                        ${button('patternUp', k, '↑', 'Pattern nach oben', at === 0)}
+                        ${button('patternDown', k, '↓', 'Pattern nach unten', at === same.length - 1)}
                         ${button('patternRemove', k, svgIcon('trash'), 'Pattern entfernen')}
                     </div>
                     <div class="els-grid">${patternGridHtml(p, true, false, p.chords ?? [], true)}</div>
@@ -571,6 +576,7 @@ export class LeadsheetTab {
         const song = findSong(ed.player.slug);
         const parts = generateLeadsheet(ed.alphaTab, ed.score, sheet, this.chordCatalog,
             {title: song?.title ?? '', artist: song?.artist ?? '', slug: ed.player.slug, wip: Boolean(song?.wip),
+                saved: song?.saved,
                 cover: song?.files.includes('cover') ? coverUrl(song) : ''});
         const run = this.previewRun = (this.previewRun ?? 0) + 1;
         // Gesetzt wird unsichtbar neben der Seite, gleich breit, und erst das fertige Blatt kommt in die Vorschau:
@@ -908,6 +914,19 @@ export class LeadsheetTab {
                     sheet.patterns.splice(k, 1);
                 });
                 return;
+            case 'patternUp':
+            case 'patternDown': {
+                // Tauscht mit dem vorigen bzw. nächsten Pattern derselben Technik (die andere steht im eigenen Reiter).
+                const step = button.dataset.lsAction === 'patternUp' ? -1 : 1;
+                this.change(sheet => {
+                    const technique = sheet.patterns[k]?.technique;
+                    const same = sheet.patterns.flatMap((p, i) => p.technique === technique ? [i] : []);
+                    const other = same[same.indexOf(k) + step];
+                    if (!technique || other === undefined) return;
+                    [sheet.patterns[k], sheet.patterns[other]] = [sheet.patterns[other], sheet.patterns[k]];
+                });
+                return;
+            }
             case 'patternChordRemove': {
                 const at = Number(button.closest('[data-ls-pattern]')?.getAttribute('data-ls-pattern'));
                 const line = Number(button.dataset.lsLine);

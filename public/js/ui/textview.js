@@ -29,8 +29,10 @@ export function renderChordDiagrams(model) {
  * Player beim Abspielen den aktuellen Takt und die aktuelle Silbe hervor. Taktzeilen sehen aus wie die
  * Akkordzeile einer Textzeile, nur ohne Text. In einem Takt ohne Silbe steht jeder Akkord an seiner Stelle im Takt
  * (placedHtml()): "|C  |" am Taktanfang, "| C |" in der Mitte, "|  C|" am Ende; der Takt bleibt so breit wie mit den
- * Namen hintereinander. Ein Abschnitt kann einen Zusatz neben dem Namen tragen (note, z. B. "-/-" auf dem Leadsheet für einen
- * Abschnitt, der schon da war, siehe collapseSections() in js/ui/sheetview.js).
+ * Namen hintereinander. Ändert sich mit einem Takt die Taktart, steht sie klein hinter seinem Strich (tsHtml()), in
+ * Songs mit mehreren Taktarten auch am ersten Takt jedes Abschnitts. Ein Abschnitt kann einen Zusatz neben dem Namen
+ * tragen (note, z. B. "-/-" auf dem Leadsheet für einen Abschnitt, der schon da war, siehe collapseSections() in
+ * js/ui/sheetview.js).
  * @param {{sections: {name: string, lines: TextLine[], note?: string}[]}} model Inhalt aus buildTextModel()
  * @returns {string} HTML
  */
@@ -63,13 +65,23 @@ export function renderTextView(model) {
             + `<span class="tv-spots">${spots}</span></span>`;
     };
 
+    /**
+     * Taktart hinter dem Taktstrich, klein und übereinander wie in den Noten (z. B. 3 über 4).
+     * @type {(ts: string) => string} HTML
+     */
+    const tsHtml = ts => {
+        const [num, den] = ts.split('/');
+        return `<span class="tv-ts" title="Taktart ${escapeHtml(ts)}"><span>${escapeHtml(num)}</span><span>${
+            escapeHtml(den)}</span></span>`;
+    };
+
     /** @type {(p: LinePart, keep: boolean) => string} keep: ohne Strich und Akkord den Platz des Strichs freihalten */
-    const chordHtml = (p, keep) => (p.bar ? barline : keep && !p.chords.length ? spacer : '')
+    const chordHtml = (p, keep) => (p.bar ? barline + (p.ts ? tsHtml(p.ts) : '') : keep && !p.chords.length ? spacer : '')
         + (placed(p) ? placedHtml(p) : escapeHtml(p.chords.join(' ')));
     const line = l => {
         if (l.hint !== undefined) return `<div class="tv-line tv-hint">${escapeHtml(l.hint)}</div>`;
         const parts = l.bars ? l.bars.map(b => ({
-            t: b.t, text: '', bar: !b.anacrusis, chords: b.chords, at: b.at, length: b.length,
+            t: b.t, text: '', bar: !b.anacrusis, chords: b.chords, at: b.at, length: b.length, ts: b.ts,
         })) : l.parts;
         // Ein Strich schließt die Zeile, wenn mit ihr ein Takt endet.
         const close = l.closed ? `<span class="tv-part tv-empty"><span class="tv-chord">${barline}</span><span class="tv-syl"> </span></span>` : '';

@@ -561,6 +561,19 @@
     margin-right: .15em;
 }
 
+/* Neue Taktart hinter dem Taktstrich: Zähler über Nenner, klein, damit die Akkordzeile nicht höher wird */
+.tv-ts {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    margin-right: .25em;
+    font-size: .55em;
+    font-weight: 700;
+    line-height: .95;
+    color: var(--ink);
+    vertical-align: middle;
+}
+
 /* Auftakt ohne Akkord in einer Taktzeile: kein Strich, aber sein Platz */
 .tv-nobar {
     visibility: hidden;

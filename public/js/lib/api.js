@@ -41,6 +41,8 @@ import {parseChord} from './chordtheory.js';
  * @property {SongFile[]} files vorhandene Dateien (berechnet die API bei jedem Lesen), z. B. ["score", "cover"]
  * @property {string[]} tracks Namen der Spuren aus der Partitur (berechnet die API bei jedem Lesen), z. B. ["Guitar"]
  * @property {boolean} lyrics ob die Partitur Liedtext hat (berechnet die API bei jedem Lesen); ohne: Instrumentalstück
+ * @property {string} [saved] wann die aktuelle Fassung der Noten gespeichert wurde, wie im Verlauf (berechnet die API
+ *   bei jedem Lesen), z. B. "2026-10-31 22:42:55"; fehlt ohne Noten. Das Datum steht in der Fußzeile des Leadsheets.
  * @property {{reason: string, tracks: string[], audio?: boolean}} [wip] Baustelle (Stammdaten): Grund, betroffene
  *   Spuren und ob die Audiospur dazugehört; fehlt ohne. Wirkung: 🚧 an der Kachel (Tooltip: der Grund) und am Spurnamen
  *   (Editor, Player, Mixer), 🚧 hinter dem Datum auf dem Leadsheet, Filter "Mit Baustelle" in der Bibliothek. Benennt

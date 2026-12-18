@@ -37,6 +37,11 @@ der Akkord, der dort klingt.
 In "Text & Akkorde" steht in einem Takt ohne Text jeder Akkord etwa an seiner Stelle im Takt: `|C  |` am Taktanfang,
 `| C |` in der Mitte, `|  C|` am Taktende. Der Takt wird dafür nicht breiter.
 
+Der letzte Takt eines Abschnitts bleibt mit Taktstrich und Akkord in ihm. Beginnt in ihm schon der Text des nächsten
+Abschnitts (Auftakt), steht nur dieser Text am Anfang des nächsten, ohne Taktstrich davor, und der Takt bleibt am Ende
+des Abschnitts offen (`|G` statt `|G |`): Er geht im nächsten weiter. Ein Auftakt beginnt höchstens im letzten Takt des
+Abschnitts davor.
+
 ### Leadsheet
 
 Das Leadsheet (DIN A4) zeigt, was man zum Spielen braucht und sich nicht merken kann:
@@ -453,6 +458,8 @@ Beim Lesen ergänzt die API berechnete Felder (`with_file_flags()`), die nicht g
 - `files`: welche der Dateien `score.atex`, `audio.mp3`, `cover.jpg` im Ordner liegen, als Liste der Schlüssel
   (z. B. `["score", "cover"]` ohne Audiospur). Bei jedem Lesen aus dem Dateisystem bestimmt, damit es nicht veraltet.
 - `tracks`: Namen der Spuren aus `score.atex`.
+- `saved`: wann die aktuelle Fassung der Noten gespeichert wurde, wie im Verlauf (z. B. `"2026-10-31 22:42:55"`);
+  fehlt ohne Noten. Das Datum steht in der Fußzeile des Leadsheets.
 - `leadsheet`: Inhalt von `score.json` (siehe unten), fehlt ohne die Datei.
 
 #### `score.json` - Ergänzende Angaben, die alphaTex nicht kennt
@@ -1046,7 +1053,9 @@ Bis zu 8 Griffbilder stehen in einer Zeile, ab 9 gleichmäßig verteilt auf mehr
 Wird nur auf eine Seite gedruckt, entfällt die Aufteilung: Schritte 3 und 4 werden übersprungen, das Bild kann nur
 auf die eine Seite.
 
-Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum in der Fußzeile: Dann stimmt vielleicht noch nicht alles.
+In der Fußzeile steht das Datum, an dem die aktuelle Fassung gespeichert wurde (wie im Verlauf, ohne Uhrzeit): So
+passt ein Ausdruck erkennbar zu einer Fassung. Ist der Song Baustelle (Stammdaten), steht 🚧 hinter dem Datum: Dann
+stimmt vielleicht noch nicht alles.
 
 Unten links im Editor nennt eine Warnung, was ausgeblendet ist (Schritte 6 bis 8): "Aufgrund Platzmangel ausgeblendet: 
 Bild, Verse 3, Outro". Ist nichts ausgeblendet, nennt sie, was ohne Akkorde steht (Schritt 5): "Aufgrund Platzmangel 

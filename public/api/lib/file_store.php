@@ -168,31 +168,6 @@ function store_new_score(
 }
 
 /**
- * Muster einer Kennung im Verlauf: "score-" und der Zeitpunkt des Speicherns, z. B. "score-20261031-224255".
- * @var string
- */
-const HISTORY_ID_PATTERN = '/^score-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:-\d+)?$/';
-
-/**
- * Kennung der aktuellen Fassung im Verlauf: die neueste Notiz ohne Noten daneben (siehe keep_score_history()). Ohne
- * eine (importierte Noten, noch nie gespeichert) der Zeitpunkt der letzten Änderung von score.atex.
- * @param string $slug Slug des Songs
- * @return string Kennung, z. B. "score-20261031-224255"
- */
-function current_history_id(string $slug): string
-{
-    $dir = song_dir($slug) . '/history';
-    $notes = glob("$dir/score-*.txt") ?: [];
-    rsort($notes);
-    foreach ($notes as $note) {
-        if (!is_file(substr($note, 0, -4) . '.atex')) {
-            return basename($note, '.txt');
-        }
-    }
-    return 'score-' . date('Ymd-His', (int)filemtime(song_dir($slug) . '/' . SONG_FILES['score']));
-}
-
-/**
  * Legt beim Speichern die bisherige Fassung in den Verlauf (auf der Bearbeitungsseite der Knopf "Verlauf", siehe
  * list_score_history()). Jede Fassung heißt history/score-<Zeitpunkt ihres Speicherns>: .txt ist die Notiz dazu (was
  * sich geändert hat), .atex und .json sind score.atex und score.json unverändert. Die aktuelle Fassung hat nur die
