@@ -24,6 +24,7 @@ import {
     SheetTabs
 } from '../ui/sheetview.js';
 import {
+    dampedFingers,
     formatStep,
     parseStep,
     patternBars,
@@ -128,8 +129,8 @@ function stringedTracks(score, six = false) {
 
 /**
  * Ändert ein Pattern nach einem Klick ins Raster der Vorschau: Strumming Patterns wechseln je Klick nichts → ab → auf →
- * gedämpft. Picking Patterns setzen bzw. nehmen den Finger auf dieser Saite. Die Zählzeit schaltet bei einem Anschlag
- * die Betonung (Großbuchstaben), beim Picking Pattern an leerer Stelle die Pause (x).
+ * gedämpft. Picking Patterns wechseln auf dieser Saite nichts → Finger → abgedämpft (x) → nichts. Die Zählzeit
+ * schaltet bei einem Anschlag die Betonung (Großbuchstaben).
  * @param {Pattern} pattern Pattern aus dem Formular
  * @param {string} kind angeklickte Zeile: stroke, count oder ein Finger (p, q, i, m, a)
  * @param {number} slot Rasterplatz
@@ -155,17 +156,20 @@ export function editPattern(pattern, kind, slot) {
 
     /** @type {PickNote[]} */
     let notes = parseStep(t) ?? [];
-    if (kind === 'count' && !notes.length) {
-        tokens[slot] = t === 'x' ? '.' : 'x';
-    } else if (kind === 'count') {
+    let damped = dampedFingers(tokens)[slot];
+    if (kind === 'count') {
+        if (!notes.length) return tokens.join(' ');
         const accent = !notes.some(n => n.accent);
-        tokens[slot] = formatStep(notes.map(n => withAccent(n, accent)));
+        notes = notes.map(n => withAccent(n, accent));
+    } else if (notes.some(n => n.finger === kind)) {
+        notes = notes.filter(n => n.finger !== kind);
+        damped = [...damped, kind];
+    } else if (damped.includes(kind)) {
+        damped = damped.filter(f => f !== kind);
     } else {
-        const accent = notes.some(n => n.accent);
-        notes = notes.some(n => n.finger === kind) ? notes.filter(n => n.finger !== kind)
-            : [...notes, {finger: kind, string: '', accent}];
-        tokens[slot] = formatStep(notes);
+        notes = [...notes, {finger: kind, string: '', accent: notes.some(n => n.accent)}];
     }
+    tokens[slot] = formatStep(notes, damped);
     return tokens.join(' ');
 }
 
@@ -358,7 +362,8 @@ export class LeadsheetTab {
             const per = slotCount(p.timeSignature, p.grid) ?? 0;
             const tokens = patternTokens(p);
             const help = strum ? 'Anschläge: d ab, u auf, x gedämpft, . nichts; groß = betont'
-                : 'Fingersatz: p, q Daumen, i, m, a; . klingen lassen, x Pause; groß = betont';
+                : 'Fingersatz: p, q Daumen, i, m, a; . klingen lassen, x mit den abgedämpften Saiten dahinter; '
+                    + 'groß = betont';
             const fields = Array.from({length: bars}, (_, b) => {
                 const own = bars > 1 && per ? tokens.slice(b * per, (b + 1) * per) : tokens;
                 const of = bars > 1 ? ` (Takt ${b + 1})` : '';
@@ -408,7 +413,6 @@ export class LeadsheetTab {
       ${list.trim() ? `<div class="els-patterns">${list}</div>` : ''}
       <div class="ebar-actions">${add(8, 'Achteln')}${add(8, 'Achteln', 2)}${add(16, 'Sechzehnteln')}</div>`;
         };
-        const patternCount = technique => sheet.patterns.filter(p => p.technique === technique).length;
         const tracks = stringedTracks(score);
         const count = score.masterBars.length;
         const tabs = sheet.tabs.map((tab, k) => {
@@ -519,9 +523,9 @@ export class LeadsheetTab {
             chords: ['Akkorde', () => `
       ${chords ? `<div class="els-chords">${chords}</div>` : '<p class="efield-hint">Der Song hat keine Akkorde mit '
             + 'Griff.</p>'}`],
-            strumming: [`Strumming${patternCount('strumming') ? ` <span class="efield-hint">${patternCount('strumming')}</span>` : ''}`,
+            strumming: ['Strumming',
                 () => patternPanel('strumming')],
-            picking: [`Picking${patternCount('picking') ? ` <span class="efield-hint">${patternCount('picking')}</span>` : ''}`,
+            picking: ['Picking',
                 () => patternPanel('picking')],
             tabs: ['Tabulatur', () => `
       <div class="els-layout">

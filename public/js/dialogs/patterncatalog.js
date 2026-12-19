@@ -5,6 +5,7 @@
 
 import {escapeHtml} from '../lib/format.js';
 import {loadPatterns} from '../lib/api.js';
+import {usesBothBasses} from '../lib/patterns.js';
 import {openOverlay} from '../ui/overlay.js';
 
 /** So viele Songs nennt der Tooltip eines Patterns höchstens, danach "und … weitere …". */
@@ -81,7 +82,7 @@ export async function showPatternCatalog() {
                     /** @type {Map<boolean, typeof group>} */
                     const byRow = new Map();
                     for (const p of group) {
-                        const key = technique === 'picking' && /p/i.test(p.steps ?? '') && /q/i.test(p.steps ?? '');
+                        const key = usesBothBasses(p);
                         byRow.set(key, [...(byRow.get(key) ?? []), p]);
                     }
                     return `<h3 class="pattern-technique">${escapeHtml(label)}s</h3>

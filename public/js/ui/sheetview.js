@@ -11,12 +11,15 @@ import {GLYPHS, glyph, svgIcon} from './icons.js';
 import {
     TECHNIQUES,
     countLabels,
+    dampedFingers,
     parseStep,
     patternAccents,
     patternBars,
     patternCounts,
     patternNotation,
-    patternTokens
+    patternTokens,
+    pickFingers,
+    usesBothBasses
 } from '../lib/patterns.js';
 import {TRIPLET_FEELS, chordsTrack, compareTuning, deleteBar, keyName, lyricsTrack, mergeChords, parseScore, setRowBreaks, stringedStaves, timeSignatures, trackName, writeScore} from '../lib/notation.js';
 import {buildTextModel, playTimeline} from '../lib/textmodel.js';
@@ -57,22 +60,22 @@ const STROKE_SIGNS = {
 };
 
 /**
- * Zeilen des Zupfrasters von oben nach unten: [Finger im Pattern, Beschriftung, angezeigter Finger]. Saiten englisch
- * benannt (b statt h), beide Bass-Zeilen nur "B": Welcher Bass gemeint ist, zeigt die Lage.
- * Auf beiden steht der Daumen p (q gibt es nur in der Eingabe).
+ * Zeilen des Zupfrasters von oben nach unten wie in einer Tab (hohe Saite oben): [Finger im Pattern, Beschriftung,
+ * angezeigter Finger]. Saiten englisch benannt (b statt h), beide Bass-Zeilen nur "B": Welcher Bass gemeint ist, zeigt
+ * die Lage (q, der zweite Bass, über p, dem tiefsten). Auf beiden steht der Daumen p (q gibt es nur in der Eingabe).
  */
-const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['p', 'B', 'p'], ['q', 'B', 'p']];
+const PICK_ROWS = [['a', 'e', 'a'], ['m', 'b', 'm'], ['i', 'g', 'i'], ['q', 'B', 'p'], ['p', 'B', 'p']];
 
 /**
  * Patterns als kleines Raster, ganz unten die Zählzeiten (aus Taktart und Raster berechnet). Ein Pattern über zwei
  * Takte steht als ein Raster da, mit einem Taktstrich zwischen den Takten (pgrid-bar).
  * - Strumming Patterns: eine Zeile mit Plektrumzeichen (gedämpft ×), Betonungen zusätzlich als ">" darüber.
  * - Picking Patterns: wie eine kleine Tab, je Saite eine Zeile (e, b, g, Bass; zwei Bass-Zeilen nur, wenn beide Bässe benutzt werden), darauf der
- *   Finger. Eine Pause steht als x auf den Saiten, die zuletzt angeschlagen wurden (sie werden abgedämpft).
+ *   Finger. Abgedämpfte Saiten stehen als x (dampedFingers()).
  * Betonte Schritte stehen bei beiden als fette Zählzeit; hat das Pattern ein Betonungsmuster der Taktart (meter, "Metrum
  * umschreiben"), sind es stattdessen dessen Haupt- und Nebenbetonungen.
  * Bearbeitbar (Vorschau im Katalog-Formular): alle Zeilen da, jede Zelle mit data-cell zum Anklicken;
- * die Zählzeit schaltet die Betonung (beim Picking Pattern an leerer Stelle die Pause).
+ * die Zählzeit schaltet die Betonung.
  * @param {Pattern|DerivedPattern|import('../lib/patterns.js').BeatPattern} pattern Pattern; BeatPattern: eigene
  *   Zählzeiten, Triolen mit Klammer darüber (nur zum Ansehen)
  * @param {boolean} [editable] alle Zeilen zeigen und Zellen anklickbar machen
@@ -93,12 +96,11 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
     const accents = patternAccents(pattern);
     const head = strum ? '' : '<td class="pgrid-label"></td>';
     // Zelle im Raster; vor einem Schlag mit Linie (pgrid-beat, die Akkordzeilen haben keine).
-    // Bearbeitbar: Die Zählzeit sagt im Tooltip, was ein Klick tut (editPattern()
-    // in dialogs/leadsheet.js): bei einem Anschlag betonen, beim Picking Pattern an leerer Stelle die Pause.
+    // Bearbeitbar: Die Zählzeit sagt im Tooltip, was ein Klick tut (editPattern() in dialogs/leadsheet.js): bei einem
+    // Anschlag betonen.
     const countTitle = slot => {
         const token = tokens[slot] ?? '.';
-        if (strum) return token === '.' ? '' : 'Klicken zum Betonen';
-        return parseStep(token)?.length ? 'Klicken zum Betonen' : 'Klicken für Pause';
+        return (strum ? token !== '.' : !!parseStep(token)?.length) ? 'Klicken zum Betonen' : '';
     };
     const cell = (html, kind, slot, cls = '', titled = true) => {
         const classes = [cls, barStarts[slot] ? 'pgrid-bar' : beats[slot] ? 'pgrid-beat' : ''].filter(Boolean).join(' ');
@@ -131,23 +133,18 @@ export function patternGridHtml(pattern, editable = false, uniform = false, chor
         body = row('pgrid-token', tokens.map((t, k) => cell(STROKE_SIGNS[t.toLowerCase()] ?? escapeHtml(t), 'stroke', k)));
     } else {
         const steps = tokens.map(t => parseStep(t) ?? []);
-        const used = new Set(steps.flat().map(n => n.finger));
-        // Pause: x auf den Saiten, die zuletzt angeschlagen wurden und abgedämpft werden (ohne Anschlag davor im Takt
-        // auf dem Bass).
-        const muted = tokens.map((t, k) => {
-            if (t !== 'x') return [];
-            const before = steps.slice(0, k).findLast(notes => notes.length);
-            return before ? before.map(n => n.finger) : ['p'];
-        });
-        // Nur eine Bass-Zeile, solange nur ein Bass gespielt wird (welcher, ist gleich); bearbeitbar immer beide.
+        const used = pickFingers(tokens.join(' '));
+        // Abgedämpfte Saiten als x.
+        const muted = dampedFingers(tokens);
+        // Nur eine Bass-Zeile, solange nur ein Bass gespielt oder gedämpft wird (welcher, ist gleich); bearbeitbar immer
+        // beide.
         // Gleich hoch (uniform): immer beide.
         const both = editable || uniform || (used.has('p') && used.has('q'));
         const onlyQ = !both && used.has('q');
-        const mutedOn = (k, finger) => muted[k].includes(finger) || (onlyQ && finger === 'q' && muted[k].includes('p'));
         body = PICK_ROWS.filter(([finger]) => both || (finger === 'q' ? onlyQ : finger !== 'p' || !onlyQ))
             .map(([finger, label, shown]) => row('pgrid-string', steps.map((notes, k) =>
                 notes.some(n => n.finger === finger) ? cell(`<span>${shown}</span>`, finger, k)
-                    : mutedOn(k, finger) ? cell('<span>x</span>', finger, k, 'pgrid-x') : cell('', finger, k)), label))
+                    : muted[k].includes(finger) ? cell('<span>x</span>', finger, k, 'pgrid-x') : cell('', finger, k)), label))
             .join('');
     }
     return `
@@ -376,10 +373,9 @@ export function renderInstructions(alphaTab, score, sheet, chordCatalog, options
     // nebeneinander, jedes mit seiner eigenen, kleineren Überschrift. Alle gleich hoch: Strumming Patterns mit der Zeile
     // für die Betonung, Picking Patterns mit beiden Bass-Zeilen, sobald eines beide Bässe benutzt.
     const shown = sheet.patterns.filter(p => p.shown);
-    const bothBasses = p => /p/.test(p.steps ?? '') && /q/.test(p.steps ?? '');
     const patterns = Object.entries(TECHNIQUES).map(([technique, title]) => {
         const group = shown.filter(p => p.technique === technique);
-        const uniform = technique === 'strumming' || group.some(bothBasses);
+        const uniform = technique === 'strumming' || group.some(usesBothBasses);
         const row = group.map(p => `
         <div class="ls-pattern">
             ${p.when.trim() ? `<h4 class="ls-pattern-h">${escapeHtml(p.when.trim())}</h4>` : ''}
@@ -1769,7 +1765,8 @@ export class SheetTabs {
      * Zeichnet mit alphaTab und setzt die Stücke zu einer SVG zusammen, in der Größe options.scale. Mit Takten pro
      * Zeile stehen die Umbrüche nach tabRowBreaks(); passen die Zeilen nicht in die Breite, wird die Tab verkleinert
      * (TAB_SCALES). Die Größe, in der sie so passt, steht an der SVG (data-scale). Passt es auch in der kleinsten
-     * Größe nicht, bricht alphaTab in der Größe options.scale selbst um.
+     * Größe nicht, bricht alphaTab in der Größe options.scale selbst um. Wo die oberste Saite der ersten Zeile liegt,
+     * steht ebenfalls an der SVG (data-staff, in Einheiten der Zeichnung; alignTabStaffs()).
      * @param {string} tex Noten als alphaTex
      * @param {TabRange} tab Takte
      * @param {TabOptions} options Darstellung
@@ -1808,7 +1805,10 @@ export class SheetTabs {
             done ??= await this.drawAt(plan, options, top);
             const below = options.lyrics ? LYRICS_COUNT_GAP : 0;
             const svg = this.compose(done.host, options.counts ? this.counts(done.api, below) : '', RENDER_WIDTH, below);
-            return fitted ? svg.replace('<svg ', `<svg data-scale="${fitted}" `) : svg;
+            const first = (done.api.boundsLookup ?? done.api.renderer.boundsLookup)?.staffSystems[0]?.bars[0]?.bars[0];
+            const attrs = `${fitted ? ` data-scale="${fitted}"` : ''}${
+                first ? ` data-staff="${first.visualBounds.y.toFixed(1)}"` : ''}`;
+            return svg.replace('<svg ', `<svg${attrs} `);
         } finally {
             if (done) this.release(done);
         }
@@ -2110,6 +2110,7 @@ export async function fillSheetTabs(view, tabs, tex, sheet) {
     for (const {slot} of jobs) /** @type {?HTMLElement} */ (slot.closest('.ls-tab'))?.style.removeProperty('width');
     for (const {slot} of jobs) fitTabWidth(slot);
     alignTabTitles(view);
+    alignTabStaffs(view);
 }
 
 /**
@@ -2128,6 +2129,44 @@ function alignTabTitles(view) {
         for (const row of rows.values()) {
             const titled = row.some(tab => tab.querySelector('h4.ls-pattern-h:not(.ls-h-empty)'));
             for (const tab of row) tab.querySelector('h4.ls-h-empty')?.toggleAttribute('hidden', !titled);
+        }
+    }
+}
+
+/**
+ * Richtet nebeneinanderstehende Tabs an ihrer obersten Saite aus: Jede Tab ist eine eigene Zeichnung, und alphaTab
+ * lässt über den Saiten unterschiedlich viel Platz (z. B. eine Zeile mehr für "sl." über einem Slide). Die höher
+ * stehenden rücken nach unten, bis die erste Zeile aller Tabs einer Reihe auf einer Höhe liegt. Nur messbar, solange die
+ * Seite zu sehen ist; sonst bleiben sie, wie sie sind.
+ * @param {HTMLElement} view Behälter mit den Seiten
+ * @returns {void}
+ */
+function alignTabStaffs(view) {
+    for (const list of view.querySelectorAll('.ls-tabs')) {
+        /** @type {Map<number, HTMLElement[]>} */
+        const rows = new Map();
+        for (const tab of /** @type {NodeListOf<HTMLElement>} */ (list.querySelectorAll(':scope > .ls-tab'))) {
+            /** @type {?HTMLElement} */ (tab.querySelector('.ls-at'))?.style.removeProperty('padding-top');
+            rows.set(tab.offsetTop, [...rows.get(tab.offsetTop) ?? [], tab]);
+        }
+        for (const row of rows.values()) {
+            if (row.length < 2) continue;
+            // Lage der obersten Saite je Tab in px auf dem Bildschirm (die Vorschau ist verkleinert: zoom).
+            const staffs = row.map(tab => {
+                const slot = /** @type {?HTMLElement} */ (tab.querySelector('.ls-at'));
+                const svg = slot?.querySelector('svg.ls-at-svg');
+                const height = Number((svg?.getAttribute('viewBox') ?? '').split(' ')[3]);
+                const box = svg?.getBoundingClientRect();
+                if (!slot || !box?.height || !height || !svg.hasAttribute('data-staff')) return null;
+                const zoom = slot.getBoundingClientRect().height / slot.offsetHeight;
+                return {slot, zoom, top: box.top + Number(svg.getAttribute('data-staff')) * box.height / height};
+            });
+            if (staffs.some(s => !s?.zoom)) continue;
+            const lowest = Math.max(...staffs.map(s => s.top));
+            // Innenabstand, kein äußerer: der fiele mit dem der Überschrift darüber zusammen.
+            for (const {slot, zoom, top} of staffs) {
+                if (lowest - top > 0.1) slot.style.paddingTop = `${((lowest - top) / zoom).toFixed(2)}px`;
+            }
         }
     }
 }

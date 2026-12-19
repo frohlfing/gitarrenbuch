@@ -16,8 +16,10 @@
  *   Die Saite folgt aus dem Finger wie in Gitarrenschulen üblich: p = Daumen auf dem tiefen Bass
  *   (tiefste gegriffene Saite des Akkords), q = Daumen auf dem zweiten Bass (Wechselbass), i = g-Saite, m = b-Saite,
  *   a = hohe e-Saite. Mehrere Buchstaben ohne Leerzeichen klingen zugleich ("pa", "ima"), groß = betont, . = klingen
- *   lassen, x = Pause. Beispiel Travis in 4/4, Achtel: "p i q m p i q m". Mit p und q gilt ein Pattern für jeden
- *   Akkord (pickString()); einen Finger auf einer anderen Saite gibt es deshalb nicht.
+ *   lassen, x mit Fingern dahinter = diese Saiten abdämpfen ("xqima", mit Anschlag davor "pxima": Bass anschlagen,
+ *   die übrigen dämpfen). Beispiel Travis in 4/4, Achtel:
+ *   "p i q m p i q m". Mit p und q gilt ein Pattern für jeden Akkord (pickString()); einen Finger auf einer anderen
+ *   Saite gibt es deshalb nicht.
  *
  * Pattern und Spur sind nicht gekoppelt: Die Spur ist die genaue Ausführung, das Pattern die verallgemeinerte Beschreibung für das Blatt.
  */
@@ -185,28 +187,79 @@ export function countLabels(timeSignature, grid) {
 }
 
 /**
- * Töne eines Zupfschritts.
- * @param {string} step Schritt, z. B. "pa"; "." = klingen lassen, "x" = Pause
- * @returns {?PickNote[]} leer bei "." und "x"; null, wenn der Schritt ungültig ist (unbekannter Buchstabe, ein
- *   Finger doppelt)
+ * Teilt einen Zupfschritt in angeschlagene Finger (vor dem x) und abgedämpfte (dahinter, nur klein).
+ * @param {string} step Schritt, z. B. "pxima"
+ * @returns {?{struck: string[], damped: string[]}} Buchstaben; null, wenn ungültig (unbekannter Buchstabe, ein Finger
+ *   doppelt, mehr als ein x, ein x ohne Finger dahinter, ein großer Finger hinter dem x)
  */
-export function parseStep(step) {
-    if (step === '.' || step === 'x') return [];
-    const letters = [...step];
-    const lower = letters.map(c => c.toLowerCase());
-    if (!letters.length || lower.some(c => !PICK_STRINGS[c]) || new Set(lower).size !== lower.length) return null;
-    return letters.map((c, k) => ({finger: lower[k], string: PICK_STRINGS[lower[k]], accent: c !== lower[k]}));
+function splitStep(step) {
+    if (step === '.') return {struck: [], damped: []};
+    const [head, tail, ...rest] = step.split('x');
+    if (rest.length || tail === '' || (!head && tail === undefined)) return null;
+    const struck = [...head];
+    const damped = [...(tail ?? '')];
+    const fingers = [...struck.map(c => c.toLowerCase()), ...damped];
+    if (fingers.some(c => !PICK_STRINGS[c]) || new Set(fingers).size !== fingers.length) return null;
+    return {struck, damped};
 }
 
 /**
- * Schritt in fester Schreibweise: Buchstaben von tief nach hoch (p q i m a), betonte groß.
- * @param {PickNote[]} notes Töne
- * @returns {string} z. B. "pa"; ohne Töne "."
+ * Angeschlagene Töne eines Zupfschritts.
+ * @param {string} step Schritt, z. B. "pa"; "." = klingen lassen, "xima" bzw. "pxima" = diese Saiten abdämpfen
+ * @returns {?PickNote[]} leer bei "." und ohne Anschlag vor dem x; null, wenn der Schritt ungültig ist (splitStep())
  */
-export function formatStep(notes) {
+export function parseStep(step) {
+    const parts = splitStep(step);
+    if (!parts) return null;
+    return parts.struck.map(c => {
+        const finger = c.toLowerCase();
+        return {finger, string: PICK_STRINGS[finger], accent: c !== finger};
+    });
+}
+
+/**
+ * Abgedämpfte Saiten je Schritt, als Finger: die hinter dem x.
+ * @param {string[]} tokens Schritte des Patterns
+ * @returns {string[][]} je Schritt die Finger
+ */
+export function dampedFingers(tokens) {
+    return tokens.map(t => splitStep(t)?.damped ?? []);
+}
+
+/**
+ * Finger, die ein Picking Pattern benutzt: angeschlagen oder abgedämpft, betonte (groß) wie unbetonte.
+ * @param {string} [steps] Schritte des Patterns
+ * @returns {Set<string>} Finger (p, q, i, m, a)
+ */
+export function pickFingers(steps) {
+    return new Set((steps ?? '').trim().split(/\s+/).filter(Boolean).flatMap(t => {
+        const parts = splitStep(t);
+        return parts ? [...parts.struck.map(c => c.toLowerCase()), ...parts.damped] : [];
+    }));
+}
+
+/**
+ * Ob ein Pattern beide Bässe benutzt (p und q, angeschlagen oder abgedämpft): Sein Raster hat dann zwei Bass-Zeilen.
+ * @param {Pattern} pattern Pattern
+ * @returns {boolean} nur bei Picking Patterns möglich
+ */
+export function usesBothBasses(pattern) {
+    const fingers = pickFingers(pattern.steps);
+    return pattern.technique === 'picking' && fingers.has('p') && fingers.has('q');
+}
+
+/**
+ * Schritt in fester Schreibweise: Buchstaben von tief nach hoch (p q i m a), betonte groß, abgedämpfte hinter dem x.
+ * @param {PickNote[]} notes angeschlagene Töne
+ * @param {string[]} [damped] abgedämpfte Saiten als Finger
+ * @returns {string} z. B. "pa", "pxima"; ohne beides "."
+ */
+export function formatStep(notes, damped = []) {
     const order = Object.keys(PICK_STRINGS);
-    return [...notes].sort((a, b) => order.indexOf(a.finger) - order.indexOf(b.finger))
-        .map(n => n.accent ? n.finger.toUpperCase() : n.finger).join('') || '.';
+    const sorted = list => [...list].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    const struck = [...notes].sort((a, b) => order.indexOf(a.finger) - order.indexOf(b.finger))
+        .map(n => n.accent ? n.finger.toUpperCase() : n.finger).join('');
+    return `${struck}${damped.length ? `x${sorted(damped).join('')}` : ''}` || '.';
 }
 
 /**
@@ -236,7 +289,8 @@ export function patternError(pattern) {
         if (tokens.some(t => !'duxDUX.'.includes(t))) return 'Strumming Patterns nur aus d, u, x (groß = betont) und Punkt.';
     } else {
         const bad = tokens.find(t => !parseStep(t));
-        if (bad) return `„${bad}“: nur p, q, i, m, a (groß = betont, ohne Leerzeichen zugleich), . oder x.`;
+        if (bad) return `„${bad}“: nur p, q, i, m, a (groß = betont, ohne Leerzeichen zugleich), . oder x mit den `
+            + 'abgedämpften Saiten dahinter (xqima).';
     }
     return '';
 }
@@ -377,12 +431,14 @@ export function deriveBar(bar, technique, onGrid = false) {
             tokens[slot] = formatStep([...notes.values()]);
         }
     }
-    // Gezupft: eine Pause, die auf einem Rasterplatz beginnt und vor dem nächsten Anschlag liegt, ist "x" (sonst
-    // klingt der Ton weiter, ".").
+    // Gezupft: eine Pause, die auf einem Rasterplatz beginnt und vor dem nächsten Anschlag liegt, dämpft die Saiten, die
+    // zuletzt angeschlagen wurden (ohne Anschlag davor den Bass), sonst klingt der Ton weiter (".").
     if (technique === 'picking') {
         for (const {beat, start, end} of timeline(voice)) {
             const slot = start / slotTicks;
-            if (end > start && beat.isRest && Number.isInteger(slot) && slot < slots && tokens[slot] === '.') tokens[slot] = 'x';
+            if (!(end > start && beat.isRest && Number.isInteger(slot) && slot < slots && tokens[slot] === '.')) continue;
+            const before = tokens.slice(0, slot).map(t => parseStep(t) ?? []).findLast(notes => notes.length);
+            tokens[slot] = formatStep([], before ? before.map(n => n.finger) : ['p']);
         }
     }
     return {technique, timeSignature, grid, tokens};

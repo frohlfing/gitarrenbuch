@@ -32,6 +32,7 @@ import {
 } from '../lib/notation.js';
 import {
     chordTimeline,
+    dampedFingers,
     deriveBar,
     fillBar,
     formatStep,
@@ -412,7 +413,8 @@ export function rhythmWarnings(score, row, events, attacks) {
     const {grid} = row.pattern;
     const tokens = patternTokens(row.pattern);
     const picking = row.pattern.technique === 'picking';
-    const struck = slot => !!tokens[slot] && tokens[slot] !== '.' && !(picking && tokens[slot].toLowerCase() === 'x');
+    const struck = slot => !!tokens[slot] && tokens[slot] !== '.'
+        && (picking ? !!parseStep(tokens[slot])?.length : tokens[slot].toLowerCase() !== 'x');
     const slotTicks = WHOLE_TICKS / grid;
 
     /** @type {RhythmWarning[]} */
@@ -842,7 +844,8 @@ export class RhythmDialog {
                 : ' '))}" spellcheck="false"${this.technique === 'strumming' ? ''
                 : ' class="rh-tokens-picking"'} aria-label="${escapeHtml(this.technique === 'strumming'
                 ? 'Rhythmus: d ab, u auf, x gedämpft, . nichts; groß = betont'
-                : 'Picking Pattern: p Bass, q Wechselbass, i g-Saite, m b-Saite, a e-Saite, zugleich ohne Leerzeichen; . klingen lassen, x Pause; groß = betont')}">
+                : 'Picking Pattern: p Bass, q Wechselbass, i g-Saite, m b-Saite, a e-Saite, zugleich ohne Leerzeichen; '
+                    + '. klingen lassen, x mit den abgedämpften Saiten dahinter; groß = betont')}">
           <button type="button" class="ebtn ebtn-text" data-rh-grid="${k}" title="${row.pattern.grid === 8 || canHalve
                 ? 'Raster wechseln' : 'Anschläge zwischen den Achteln fallen weg'}">${row.pattern.grid === 8 ? 'in Sechzehnteln'
                 : canHalve ? 'in Achteln' : 'auf Achtel vereinfachen'}</button>
@@ -953,12 +956,14 @@ export class RhythmDialog {
         const slots = slotCount(pattern.timeSignature, pattern.grid);
         if (pattern.technique === 'picking') {
             const steps = input.value.trim().split(/\s+/).filter(Boolean);
-            const notes = steps.map(s => s.toLowerCase() === 'x' ? 'x' : parseStep(s));
+            const notes = steps.map(s => parseStep(s));
             if (steps.length !== slots || notes.includes(null)) {
                 this.editor.toast(`${slots} Schritte nötig, durch Leerzeichen getrennt: p Bass, q Wechselbass, i g-Saite, `
-                    + 'm b-Saite, a e-Saite (zugleich ohne Leerzeichen, groß = betont), . klingen lassen, x Pause.');
+                    + 'm b-Saite, a e-Saite (zugleich ohne Leerzeichen, groß = betont), . klingen lassen, x mit den '
+                    + 'abgedämpften Saiten dahinter (xqima).');
             } else {
-                pattern.steps = notes.map((n, i) => n === 'x' ? 'x' : steps[i] === '.' ? '.' : formatStep(n)).join(' ');
+                const damped = dampedFingers(steps);
+                pattern.steps = notes.map((n, i) => formatStep(n, damped[i])).join(' ');
                 this.changed = true;
             }
             this.render();

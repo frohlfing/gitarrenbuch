@@ -702,8 +702,8 @@ wahlweise zwei Takte nebeneinander, mit Taktstrich dazwischen. Großbuchstabe = 
 
 - **Picking Patterns**: \
   Fingersatz: `p` = Daumen auf dem tiefen Bass (tiefste Saite des Akkords), `q` = Daumen auf dem zweiten Bass, 
-  `i` = g-Saite, `m` = b-Saite, `a` = e-Saite. `x` = gedämpft, `.` = klingen lassen, Großbuchstabe betont, 
-  ohne Leerzeichen = zeitgleich. \
+  `i` = g-Saite, `m` = b-Saite, `a` = e-Saite. `x` mit Fingern dahinter = diese Saiten dämpfen (`xqima`, mit
+  Anschlag davor `pxima`), `.` = klingen lassen, Großbuchstabe betont, ohne Leerzeichen = zeitgleich. \
   Beispiel: `p i q m p i q m` ist Travis-Picking.
 
 #### Griffbrett
