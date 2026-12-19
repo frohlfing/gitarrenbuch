@@ -37,8 +37,8 @@ require_once "$root/public/api/lib/youtubeinfo.php"; // youtube_id()
  */
 // Lokaler Test-Server bewusst über `http`:
 // Das Zertifikat des Test-Servers ist selbst signiert und für PHP auf der Kommandozeile nicht eingerichtet.
-const REMOTE_URL = 'http://gitarrenbuch.test'; // Test-Server
-// const REMOTE_URL = 'https://gitarrenbuch.frank-rohlfing.de'; // Hetzner-Server
+//const REMOTE_URL = 'http://gitarrenbuch.test'; // Test-Server
+const REMOTE_URL = 'https://gitarrenbuch.frank-rohlfing.de'; // Hetzner-Server
 
 /**
  * Basic-Auth-Benutzer, wenn --user fehlt.
