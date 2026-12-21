@@ -1063,9 +1063,10 @@ ohne Akkorde: Verse 2, Verse 3".
 
 #### Verlauf-Dialog (Toolbar)
 
-Beim Speichern kopiert der Server die vorige Fassung nach `data/songs/<slug>>/upload`. Der Verlauf zeigt sie mit
-Zeitpunkt und Notiz; jede lässt sich laden oder löschen. Das Laden wird als ein Bearbeitugsschritt in der Undo-Liste 
-vermerkt.
+Beim Speichern kopiert der Server die vorige Fassung nach `data/songs/<slug>/history`. Der Verlauf zeigt sie mit
+Zeitpunkt und Notiz; jede lässt sich laden oder löschen. Das Laden wird als ein Bearbeitungsschritt in der Undo-Liste
+vermerkt. Bleibt die Notiz dieselbe wie beim letzten Speichern, entsteht kein neuer Eintrag: Der letzte bekommt die
+neue Fassung und den neuen Zeitpunkt. So stehen nie zwei Fassungen mit derselben Notiz hintereinander.
 
 #### Kopier-Dialog (linker Panel "Am Cursor")
 

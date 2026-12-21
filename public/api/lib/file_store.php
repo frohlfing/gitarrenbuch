@@ -171,8 +171,10 @@ function store_new_score(
  * Legt beim Speichern die bisherige Fassung in den Verlauf (auf der Bearbeitungsseite der Knopf "Verlauf", siehe
  * list_score_history()). Jede Fassung heißt history/score-<Zeitpunkt ihres Speicherns>: .txt ist die Notiz dazu (was
  * sich geändert hat), .atex und .json sind score.atex und score.json unverändert. Die aktuelle Fassung hat nur die
- * .txt; beim nächsten Speichern kommen ihre Noten dazu, und die neue Fassung bekommt ihre .txt. Es bleiben die letzten
- * SCORE_HISTORY_KEEP früheren Fassungen.
+ * .txt; beim nächsten Speichern kommen ihre Noten dazu, und die neue Fassung bekommt ihre .txt. Ist die Notiz dieselbe
+ * wie die der aktuellen Fassung, geht dieselbe Änderung weiter: Die aktuelle Fassung wird nicht aufgehoben, ihr Eintrag
+ * zieht auf den Zeitpunkt des neuen Speicherns um (nie zwei Fassungen mit derselben Notiz hintereinander). Es bleiben
+ * die letzten SCORE_HISTORY_KEEP früheren Fassungen.
  * @param string $slug Slug des Songs (score.atex muss existieren)
  * @param string $note was sich ändert (history_note()), leer = keine Notiz
  * @return void
@@ -185,10 +187,11 @@ function keep_score_history(string $slug, string $note = ''): void
         throw new RuntimeException('history/ konnte nicht angelegt werden');
     }
     $base = "$dir/" . current_history_id($slug);
-    if (!copy(song_dir($slug) . '/' . SONG_FILES['score'], "$base.atex")) {
+    $same = is_file("$base.txt") && (string)file_get_contents("$base.txt") === $note;
+    if (!$same && !copy(song_dir($slug) . '/' . SONG_FILES['score'], "$base.atex")) {
         throw new RuntimeException('Die bisherigen Noten konnten nicht gesichert werden');
     }
-    if (is_file(leadsheet_path($slug)) && !copy(leadsheet_path($slug), "$base.json")) {
+    if (!$same && is_file(leadsheet_path($slug)) && !copy(leadsheet_path($slug), "$base.json")) {
         throw new RuntimeException('Die bisherigen Angaben für das Leadsheet konnten nicht gesichert werden');
     }
     // Nicht der Name der eben abgelegten Fassung (zweimal Speichern in derselben Sekunde).
@@ -198,6 +201,10 @@ function keep_score_history(string $slug, string $note = ''): void
     }
     if (file_put_contents("$dir/$name.txt", $note) === false) {
         throw new RuntimeException('Die Notiz konnte nicht gesichert werden');
+    }
+    // Dieselbe Notiz: Der Eintrag der bisherigen Fassung ist jetzt der neue.
+    if ($same) {
+        @unlink("$base.txt");
     }
     // Zeitstempel im Namen: alphabetisch = zeitlich sortiert.
     $versions = glob("$dir/score-*.atex") ?: [];
